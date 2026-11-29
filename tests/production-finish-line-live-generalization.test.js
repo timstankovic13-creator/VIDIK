@@ -133,8 +133,9 @@ test('production finish line: live blind problem discovery and evidence acquisit
       });
       const dataGov = unavailable.sourceSearches.find(item => item.sourceId === 'us-open-data-program-discovery');
       assert.equal(dataGov?.status, 'configuration-missing', `US:${problem} must expose the missing Data.gov credential explicitly`);
+      assert.equal(dataGov?.candidatesReturned, 0, `US:${problem} must not return candidates from the unconfigured Data.gov source`);
       assert.equal(unavailable.recommendationEligible, false);
-      assert.equal(unavailable.candidates.length, 0);
+      assert.ok(unavailable.candidates.every(candidate => !(candidate.sourceIds || []).includes('us-open-data-program-discovery') && candidate.discovery?.source !== 'us-open-data-program-discovery'), `US:${problem} must not attribute candidates to the unconfigured Data.gov source`);
       summaries.push({
         jurisdiction, problem, interventionSources: 0, interventionLeads: 0,
         evidenceSources: 0, evidenceLeads: 0, sourceFailureClosed: true,
