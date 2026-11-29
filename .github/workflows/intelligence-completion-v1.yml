@@ -11,6 +11,8 @@ concurrency:
 jobs:
   intelligence-completion:
     runs-on: ubuntu-latest
+    env:
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
