@@ -127,6 +127,21 @@ test('worker displacement expands to transition and redeployment intervention cl
 test('production finish line: live blind problem discovery and evidence acquisition remain governed', async () => {
   const summaries = [];
   for (const [problem, jurisdiction] of CASES) {
+    if (jurisdiction === 'US' && !String(process.env.DATAGOV_API_KEY || '').trim()) {
+      const unavailable = await discoverSourceDrivenInterventions({
+        problem, jurisdiction, rows: 10, providerCooldowns: new Map(), dataGovApiKey: null
+      });
+      const dataGov = unavailable.sourceSearches.find(item => item.sourceId === 'us-open-data-program-discovery');
+      assert.equal(dataGov?.status, 'configuration-missing', `US:${problem} must expose the missing Data.gov credential explicitly`);
+      assert.equal(unavailable.recommendationEligible, false);
+      assert.equal(unavailable.candidates.length, 0);
+      summaries.push({
+        jurisdiction, problem, interventionSources: 0, interventionLeads: 0,
+        evidenceSources: 0, evidenceLeads: 0, sourceFailureClosed: true,
+        configurationMissing: 'DATAGOV_API_KEY'
+      });
+      continue;
+    }
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, rows: 10, providerCooldowns: new Map() });
     const boundary = assertDiscoveryBoundary(discovery, problem, jurisdiction);
 
