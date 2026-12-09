@@ -904,7 +904,14 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
     .split(/[^a-z0-9-]+/)
     .map(token => token.trim())
     .filter(token => token.length > 4 && !conceptStop.has(token));
-  if (problemTokens.some(token => text.includes(token))) return true;
+  // A single incidental word is not enough to establish relevance when the
+  // decision problem has multiple substantive concepts. For example, a highway
+  // traffic-calming paper mentions "construction" but says nothing about permits
+  // or approval delays. Preserve one-token matching only for genuinely single-
+  // concept problems; multi-concept problems need at least two source-backed hits.
+  const matchedProblemTokenCount = problemTokens.filter(token => text.includes(token)).length;
+  const requiredProblemTokenCount = problemTokens.length > 1 ? 2 : 1;
+  if (matchedProblemTokenCount >= requiredProblemTokenCount) return true;
   return false;
 }
 function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 'municipal', query = '') {
