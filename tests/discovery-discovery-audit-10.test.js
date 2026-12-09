@@ -23,7 +23,17 @@ function compactRecord(row) {
   return {
     title: String(row?.title || row?.name || '').slice(0, 240),
     description: String(row?.description || row?.notes || '').replace(/\\s+/g, ' ').slice(0, 700),
-    tags: Array.isArray(row?.tags) ? row.tags.slice(0, 8).map(tag => String(tag?.display_name || tag?.name || tag).slice(0, 100)) : []
+    tags: Array.isArray(row?.tags) ? row.tags.slice(0, 8).map(tag => String(tag?.display_name || tag?.name || tag).slice(0, 100)) : [],
+    id: row?.id || row?.doi || row?.link || null,
+    abstract: (() => {
+      const index = row?.abstract_inverted_index;
+      if (!index || typeof index !== 'object') return '';
+      const tokens = [];
+      for (const [word, positions] of Object.entries(index)) {
+        if (Array.isArray(positions)) for (const position of positions) tokens.push([position, word]);
+      }
+      return tokens.sort((a, b) => a[0] - b[0]).map(item => item[1]).join(' ').slice(0, 1400);
+    })()
   };
 }
 
@@ -38,7 +48,7 @@ test('10-problem discovery audit preserves real source records and existing stag
       let host = '';
       try {
         const url = new URL(typeof input === 'string' ? input : input.url);
-        query = url.searchParams.get('q') || url.searchParams.get('search') || url.searchParams.get('query') || '';
+        query = url.searchParams.get('q') || url.searchParams.get('search') || url.searchParams.get('query') || url.searchParams.get('query.bibliographic') || '';
         host = url.hostname;
       } catch {}
       if (response.ok) {
@@ -97,7 +107,15 @@ test('10-problem discovery audit preserves real source records and existing stag
         name: candidate.name,
         families: candidate.interventionFamily,
         discoverySource: candidate.discovery?.source,
-        classification: candidate.discovery?.classification
+        classification: candidate.discovery?.classification,
+        extraction: candidate.discovery?.extraction || null,
+        externalId: candidate.discovery?.externalId || null,
+        provenance: (candidate.discovery?.provenance || []).map(item => ({
+          discoveryQuery: item.discoveryQuery || null,
+          relevanceStatus: item.relevanceStatus || null,
+          sourceId: item.sourceId || null
+        })),
+        discoveryText: String(candidate.discoveryText || '').slice(0, 1200)
       })),
       expectedFamilies: discovery.interventionUniverse.expectedInterventionFamilies,
       observedFamilies: discovery.interventionUniverse.observedInterventionFamilies,
