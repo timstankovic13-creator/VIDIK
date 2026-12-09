@@ -872,40 +872,38 @@ function openAlexAbstractText(row) {
   }
   return tokens.sort((x, y) => x[0] - y[0]).map(item => item[1]).join(' ');
 }
-function literatureProblemConceptRelevant(problem, searchable, workspace = 'municipal') {
+function literatureProblemConceptRelevant(problem, searchable, workspace = 'municipal', candidateTerm = '') {
   const text = normalizeText(searchable).toLowerCase();
+  const candidateWords = normalizeText(candidateTerm).toLowerCase().split(/[^a-z0-9-]+/).filter(Boolean);
+  // A query-backed candidate cannot count its own name as evidence that the
+  // paper addresses the decision problem. Keep all other source language intact.
+  const evidenceText = candidateWords.length
+    ? text.split(/[^a-z0-9-]+/).filter(token => !candidateWords.includes(token)).join(' ')
+    : text;
   const verbs = new Set(['reduce','increase','improve','prevent','study','evaluate','lower','decrease','curb','cut','mitigate','close','narrow','remove','shorten','clear','strengthen']);
   const stop = new Set(['and','the','for','of','to','in','on','from','with','a','an','intervention','program','programme','service','initiative','ways','effective','effectiveness']);
+  const variants = expandDiscoveryVocabulary(problem, workspace, 12);
+  const anchors = new Set();
+  for (const variant of variants) {
+    const normalized = normalizeText(variant).toLowerCase();
+    const words = normalized.split(/\\s+/).filter(Boolean);
+    const anchor = words.filter(word => !verbs.has(word) && !stop.has(word)).join(' ').trim();
+    if (anchor.length > 4) anchors.add(anchor);
+  }
+  for (const anchor of anchors) {
+    if (anchor.length > 4 && evidenceText.includes(anchor)) return true;
+  }
   const conceptStop = new Set([
     ...verbs, ...stop,
     'address','issue','issues','problem','problems','employee','employees',
     'cycle','time','gap','gaps','outcome','outcomes','risk','risks',
     'organization','organizations','organizational','company','companies'
   ]);
-  // Relevance must be established by the user's original problem, not by
-  // expanded retrieval vocabulary or the intervention candidate being tested.
-  // Expansion terms are useful for finding papers, but are not independent
-  // evidence that a paper addresses the decision problem.
   const problemTokens = [...new Set(normalizeText(problem).toLowerCase()
     .split(/[^a-z0-9-]+/)
     .map(token => token.trim())
-    .filter(token => token.length > 3 && !conceptStop.has(token)))];
-  if (!problemTokens.length) return false;
-  const sourceTokens = new Set(text.split(/[^a-z0-9-]+/).filter(Boolean));
-  const stem = token => token
-    .replace(/ies$/, 'y')
-    .replace(/ing$/, '')
-    .replace(/ed$/, '')
-    .replace(/s$/, '')
-    .replace(/tt$/, 't')
-    .replace(/tion$/, 't')
-    .replace(/sion$/, 'd');
-  const sourceStems = new Set([...sourceTokens].map(stem));
-  const matchedProblemTokenCount = problemTokens.filter(token =>
-    sourceTokens.has(token) || sourceStems.has(stem(token))
-  ).length;
-  // A single incidental overlap (e.g. "construction") cannot validate a
-  // multi-concept problem such as construction permitting delays.
+    .filter(token => token.length > 4 && !conceptStop.has(token)))];
+  const matchedProblemTokenCount = problemTokens.filter(token => evidenceText.includes(token)).length;
   const requiredProblemTokenCount = problemTokens.length > 1 ? 2 : 1;
   return matchedProblemTokenCount >= requiredProblemTokenCount;
 }
@@ -968,7 +966,7 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
       const queryBackedRelevant = Boolean(
         queryBackedTerm &&
         domainRelevant &&
-        literatureProblemConceptRelevant(problem, searchable, workspace)
+        literatureProblemConceptRelevant(problem, searchable, workspace, term)
       );
       // Query-backed literature candidates require independent problem-concept evidence
       // from the source itself. This gate is deliberately evaluated even when the
