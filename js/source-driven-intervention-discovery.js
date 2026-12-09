@@ -777,7 +777,7 @@ function extractConcreteInterventionFromDescription(problem, workspace, descript
   const text = normalizeText(description).toLowerCase();
   if (!text) return [];
   // A programme/service label followed by data or reporting language is still a dataset, not an intervention.
-  if (/\\b(?:program|programme|service|scheme|initiative|intervention|pilot)\\s+(?:data|dataset|statistics?|report|dashboard|information|records?)\\b/i.test(text)) return [];
+  if (/\b(?:program|programme|service|scheme|initiative|intervention|pilot)\s+(?:data|dataset|statistics?|report|dashboard|information|records?)\b/i.test(text)) return [];
   const extracted = [];
   // Evidence records often describe the intervention by mechanism rather than using
   // the exact intervention label. These bounded co-occurrence rules recover the
