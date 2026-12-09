@@ -877,14 +877,16 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
   const verbs = new Set(['reduce','increase','improve','prevent','study','evaluate','lower','decrease','curb','cut','mitigate','close','narrow','remove','shorten','clear','strengthen']);
   const stop = new Set(['and','the','for','of','to','in','on','from','with','a','an','intervention','program','programme','service','initiative','ways','effective','effectiveness']);
   const variants = expandDiscoveryVocabulary(problem, workspace, 12);
+  const controlledRecall = discoveryRecallTerms(problem, workspace);
   const anchors = new Set();
-  for (const variant of variants) {
+  for (const variant of [...variants, ...controlledRecall]) {
     const normalized = normalizeText(variant).toLowerCase();
     const words = normalized.split(/\s+/).filter(Boolean);
     const anchorWords = words.filter(word => !verbs.has(word) && !stop.has(word));
     const anchor = anchorWords.join(' ').trim();
     // A single expanded token is too weak: it can be an incidental overlap
-    // (e.g. "construction" in an unrelated traffic-calming paper).
+    // (e.g. "construction" in an unrelated traffic-calming paper). Retain
+    // multiword controlled recall anchors such as "youth employment".
     if (anchorWords.length >= 2 && anchor.length > 4) anchors.add(anchor);
   }
   for (const anchor of anchors) {
