@@ -1,0 +1,24 @@
+name: Provider rate-limit probe (diagnostic only)
+
+on:
+  push:
+    branches:
+      - diagnostic/ten-problem-audit-current-2026-12-09
+    paths:
+      - 'scripts/diagnostics/provider-rate-limit-probe.js'
+      - '.github/workflows/provider-rate-limit-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  provider-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Probe Crossref and OpenAlex response headers
+        run: node scripts/diagnostics/provider-rate-limit-probe.js
