@@ -884,12 +884,11 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
     const anchor = words.filter(word => !verbs.has(word) && !stop.has(word)).join(' ').trim();
     if (anchor.length > 4) anchors.add(anchor);
   }
-  const problemDomains = inferWorkspaceDomains(problem, workspace);
-  const domainAnchors = problemDomains.flatMap(domain => {
-    const taxonomy = WORKSPACE_TAXONOMIES[workspace] || {};
-    return (taxonomy[domain] || []).map(term => normalizeText(term).toLowerCase());
-  });
-  for (const anchor of [...anchors, ...domainAnchors]) {
+  // Domain membership is not problem relevance: a broad domain such as
+  // "infrastructure" or "governance" can otherwise admit unrelated interventions
+  // (for example, traffic calming for a permitting-delay problem). Require an
+  // explicit problem-derived anchor or a substantive problem token in the record.
+  for (const anchor of anchors) {
     if (anchor.length > 4 && text.includes(anchor)) return true;
   }
   // Also accept a substantive problem concept when the source uses a different
@@ -954,12 +953,10 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
     // concept; that classifier is intentionally conservative and can miss papers
     // whose intervention language is operational rather than domain-labeled.
     // The normal interventionMatchesProblem gate remains authoritative below.
-    const fallbackTerms = queryBackedTerms.length
-      ? [...new Set([
-          ...matched,
-          ...queryBackedTerms.filter(term => !title.toLowerCase().includes(term))
-        ])].slice(0, 3)
-      : [];
+    // A search query is retrieval guidance, not evidence. Only promote a
+    // query-backed intervention term when that exact controlled term is also
+    // present in the paper title or abstract.
+    const fallbackTerms = queryBackedTerms.filter(term => matched.includes(term)).slice(0, 3);
     for (const term of [...new Set([...titleMatched, ...fallbackTerms])].slice(0, 3)) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
       const candidate = { name, discoveryText: searchable };
