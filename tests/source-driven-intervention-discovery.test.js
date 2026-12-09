@@ -208,6 +208,34 @@ test('OpenAlex literature fallback retains a query-backed wildfire intervention 
   assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
 
+test('OpenAlex does not invent an intervention from query terms absent from the paper', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W-ENERGY-COSTS',
+    display_name: 'Poverty and obesity: the role of energy density and energy costs',
+    abstract_inverted_index: {
+      'Poverty': [0], 'and': [1], 'obesity': [2], 'the': [3],
+      'role': [4], 'of': [5], 'energy': [6], 'density': [7], 'and-costs': [8]
+    }
+  }] }, source, 'reduce energy costs', 'business', 'reduce energy costs home energy assistance');
+  assert.ok(!leads.some(lead => /home energy assistance/i.test(lead.name)));
+});
+
+test('OpenAlex does not treat broad municipal domain overlap as evidence for an unrelated intervention', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W-TRAFFIC-CALMING',
+    display_name: 'Traffic calming within Metropolitan Toronto',
+    abstract_inverted_index: {
+      'This': [0], 'report': [1], 'evaluates': [2], 'and': [3],
+      'summarizes': [4], 'the': [5], 'use': [6], 'of': [7],
+      'various': [8], 'traffic': [9], 'calming': [10], 'measures': [11],
+      'within': [12], 'Metropolitan': [13], 'Toronto': [14]
+    }
+  }] }, source, 'reduce construction permitting delays', 'municipal', 'reduce construction permitting delays traffic calming');
+  assert.ok(!leads.some(lead => /traffic calming/i.test(lead.name)));
+});
+
 test('query-backed enterprise intervention terms survive conservative literature domain classification', () => {
   const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'causal-evidence', url: 'https://api.openalex.org/works?search=' };
   const leads = extractOpenAlexInterventionLeads({
