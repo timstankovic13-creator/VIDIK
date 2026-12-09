@@ -631,3 +631,16 @@ test('GOV.UK description extraction recovers explicit interventions from report-
   assert.ok(leads.every(lead => !/statistics dashboard/i.test(lead.name)));
   assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
+
+test('description-led intervention extraction retains service and programme records without an action verb', () => {
+  const ckanLeads = extractCkanInterventionLeads({ result: { results: [
+    { id: 'community-violence-service', title: 'Violent crime statistics dashboard', notes: 'A community violence intervention programme serving people at highest risk.' }
+  ] } }, SOURCE, 'reduce violent crime', 'municipal');
+  assert.ok(ckanLeads.some(lead => /community violence intervention/i.test(lead.name)));
+
+  const govUkLeads = extractGovUkInterventionLeads({ results: [
+    { title: 'Violent crime statistics dashboard', description: 'A community violence intervention programme serving people at highest risk.', link: '/community-violence-intervention' }
+  ] }, GOVUK_SOURCE, 'reduce violent crime', 'municipal');
+  assert.ok(govUkLeads.some(lead => /community violence intervention/i.test(lead.name)));
+  assert.ok([...ckanLeads, ...govUkLeads].every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
