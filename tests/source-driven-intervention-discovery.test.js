@@ -720,3 +720,32 @@ test('OpenAlex query-backed relevance requires more than a generic single-token 
     'a paper explicitly describing assistance that reduces energy bills must remain a valid lead');
   assert.ok(energyPaper.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
+
+
+test('literature fallback stops immediately on provider rate limiting and preserves the cooldown failure', async () => {
+  let openAlexCalls = 0;
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'reduce wildfire smoke exposure',
+    jurisdiction: 'CA',
+    fetchImpl: async url => {
+      const host = new URL(url).hostname;
+      if (host === 'api.openalex.org') {
+        openAlexCalls += 1;
+        return { ok: false, status: 429, headers: { get: key => key === 'retry-after' ? '3600' : null }, arrayBuffer: async () => Buffer.alloc(0) };
+      }
+      if (host === 'api.crossref.org') {
+        return mockResponse({ message: { items: [] } });
+      }
+      return mockResponse({ result: { results: [] } });
+    }
+  });
+  const openAlex = result.sourceSearches.find(search => search.sourceId === 'openalex-works');
+  assert.ok(openAlex);
+  assert.equal(openAlex.terminalFailure, true);
+  assert.equal(openAlex.stopReason, 'provider-rate-limit-cooldown');
+  assert.equal(openAlex.queriesAttempted, 1);
+  assert.ok(openAlex.skippedQueries > 0);
+  assert.equal(openAlex.failureClasses['rate-limited'], 1);
+  assert.equal(openAlex.attempts[0].terminal, false);
+  assert.equal(openAlexCalls, 1);
+});
