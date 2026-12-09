@@ -15,7 +15,7 @@ permissions:
 jobs:
   discovery-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 11
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
