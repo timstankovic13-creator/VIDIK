@@ -5,6 +5,8 @@ on:
     branches:
       - diagnostic/ten-problem-discovery-audit-2026-12-09
     paths:
+      - 'js/source-driven-intervention-discovery.js'
+      - 'tests/source-driven-intervention-discovery.test.js'
       - 'tests/discovery-discovery-audit-10.test.js'
       - '.github/workflows/ten-problem-discovery-audit.yml'
   workflow_dispatch:
@@ -15,10 +17,13 @@ permissions:
 jobs:
   discovery-audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: node --test tests/discovery-discovery-audit-10.test.js
+      - name: Focused intervention-discovery regression suite
+        run: node --test tests/source-driven-intervention-discovery.test.js
+      - name: Re-run ten-problem live audit
+        run: node --test tests/discovery-discovery-audit-10.test.js
