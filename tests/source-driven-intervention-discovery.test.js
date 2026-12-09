@@ -221,6 +221,38 @@ test('OpenAlex does not invent an intervention from query terms absent from the 
   assert.ok(!leads.some(lead => /home energy assistance/i.test(lead.name)));
 });
 
+test('OpenAlex rejects the live traffic-calming false positive for construction permitting delays', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W188470446',
+    display_name: 'TRAFFIC CALMING OF STATE HIGHWAYS: APPLICATION NEW ENGLAND',
+    abstract_inverted_index: {
+      'This': [0], 'study': [1], 'evaluates': [2], 'traffic': [3], 'calming': [4],
+      'of': [5], 'arterials': [6], 'and': [7], 'the': [8], 'construction': [9],
+      'of': [10], 'roundabouts': [11], 'to': [12], 'reduce': [13], 'pedestrian': [14],
+      'injuries': [15]
+    }
+  }] }, source, 'reduce construction permitting delays', 'municipal', 'reduce construction permitting delays traffic calming');
+  assert.ok(!leads.some(lead => /traffic calming/i.test(lead.name)));
+});
+
+test('OpenAlex retains the live home-energy-assistance discovery lead', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W4394687006',
+    display_name: 'Solar Pathways in Federal Energy Assistance Programs',
+    abstract_inverted_index: {
+      'Federal': [0], 'energy': [1], 'assistance': [2], 'programs': [3],
+      'help': [4], 'low-income': [5], 'households': [6], 'reduce': [7],
+      'their': [8], 'energy': [9], 'costs': [10], 'through': [11],
+      'direct': [12], 'bill': [13], 'assistance': [14], 'and': [15],
+      'weatherization': [16], 'measures': [17]
+    }
+  }] }, source, 'reduce energy costs', 'business', 'reduce energy costs home energy assistance');
+  assert.ok(leads.some(lead => /home energy assistance|energy bill assistance/i.test(lead.name)));
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
 test('OpenAlex does not treat broad municipal domain overlap as evidence for an unrelated intervention', () => {
   const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
   const leads = extractOpenAlexInterventionLeads({ results: [{
