@@ -44,5 +44,8 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(result.coverage.complete, false);
   assert.ok(result.coverage.missingDomains.includes('cost-resource'));
   assert.ok(result.acquisitionHash);
+  let timedOutSignal = null;
+  await assert.rejects(Acquisition.retrieve(source, { requestTimeoutMs: 15, fetchImpl: async (_url, options) => { timedOutSignal = options.signal; return new Promise(() => {}); } }), /upstream-request-timeout/);
+  assert.strictEqual(timedOutSignal.aborted, true);
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
