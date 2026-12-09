@@ -1,0 +1,36 @@
+name: VIDIK Post-evidence continuation
+on:
+  push:
+    branches:
+      - focus/continue-after-evidence-2026-12-09
+jobs:
+  post-evidence-continuation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Outcome learning and drift persistence
+        run: npm run test:outcome-learning
+      - name: Decision-to-outcome lifecycle closure
+        run: npm run test:decision-lifecycle-closure
+      - name: Operational review and governance lifecycle
+        run: npm run test:operational-governance
+      - name: Operational learning loop certification
+        run: node --test tests/operational-learning-loop.test.js
+      - name: Audit replay and export integrity
+        run: node --test tests/audit-replay-export.test.js
+      - name: Production readiness certification
+        run: node --test tests/production-readiness.test.js
+      - name: Production deployment evidence contract
+        run: node --test tests/production-deployment-evidence.test.js
+      - name: Managed persistence and tenant authorization
+        run: npm run test:managed-persistence
+      - name: Production deployment verifier
+        run: node --test tests/production-deployment-verifier.test.js
+      - name: Product usage gamut
+        run: npm run test:product-usage-gamut
+      - name: Nonmunicipal workspace integration
+        run: npm run test:nonmunicipal-workspace
