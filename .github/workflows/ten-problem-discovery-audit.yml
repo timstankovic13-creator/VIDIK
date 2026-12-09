@@ -3,7 +3,7 @@ name: Ten-problem discovery audit (diagnostic only)
 on:
   push:
     branches:
-      - diagnostic/ten-problem-discovery-audit-2026-12-09
+      - diagnostic/ten-problem-audit-current-2026-12-09
     paths:
       - 'js/source-driven-intervention-discovery.js'
       - 'tests/source-driven-intervention-discovery.test.js'
