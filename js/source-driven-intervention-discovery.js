@@ -900,10 +900,10 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
     'cycle','time','gap','gaps','outcome','outcomes','risk','risks',
     'organization','organizations','organizational','company','companies'
   ]);
-  const problemTokens = normalizeText(problem).toLowerCase()
+  const problemTokens = [...new Set(normalizeText(problem).toLowerCase()
     .split(/[^a-z0-9-]+/)
     .map(token => token.trim())
-    .filter(token => token.length > 4 && !conceptStop.has(token));
+    .filter(token => token.length > 4 && !conceptStop.has(token)))];
   // A single incidental word is not enough to establish relevance when the
   // decision problem has multiple substantive concepts. For example, a highway
   // traffic-calming paper mentions "construction" but says nothing about permits
