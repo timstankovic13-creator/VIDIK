@@ -874,24 +874,17 @@ function openAlexAbstractText(row) {
 }
 function literatureProblemConceptRelevant(problem, searchable, workspace = 'municipal', candidateTerm = '') {
   const text = normalizeText(searchable).toLowerCase();
-  const candidateWords = normalizeText(candidateTerm).toLowerCase().split(/[^a-z0-9-]+/).filter(Boolean);
+  const candidatePhrase = normalizeText(candidateTerm).toLowerCase();
   // A query-backed candidate cannot count its own phrase as evidence that the
-  // paper addresses the decision problem. Preserve other uses of its component
-  // words elsewhere in the source (e.g. "energy costs" in an energy-assistance paper).
-  const candidatePattern = candidateWords.map(word => word.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\  const candidateWords = normalizeText(candidateTerm).toLowerCase().split(/[^a-z0-9-]+/).filter(Boolean);
-  // A query-backed candidate cannot count its own name as evidence that the
-  // paper addresses the decision problem. Keep all other source language intact.
-  const evidenceText = candidateWords.length
-    ? text.split(/[^a-z0-9-]+/).filter(token => !candidateWords.includes(token)).join(' ')
-    : text;')).join('[-\\\\s]+');
-  const evidenceText = candidatePattern ? text.replace(new RegExp(candidatePattern, 'gi'), ' ') : text;
+  // paper addresses the decision problem. Preserve independent source language.
+  const evidenceText = candidatePhrase ? text.split(candidatePhrase).join(' ') : text;
   const verbs = new Set(['reduce','increase','improve','prevent','study','evaluate','lower','decrease','curb','cut','mitigate','close','narrow','remove','shorten','clear','strengthen']);
   const stop = new Set(['and','the','for','of','to','in','on','from','with','a','an','intervention','program','programme','service','initiative','ways','effective','effectiveness']);
   const variants = expandDiscoveryVocabulary(problem, workspace, 12);
   const anchors = new Set();
   for (const variant of variants) {
     const normalized = normalizeText(variant).toLowerCase();
-    const words = normalized.split(/\\s+/).filter(Boolean);
+    const words = normalized.split(/\s+/).filter(Boolean);
     const anchor = words.filter(word => !verbs.has(word) && !stop.has(word)).join(' ').trim();
     if (anchor.length > 4) anchors.add(anchor);
   }
