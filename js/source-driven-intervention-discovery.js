@@ -876,43 +876,38 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
   const text = normalizeText(searchable).toLowerCase();
   const verbs = new Set(['reduce','increase','improve','prevent','study','evaluate','lower','decrease','curb','cut','mitigate','close','narrow','remove','shorten','clear','strengthen']);
   const stop = new Set(['and','the','for','of','to','in','on','from','with','a','an','intervention','program','programme','service','initiative','ways','effective','effectiveness']);
-  const variants = expandDiscoveryVocabulary(problem, workspace, 12);
-  const anchors = new Set();
-  for (const variant of variants) {
-    const normalized = normalizeText(variant).toLowerCase();
-    const words = normalized.split(/\s+/).filter(Boolean);
-    const anchor = words.filter(word => !verbs.has(word) && !stop.has(word)).join(' ').trim();
-    if (anchor.length > 4) anchors.add(anchor);
-  }
-  // Domain membership is not problem relevance: a broad domain such as
-  // "infrastructure" or "governance" can otherwise admit unrelated interventions
-  // (for example, traffic calming for a permitting-delay problem). Require an
-  // explicit problem-derived anchor or a substantive problem token in the record.
-  for (const anchor of anchors) {
-    if (anchor.length > 4 && text.includes(anchor)) return true;
-  }
-  // Also accept a substantive problem concept when the source uses a different
-  // operational phrasing. Require a meaningful token from the problem itself;
-  // generic words (including economic/candidate vocabulary) cannot satisfy this gate.
   const conceptStop = new Set([
     ...verbs, ...stop,
     'address','issue','issues','problem','problems','employee','employees',
     'cycle','time','gap','gaps','outcome','outcomes','risk','risks',
     'organization','organizations','organizational','company','companies'
   ]);
+  // Relevance must be established by the user's original problem, not by
+  // expanded retrieval vocabulary or the intervention candidate being tested.
+  // Expansion terms are useful for finding papers, but are not independent
+  // evidence that a paper addresses the decision problem.
   const problemTokens = [...new Set(normalizeText(problem).toLowerCase()
     .split(/[^a-z0-9-]+/)
     .map(token => token.trim())
-    .filter(token => token.length > 4 && !conceptStop.has(token)))];
-  // A single incidental word is not enough to establish relevance when the
-  // decision problem has multiple substantive concepts. For example, a highway
-  // traffic-calming paper mentions "construction" but says nothing about permits
-  // or approval delays. Preserve one-token matching only for genuinely single-
-  // concept problems; multi-concept problems need at least two source-backed hits.
-  const matchedProblemTokenCount = problemTokens.filter(token => text.includes(token)).length;
+    .filter(token => token.length > 3 && !conceptStop.has(token)))];
+  if (!problemTokens.length) return false;
+  const sourceTokens = new Set(text.split(/[^a-z0-9-]+/).filter(Boolean));
+  const stem = token => token
+    .replace(/ies$/, 'y')
+    .replace(/ing$/, '')
+    .replace(/ed$/, '')
+    .replace(/s$/, '')
+    .replace(/tt$/, 't')
+    .replace(/tion$/, 't')
+    .replace(/sion$/, 'd');
+  const sourceStems = new Set([...sourceTokens].map(stem));
+  const matchedProblemTokenCount = problemTokens.filter(token =>
+    sourceTokens.has(token) || sourceStems.has(stem(token))
+  ).length;
+  // A single incidental overlap (e.g. "construction") cannot validate a
+  // multi-concept problem such as construction permitting delays.
   const requiredProblemTokenCount = problemTokens.length > 1 ? 2 : 1;
-  if (matchedProblemTokenCount >= requiredProblemTokenCount) return true;
-  return false;
+  return matchedProblemTokenCount >= requiredProblemTokenCount;
 }
 function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 'municipal', query = '') {
   const rows = Array.isArray(payload?.results) ? payload.results : [];
