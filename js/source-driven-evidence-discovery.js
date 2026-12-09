@@ -19,7 +19,7 @@ const DEFAULT_EVIDENCE_RETRY_ATTEMPTS = 2;
 const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
   const message = String(error?.message || '');
-  const status = Number(message.match(/^upstream-http:(\\d{3})$/)?.[1] || 0);
+  const status = Number(message.match(/^upstream-http:(\d{3})$/)?.[1] || 0);
   return [408, 425, 429, 500, 502, 503, 504].includes(status) ||
     message === 'upstream-request-timeout' ||
     ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.cause?.code);
