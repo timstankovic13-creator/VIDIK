@@ -683,7 +683,7 @@ test('OpenAlex query-backed relevance requires more than a generic single-token 
   };
   const abstractIndex = value => {
     const index = {};
-    String(value).split(/\\s+/).forEach((token, position) => {
+    String(value).split(/\s+/).forEach((token, position) => {
       const key = token.replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, '');
       if (!key) return;
       (index[key] ||= []).push(position);
