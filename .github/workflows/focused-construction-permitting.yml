@@ -1,0 +1,17 @@
+name: VIDIK Focused construction-permitting discovery
+on:
+  push:
+    branches:
+      - focus/construction-permitting-live-2026-12-09
+  workflow_dispatch:
+jobs:
+  construction-permitting-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Focused live discovery test only
+        run: timeout --foreground --kill-after=10s 180s node --test tests/production-finish-line-construction-permitting.test.js
