@@ -1415,7 +1415,13 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           } catch (error) {
             const failure = classifyDiscoveryFailure(error);
             attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'intervention-literature-search-failed',failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
-            if (failure.terminal) {
+            if (failure.class === 'rate-limited') {
+              // A 429 is a provider-wide cooldown signal, not a transient query
+              // failure. Stop this provider immediately instead of spending the
+              // remaining query budget against the same throttle window.
+              terminalFailure = true;
+              stopReason = 'provider-rate-limit-cooldown';
+            } else if (failure.terminal) {
               terminalFailure = true;
               stopReason = 'terminal-source-failure';
             } else {
