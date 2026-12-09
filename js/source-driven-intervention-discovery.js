@@ -954,10 +954,16 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
     // concept; that classifier is intentionally conservative and can miss papers
     // whose intervention language is operational rather than domain-labeled.
     // The normal interventionMatchesProblem gate remains authoritative below.
-    // A search query is retrieval guidance, not evidence. Only promote a
-    // query-backed intervention term when that exact controlled term is also
-    // present in the paper title or abstract.
-    const fallbackTerms = queryBackedTerms.filter(term => matched.includes(term)).slice(0, 3);
+    // The controlled query term identifies the candidate intervention; the
+    // literature record must independently establish problem relevance below.
+    // This preserves auditable query-backed leads without letting a candidate
+    // term alone make an unrelated paper relevant.
+    const fallbackTerms = queryBackedTerms.length
+      ? [...new Set([
+          ...matched,
+          ...queryBackedTerms.filter(term => !title.toLowerCase().includes(term))
+        ])].slice(0, 3)
+      : [];
     for (const term of [...new Set([...titleMatched, ...fallbackTerms])].slice(0, 3)) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
       const candidate = { name, discoveryText: searchable };
