@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { discoverCandidateEvidence } = require('../js/source-driven-evidence-discovery');
 
 test('focused live discovery: Canadian construction permitting delays', async () => {
   const problem = 'reduce construction permitting delays';
@@ -50,4 +51,28 @@ test('focused live discovery: Canadian construction permitting delays', async ()
     'a candidate escaped the lead-only boundary');
   assert.ok(result.candidates.every(candidate => candidate.discovery?.effectsImported === false),
     'an effect was imported during discovery');
+
+  // Continue from the successful discovery checkpoint into candidate-matched evidence acquisition.
+  const candidate = result.candidates[0];
+  const evidence = await discoverCandidateEvidence({ problem, candidate, rows: 5 });
+  console.log(JSON.stringify({
+    evidenceStage: {
+      recommendationEligible: evidence.recommendationEligible,
+      evidenceComplete: evidence.evidenceComplete,
+      effectsImported: evidence.effectsImported,
+      evidenceSourceCount: evidence.sourceSearches.length,
+      successfulEvidenceSources: evidence.sourceSearches.filter(item => item.status !== 'search-failed').length,
+      evidenceLeadCount: evidence.evidenceLeads.length,
+      discoveryHash: evidence.discoveryHash
+    }
+  }, null, 2));
+
+  assert.equal(evidence.recommendationEligible, false, 'evidence acquisition must not authorize a recommendation');
+  assert.equal(evidence.evidenceComplete, true, 'candidate-matched evidence did not reach the sufficiency threshold');
+  assert.equal(evidence.effectsImported, false, 'causal effects were imported during evidence acquisition');
+  assert.ok(evidence.sourceSearches.length >= 2, 'evidence acquisition did not diversify sources');
+  assert.ok(evidence.sourceSearches.some(item => item.status !== 'search-failed'), 'all evidence sources failed');
+  assert.ok(evidence.discoveryHash, 'evidence discovery hash missing');
+  assert.ok(evidence.evidenceLeads.every(lead => lead.evidenceLeadOnly === true && lead.causalEffectImported === false),
+    'an evidence lead crossed the authority boundary');
 });
