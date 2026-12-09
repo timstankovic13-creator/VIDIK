@@ -12,6 +12,39 @@ const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
 
 const EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS = 2;
+
+// Retry only transient upstream failures. Exhausted retries remain failures and
+// continue to block evidence sufficiency; retrying never relaxes the evidence gate.
+const DEFAULT_EVIDENCE_RETRY_ATTEMPTS = 2;
+const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
+function isRetryableEvidenceError(error) {
+  const message = String(error?.message || '');
+  const status = Number(message.match(/^upstream-http:(\\d{3})$/)?.[1] || 0);
+  return [408, 425, 429, 500, 502, 503, 504].includes(status) ||
+    message === 'upstream-request-timeout' ||
+    ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.cause?.code);
+}
+async function retrieveEvidenceWithRetry(source, {
+  retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS,
+  retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  ...retrieveOptions
+} = {}) {
+  if (!Number.isInteger(retryAttempts) || retryAttempts < 0 || retryAttempts > 4) {
+    throw new Error('evidence-retry-attempts-invalid');
+  }
+  if (!Number.isFinite(retryBaseDelayMs) || retryBaseDelayMs < 0 || retryBaseDelayMs > 5000) {
+    throw new Error('evidence-retry-delay-invalid');
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await retrieve({ ...source }, retrieveOptions);
+    } catch (error) {
+      if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) throw error;
+      await sleep(retryBaseDelayMs * (2 ** attempt));
+    }
+  }
+}
 const EVIDENCE_FAMILY_TERMS = Object.freeze({
   'public-safety':['violence interruption','focused deterrence','hot spot policing','community violence intervention','violence prevention','street outreach','firearm violence prevention'],
   housing:['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention','housing outcomes'],
@@ -196,7 +229,7 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   const complete = failed.length === 0 && usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
   return { sourceCount: sourceSearches.length, usableSourceCount: usable.length, failedSourceCount: failed.length, independentSourceCount, independentSourceFamilyCount, causalSourceCount, leadCount: uniqueLeads.length, requiredEvidence, evidenceComplete: complete, recommendationEligible: false, effectsImported: false, stoppingReason: sourceSearches.length === 0 ? 'no-evidence-searches' : failed.length === sourceSearches.length ? 'all-evidence-sources-failed' : uniqueLeads.length === 0 ? 'no-evidence-leads' : failed.length ? 'partial-evidence-source-failure' : independentSourceCount < 2 ? 'insufficient-independent-sources' : 'evidence-leads-acquired-not-validated' };
 }
-async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10 } = {}) {
+async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep } = {}) {
   if (!candidate?.id) throw new Error('candidate-required');
   const supplied = Array.isArray(sources) ? sources : null;
   const selected = (supplied ? supplied : SOURCE_REGISTRY.filter(source => EVIDENCE_SOURCE_IDS.has(source.sourceId)))
@@ -248,17 +281,17 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
     for (const searchQuery of diversifiedQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
-        const snapshot = await retrieve({ ...source, url }, { fetchImpl, now });
+        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}) });
         const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
         let evidencePayload = payload.value;
         if (source.sourceId === 'pubmed-eutils') {
           const ids = Array.isArray(evidencePayload?.esearchresult?.idlist) ? evidencePayload.esearchresult.idlist.slice(0,20) : [];
           if (ids.length) {
-            const summarySnapshot = await retrieve({ ...source, url: buildPubmedSummaryUrl(source, ids) }, { fetchImpl, now });
+            const summarySnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedSummaryUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}) });
             const summaryPayload = parsePayload(summarySnapshot.bytes, summarySnapshot.retrieval.contentType);
             if (summaryPayload.format !== 'json') throw new Error('pubmed-summary-response-not-json');
-            const abstractSnapshot = await retrieve({ ...source, url: buildPubmedAbstractUrl(source, ids) }, { fetchImpl, now });
+            const abstractSnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedAbstractUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}) });
             const abstractText = Buffer.from(abstractSnapshot.bytes).toString('utf8');
             evidencePayload = { ...evidencePayload, _vidikSummaries: summaryPayload.value?.result || {}, _vidikAbstracts: extractPubmedAbstracts(abstractText) };
           }
@@ -301,4 +334,4 @@ async function discoverCandidateUniverseEvidence({ problem, candidates = [], sou
     effectsImported: false
   };
 }
-module.exports = { EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };
+module.exports = { DEFAULT_EVIDENCE_RETRY_ATTEMPTS, DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, isRetryableEvidenceError, retrieveEvidenceWithRetry, EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };
