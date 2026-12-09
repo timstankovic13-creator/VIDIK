@@ -672,3 +672,51 @@ test('description-led intervention extraction retains service and programme reco
   assert.ok(govUkLeads.some(lead => /community violence intervention/i.test(lead.name)));
   assert.ok([...ckanLeads, ...govUkLeads].every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
+
+test('OpenAlex query-backed relevance requires more than a generic single-token overlap', () => {
+  const source = {
+    sourceId: 'openalex-works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    url: 'https://api.openalex.org/works?search='
+  };
+  const abstractIndex = value => {
+    const index = {};
+    String(value).split(/\\s+/).forEach((token, position) => {
+      const key = token.replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, '');
+      if (!key) return;
+      (index[key] ||= []).push(position);
+    });
+    return index;
+  };
+
+  const highwayPaper = extractOpenAlexInterventionLeads({
+    results: [{
+      id: 'https://openalex.org/W188470446',
+      display_name: 'TRAFFIC CALMING OF STATE HIGHWAYS: APPLICATION NEW ENGLAND',
+      abstract_inverted_index: abstractIndex(
+        'This study evaluates traffic calming of arterials and acceptance of traffic-calming measures. In North America, traffic calming has occurred as a byproduct of mobility improvements, including constructing roundabouts. The study discusses construction of humps and chokers on arterials.'
+      )
+    }]
+  }, source, 'reduce construction permitting delays', 'municipal',
+  'reduce construction permitting delays traffic calming');
+
+  assert.ok(!highwayPaper.some(lead => lead.name === 'traffic calming'),
+    'the word construction in a highway-safety paper must not satisfy construction-permitting relevance');
+
+  const energyPaper = extractOpenAlexInterventionLeads({
+    results: [{
+      id: 'https://openalex.org/W4394687006',
+      display_name: 'Solar Pathways in Federal Energy Assistance Programs: Expanding LIHEAP and WAP',
+      abstract_inverted_index: abstractIndex(
+        'The Low-Income Home Energy Assistance Program and Weatherization Assistance Program help households reduce their energy costs. LIHEAP provides direct assistance to cover energy costs, while weatherization measures reduce energy use and energy bills.'
+      )
+    }]
+  }, source, 'reduce energy costs', 'business',
+  'reduce energy costs home energy assistance');
+
+  assert.ok(energyPaper.some(lead => lead.name === 'home energy assistance'),
+    'a paper explicitly describing assistance that reduces energy bills must remain a valid lead');
+  assert.ok(energyPaper.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
