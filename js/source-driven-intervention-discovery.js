@@ -872,12 +872,8 @@ function openAlexAbstractText(row) {
   }
   return tokens.sort((x, y) => x[0] - y[0]).map(item => item[1]).join(' ');
 }
-function literatureProblemConceptRelevant(problem, searchable, workspace = 'municipal', candidateTerm = '') {
+function literatureProblemConceptRelevant(problem, searchable, workspace = 'municipal') {
   const text = normalizeText(searchable).toLowerCase();
-  const candidatePhrase = normalizeText(candidateTerm).toLowerCase();
-  // A query-backed candidate cannot count its own phrase as evidence that the
-  // paper addresses the decision problem. Preserve independent source language.
-  const evidenceText = candidatePhrase ? text.split(candidatePhrase).join(' ') : text;
   const verbs = new Set(['reduce','increase','improve','prevent','study','evaluate','lower','decrease','curb','cut','mitigate','close','narrow','remove','shorten','clear','strengthen']);
   const stop = new Set(['and','the','for','of','to','in','on','from','with','a','an','intervention','program','programme','service','initiative','ways','effective','effectiveness']);
   const variants = expandDiscoveryVocabulary(problem, workspace, 12);
@@ -892,7 +888,7 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
     if (anchorWords.length >= 2 && anchor.length > 4) anchors.add(anchor);
   }
   for (const anchor of anchors) {
-    if (evidenceText.includes(anchor)) return true;
+    if (text.includes(anchor)) return true;
   }
   const conceptStop = new Set([
     ...verbs, ...stop,
@@ -904,8 +900,8 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
     .split(/[^a-z0-9-]+/)
     .map(token => token.trim())
     .filter(token => token.length > 4 && !conceptStop.has(token)))];
-  const matchedProblemTokenCount = problemTokens.filter(token => evidenceText.includes(token)).length;
-  // Keep the established one-concept behavior in nonmunicipal workspaces;
+  const matchedProblemTokenCount = problemTokens.filter(token => text.includes(token)).length;
+  // Keep established one-concept behavior in nonmunicipal workspaces;
   // municipal multi-concept problems require two independent original concepts.
   const requiredProblemTokenCount = workspace === 'municipal' && problemTokens.length > 1 ? 2 : 1;
   return matchedProblemTokenCount >= requiredProblemTokenCount;
@@ -969,7 +965,7 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
       const queryBackedRelevant = Boolean(
         queryBackedTerm &&
         domainRelevant &&
-        literatureProblemConceptRelevant(problem, searchable, workspace, term)
+        literatureProblemConceptRelevant(problem, searchable, workspace)
       );
       // Query-backed literature candidates require independent problem-concept evidence
       // from the source itself. This gate is deliberately evaluated even when the
