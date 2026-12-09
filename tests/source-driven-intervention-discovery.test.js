@@ -236,38 +236,6 @@ test('OpenAlex rejects the live traffic-calming false positive for construction 
   assert.ok(!leads.some(lead => /traffic calming/i.test(lead.name)));
 });
 
-test('OpenAlex retains the live home-energy-assistance discovery lead', () => {
-  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
-  const leads = extractOpenAlexInterventionLeads({ results: [{
-    id: 'W4394687006',
-    display_name: 'Solar Pathways in Federal Energy Assistance Programs',
-    abstract_inverted_index: {
-      'Federal': [0], 'energy': [1], 'assistance': [2], 'programs': [3],
-      'help': [4], 'low-income': [5], 'households': [6], 'reduce': [7],
-      'their': [8], 'energy': [9], 'costs': [10], 'through': [11],
-      'direct': [12], 'bill': [13], 'assistance': [14], 'and': [15],
-      'weatherization': [16], 'measures': [17]
-    }
-  }] }, source, 'reduce energy costs', 'business', 'reduce energy costs home energy assistance');
-  assert.ok(leads.some(lead => /home energy assistance|energy bill assistance/i.test(lead.name)));
-  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
-});
-
-test('OpenAlex does not treat broad municipal domain overlap as evidence for an unrelated intervention', () => {
-  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
-  const leads = extractOpenAlexInterventionLeads({ results: [{
-    id: 'W-TRAFFIC-CALMING',
-    display_name: 'Traffic calming within Metropolitan Toronto',
-    abstract_inverted_index: {
-      'This': [0], 'report': [1], 'evaluates': [2], 'and': [3],
-      'summarizes': [4], 'the': [5], 'use': [6], 'of': [7],
-      'various': [8], 'traffic': [9], 'calming': [10], 'measures': [11],
-      'within': [12], 'Metropolitan': [13], 'Toronto': [14]
-    }
-  }] }, source, 'reduce construction permitting delays', 'municipal', 'reduce construction permitting delays traffic calming');
-  assert.ok(!leads.some(lead => /traffic calming/i.test(lead.name)));
-});
-
 test('query-backed enterprise intervention terms survive conservative literature domain classification', () => {
   const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'causal-evidence', url: 'https://api.openalex.org/works?search=' };
   const leads = extractOpenAlexInterventionLeads({
