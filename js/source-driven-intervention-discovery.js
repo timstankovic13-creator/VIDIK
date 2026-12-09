@@ -885,11 +885,14 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
   for (const variant of variants) {
     const normalized = normalizeText(variant).toLowerCase();
     const words = normalized.split(/\s+/).filter(Boolean);
-    const anchor = words.filter(word => !verbs.has(word) && !stop.has(word)).join(' ').trim();
-    if (anchor.length > 4) anchors.add(anchor);
+    const anchorWords = words.filter(word => !verbs.has(word) && !stop.has(word));
+    const anchor = anchorWords.join(' ').trim();
+    // A single expanded token is too weak: it can be an incidental overlap
+    // (e.g. "construction" in an unrelated traffic-calming paper).
+    if (anchorWords.length >= 2 && anchor.length > 4) anchors.add(anchor);
   }
   for (const anchor of anchors) {
-    if (anchor.length > 4 && evidenceText.includes(anchor)) return true;
+    if (evidenceText.includes(anchor)) return true;
   }
   const conceptStop = new Set([
     ...verbs, ...stop,
@@ -902,7 +905,9 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
     .map(token => token.trim())
     .filter(token => token.length > 4 && !conceptStop.has(token)))];
   const matchedProblemTokenCount = problemTokens.filter(token => evidenceText.includes(token)).length;
-  const requiredProblemTokenCount = problemTokens.length > 1 ? 2 : 1;
+  // Keep the established one-concept behavior in nonmunicipal workspaces;
+  // municipal multi-concept problems require two independent original concepts.
+  const requiredProblemTokenCount = workspace === 'municipal' && problemTokens.length > 1 ? 2 : 1;
   return matchedProblemTokenCount >= requiredProblemTokenCount;
 }
 function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 'municipal', query = '') {
