@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { executeFullCapacityDecision } = require('../js/decision-discovery-execution');
+const Acquisition = require('../js/data-acquisition');
 
 // These are deliberately not seeded candidate IDs. The battery exercises the
 // source-driven path from an arbitrary municipal problem to a discovered,
@@ -24,23 +25,23 @@ const PROBLEMS = [
 ];
 
 function createVirtualCrossrefRequestSlot() {
-  let queue = Promise.resolve();
-  let virtualElapsedMs = 0;
+  const interval = process.env.CROSSREF_MAILTO ? 350 : 1100;
+  const initialTime = 1_000_000;
+  let virtualNow = initialTime;
   let calls = 0;
-  const schedule = async (_source, url) => {
-    if (new URL(url).hostname !== 'api.crossref.org') return () => {};
-    const previous = queue;
-    let release;
-    queue = new Promise(resolve => { release = resolve; });
-    await previous;
-    virtualElapsedMs += process.env.CROSSREF_MAILTO ? 350 : 1100;
-    calls += 1;
-    let released = false;
-    return () => { if (!released) { released = true; release(); } };
+  const acquire = Acquisition.createProviderRequestSlot({
+    now: () => virtualNow,
+    sleep: async ms => { virtualNow += ms; },
+    intervalMs: () => interval
+  });
+  const schedule = async (source, url) => {
+    if (new URL(url).hostname === 'api.crossref.org') calls += 1;
+    return acquire(source, url);
   };
   Object.defineProperties(schedule, {
-    virtualElapsedMs: { get: () => virtualElapsedMs },
-    calls: { get: () => calls }
+    virtualElapsedMs: { get: () => virtualNow - initialTime },
+    calls: { get: () => calls },
+    intervalMs: { value: interval }
   });
   return schedule;
 }
@@ -132,7 +133,7 @@ test('arbitrary-problem battery discovers source-backed intervention universes w
     assert.equal(run.governance.counterfactualRequired, true);
   }
   assert.ok(providerRequestSlot.calls > 0, 'battery must exercise Crossref scheduling');
-  assert.ok(providerRequestSlot.virtualElapsedMs >= providerRequestSlot.calls * (process.env.CROSSREF_MAILTO ? 350 : 1100), 'virtual schedule must preserve the configured Crossref pool interval');
+  assert.ok(providerRequestSlot.virtualElapsedMs >= Math.max(0, providerRequestSlot.calls - 1) * providerRequestSlot.intervalMs, 'shared production scheduler must preserve the configured Crossref pool interval after the first request');
 });
 
 test('arbitrary-problem battery fails closed when a real acquisition source fails', async () => {
