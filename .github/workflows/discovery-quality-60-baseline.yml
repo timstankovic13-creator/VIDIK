@@ -22,7 +22,7 @@ concurrency:
 jobs:
   discovery-quality-60:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
       CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
@@ -31,6 +31,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Diagnose blocked baseline problems
+        timeout-minutes: 8
+        run: node --test tests/discovery-quality-blocked-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
-        timeout-minutes: 18
-        run: node --test tests/discovery-quality-blocked-diagnostics.test.js && node --test tests/discovery-quality-60-baseline.test.js
+        timeout-minutes: 25
+        run: node --test tests/discovery-quality-60-baseline.test.js
