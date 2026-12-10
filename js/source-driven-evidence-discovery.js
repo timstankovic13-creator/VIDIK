@@ -20,7 +20,7 @@ const DEFAULT_EVIDENCE_RETRY_ATTEMPTS = 2;
 const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
   const message = String(error?.message || '');
-  const status = Number(message.match(/^upstream-http:(\d{3})$/)?.[1] || 0);
+  const status = Number(error?.status || message.match(/^upstream-http:(\d{3})$/)?.[1] || 0);
   return [408, 425, 429, 500, 502, 503, 504].includes(status) ||
     message === 'upstream-request-timeout' ||
     ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.cause?.code);
@@ -42,7 +42,10 @@ async function retrieveEvidenceWithRetry(source, {
       return await retrieve({ ...source }, retrieveOptions);
     } catch (error) {
       if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) throw error;
-      await sleep(retryBaseDelayMs * (2 ** attempt));
+      const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\\d{3})$/)?.[1] || 0);
+      const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
+      const delay = Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : fallbackDelay;
+      await sleep(Math.min(30000, delay));
     }
   }
 }
@@ -305,7 +308,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
         const candidateMatched = found.filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified').length;
         if (candidateMatched >= EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS) break;
       } catch (error) {
-        searches.push({ sourceId: source.sourceId, status: 'search-failed', query: searchQuery, candidatesReturned: 0, provenance: null, failureReason: error?.message || 'evidence-discovery-failed' });
+        searches.push({ sourceId: source.sourceId, status: 'search-failed', query: searchQuery, candidatesReturned: 0, provenance: null, failureReason: error?.message || 'evidence-discovery-failed', failureStatus: error?.status || null, providerReason: error?.providerReason || null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
       }
     }
   }
