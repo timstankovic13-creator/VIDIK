@@ -23,6 +23,27 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('hiring success accepts a concrete structured-screening intervention and classifies it as employment', () => {
+  const candidate = {
+    name: 'Reduce unconscious bias in CV screening',
+    discoveryText: 'Using structured, skill-based screening can minimise bias and boost diversity in hiring.'
+  };
+  assert.equal(interventionMatchesProblem('improve hiring success', candidate, 'business'), true);
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily(candidate.name).includes('employment'));
+});
+
+test('customer accessibility relevance does not promote a broad accessibility action plan as a customer intervention', () => {
+  const candidate = {
+    name: 'Veterans Affairs Canada Accessibility Action Plan 2022-2025',
+    discoveryText: 'A department-wide plan covering employment, the built environment, information and communication technologies, and accessibility feedback.'
+  };
+  assert.equal(
+    interventionMatchesProblem('improve accessibility for customers with disabilities', candidate, 'business'),
+    false
+  );
+});
+
 test('source failure classification distinguishes terminal API failures from retryable transport failures', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-http:404')), { class: 'upstream-4xx', stage: 'retrieval', terminal: true });
