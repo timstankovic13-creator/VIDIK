@@ -15,7 +15,7 @@ function classifyDiscoveryFailure(error) {
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
     const status = Number(http[1]);
-    return { class: status === 429 ? 'rate-limited' : (status >= 500 ? 'upstream-5xx' : 'upstream-4xx'), stage: 'retrieval', terminal: status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429 };
+    return { class: status === 429 ? 'rate-limited' : (status >= 500 ? 'upstream-5xx' : 'upstream-4xx'), stage: 'retrieval', terminal: (status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429) || (status === 429 && Number(error?.retryAfterMs) > 30000) };
   }
   if (/timeout|timed out|abort|socket|fetch failed|ECONN|ENET|EAI_AGAIN/i.test(message)) return { class: 'transport-retryable', stage: 'retrieval', terminal: false };
   if (/fetch-unavailable|data-gov-api-key-required|openalex-api-key-required/i.test(message)) return { class: 'acquisition-config', stage: 'configuration', terminal: true };
