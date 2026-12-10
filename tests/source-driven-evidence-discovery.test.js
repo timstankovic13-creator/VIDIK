@@ -130,6 +130,25 @@ test('OpenAlex does not retry early when Retry-After exceeds the bounded wait wi
   assert.equal(attempts, 1);
 });
 
+test('candidate evidence stops querying OpenAlex during an extended provider cooldown', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openalex-works' });
+  const run = await EvidenceDriven.discoverCandidateEvidence({
+    problem: 'reduce violent crime',
+    candidate: { id: 'candidate:cooldown', name: 'community violence interruption', interventionFamily: ['public-safety'] },
+    sources: [source],
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: name => name.toLowerCase() === 'retry-after' ? '60' : null },
+      text: async () => JSON.stringify({ error: { message: 'daily limit' } })
+    }),
+    sleep: async () => assert.fail('extended provider cooldown must not be retried early')
+  });
+  assert.equal(run.sourceSearches.length, 1);
+  assert.equal(run.sourceSearches[0].retryAfterMs, 60000);
+  assert.equal(run.sourceSearches[0].providerReason, 'daily limit');
+});
+
 test('evidence retrieval does not retry permanent client errors', async () => {
   const source = {
     sourceId: 'openalex-works',
