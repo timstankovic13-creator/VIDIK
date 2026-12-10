@@ -41,7 +41,7 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
   });
   assert.equal(run.retrieval.status, 200);
   assert.equal(attempts, 3);
-  assert.deepEqual(delays, [20, 40]);
+  assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
 });
 
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
