@@ -171,8 +171,8 @@ test('literature fallback stops after three consecutive retryable failures per p
     assert.equal(search.failureStages.retrieval, 3);
     assert.ok(search.attempts.every(attempt => attempt.status === 'search-failed' && attempt.failureClass === 'upstream-5xx'));
   }
-  assert.equal(callsByHost['api.openalex.org'], 3);
-  assert.equal(callsByHost['api.crossref.org'], 3);
+  assert.equal(callsByHost['api.openalex.org'], 9, 'each of three failed queries receives two bounded retries');
+  assert.equal(callsByHost['api.crossref.org'], 9, 'each of three failed queries receives two bounded retries');
   assert.equal(result.recommendationEligible, false);
 });
 
