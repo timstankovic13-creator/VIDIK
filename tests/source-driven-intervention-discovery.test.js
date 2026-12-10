@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, interventionMatchesProblem, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -719,4 +719,36 @@ test('OpenAlex query-backed relevance requires more than a generic single-token 
   assert.ok(energyPaper.some(lead => lead.name === 'home energy assistance'),
     'a paper explicitly describing assistance that reduces energy bills must remain a valid lead');
   assert.ok(energyPaper.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+
+test('captured senior social-isolation programme records recover controlled interventions from descriptions', () => {
+  const leads = extractCkanInterventionLeads({ result: { results: [
+    {
+      id: 'senior-active-living-centre-funding',
+      title: 'Funding allocations for Seniors Active Living Centre programs in Ontario.',
+      notes: 'Senior Active Living Centre programs provides in-person as well as virtual initiatives that help older adults, aged 50 and older keep fit, healthy, active, and connected to their community.'
+    },
+    {
+      id: 'seniors-community-grants',
+      title: 'Seniors Community Grants',
+      notes: 'The Seniors Community Grants (SCG) List of Approved Projects contains a provincewide list of all current SCG recipients. Every year, the Ontario government provides hundreds of Seniors Community Grants ranging from $1,000 to $25,000. This program supports local, not-for-profit community groups and organizations to deliver programs and learning opportunities for Ontarians age 55+. This allows community groups across the province to offer a wide variety of activities to promote engagement, reduce isolation and promote healthy living.'
+    },
+    {
+      id: 'social-support-table',
+      title: 'Social support, by age group and sex, household population aged 12 and over',
+      notes: 'This table contains population statistics describing social support by age group and sex.'
+    }
+  ] } }, SOURCE, 'reduce social isolation among seniors', 'community');
+
+  const relevant = leads.filter(lead =>
+    interventionMatchesProblem('reduce social isolation among seniors', lead, 'community')
+  );
+  assert.ok(relevant.some(lead => /senior active living centre/i.test(lead.name)),
+    'the audited Senior Active Living Centre programme must be extracted from its description');
+  assert.ok(relevant.some(lead => /seniors community grants/i.test(lead.name)),
+    'the audited Seniors Community Grants programme must be retained as an intervention lead');
+  assert.ok(!leads.some(lead => /social support, by age group/i.test(lead.name)),
+    'a statistics table must not become an intervention');
+  assert.ok(relevant.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
