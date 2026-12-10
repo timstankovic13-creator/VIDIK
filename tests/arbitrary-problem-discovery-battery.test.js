@@ -132,7 +132,7 @@ test('arbitrary-problem battery discovers source-backed intervention universes w
     assert.equal(run.governance.counterfactualRequired, true);
   }
   assert.ok(providerRequestSlot.calls > 0, 'battery must exercise Crossref scheduling');
-  assert.ok(providerRequestSlot.virtualElapsedMs >= providerRequestSlot.calls * 1100, 'virtual schedule must preserve the public-pool interval');
+  assert.ok(providerRequestSlot.virtualElapsedMs >= providerRequestSlot.calls * (process.env.CROSSREF_MAILTO ? 350 : 1100), 'virtual schedule must preserve the configured Crossref pool interval');
 });
 
 test('arbitrary-problem battery fails closed when a real acquisition source fails', async () => {
