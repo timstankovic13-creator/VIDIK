@@ -13,8 +13,9 @@ const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
 
 const EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS = 2;
 
-// Retry only transient upstream failures. Exhausted retries remain failures and
-// continue to block evidence sufficiency; retrying never relaxes the evidence gate.
+// Retry only transient upstream failures. Exhausted failures remain visible in
+// source diagnostics; sufficiency is based on the minimum independent evidence
+// threshold, not on every optional provider being available.
 const DEFAULT_EVIDENCE_RETRY_ATTEMPTS = 2;
 const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
@@ -84,7 +85,7 @@ function extractPubmedAbstracts(xml) {
   }
   return out;
 }
-function buildEvidenceSearchUrl(source, query) { if (!source || !EVIDENCE_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-evidence-source'); const url = new URL(source.url); if (source.sourceId === 'pubmed-eutils') { url.searchParams.set('term', query); url.searchParams.set('retmode', 'json'); } else if (source.sourceId === 'crossref-works') { url.searchParams.set('query.bibliographic', query); url.searchParams.set('rows', '20'); url.searchParams.set('select', 'DOI,title,abstract,type,published,URL'); } else url.searchParams.set('search', query); return url.toString(); }
+function buildEvidenceSearchUrl(source, query) { if (!source || !EVIDENCE_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-evidence-source'); const url = new URL(source.url); if (source.sourceId === 'crossref-works' && process.env.CROSSREF_MAILTO) url.searchParams.set('mailto', process.env.CROSSREF_MAILTO); if (source.sourceId === 'pubmed-eutils') { url.searchParams.set('term', query); url.searchParams.set('retmode', 'json'); } else if (source.sourceId === 'crossref-works') { url.searchParams.set('query.bibliographic', query); url.searchParams.set('rows', '20'); url.searchParams.set('select', 'DOI,title,abstract,type,published,URL'); } else url.searchParams.set('search', query); return url.toString(); }
 function canonicalEvidenceSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceIsAuthoritative(source) {
   const canonical = canonicalEvidenceSource(source);
@@ -226,7 +227,7 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   // Crossref can improve provider diversity and recall, but it is a bibliographic
   // metadata index, not causal identification. Completion therefore requires at
   // least one causal provider plus two independent provider families.
-  const complete = failed.length === 0 && usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
+  const complete = usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
   return { sourceCount: sourceSearches.length, usableSourceCount: usable.length, failedSourceCount: failed.length, independentSourceCount, independentSourceFamilyCount, causalSourceCount, leadCount: uniqueLeads.length, requiredEvidence, evidenceComplete: complete, recommendationEligible: false, effectsImported: false, stoppingReason: sourceSearches.length === 0 ? 'no-evidence-searches' : failed.length === sourceSearches.length ? 'all-evidence-sources-failed' : uniqueLeads.length === 0 ? 'no-evidence-leads' : failed.length ? 'partial-evidence-source-failure' : independentSourceCount < 2 ? 'insufficient-independent-sources' : 'evidence-leads-acquired-not-validated' };
 }
 async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep } = {}) {

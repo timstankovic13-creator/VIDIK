@@ -11,6 +11,9 @@ concurrency:
 jobs:
   intelligence-completion:
     runs-on: ubuntu-latest
+    env:
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

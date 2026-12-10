@@ -722,6 +722,36 @@ test('OpenAlex query-backed relevance requires more than a generic single-token 
 });
 
 
+test('Data.gov public JSON search maps catalog records into governed intervention extraction', () => {
+  const mod=require('../js/source-driven-intervention-discovery');
+  const source={sourceId:'us-open-data-program-discovery',provider:'Data.gov',jurisdiction:'US',domain:'intervention-universe',tier:'official_machine_readable',url:'https://catalog.data.gov/search'};
+  const url=new URL(mod.buildDataGovSearchUrl(source,'reduce coastal flood damage',{rows:25}));
+  assert.equal(url.pathname,'/search');
+  assert.equal(url.searchParams.get('q'),'reduce coastal flood damage');
+  assert.equal(url.searchParams.get('per_page'),'25');
+  const leads=mod.extractDataGovInterventionLeads({results:[{identifier:'d1',title:'Flood Mitigation Assistance Program',description:'A program that funds flood mitigation projects and floodproofing for properties.',keyword:['flood','mitigation']}]},source,'reduce coastal flood damage','municipal');
+  assert.ok(leads.some(lead=>/flood mitigation assistance/i.test(lead.name)));
+  assert.ok(leads.every(lead=>lead.discovery.leadOnly===true&&lead.discovery.effectsImported===false));
+});
+
+test('FEMA flood mitigation projects are mapped to concrete, lead-only intervention options', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'fema-hma-projects', provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects', jurisdiction: 'US', domain: 'intervention-universe', tier: 'official_machine_readable', url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects' };
+  const url = new URL(mod.buildFemaMitigationSearchUrl(source));
+  assert.equal(url.pathname, '/api/open/v4/HazardMitigationAssistanceProjects');
+  assert.equal(url.searchParams.get('$top'), '1000');
+  const leads = mod.extractFemaMitigationInterventionLeads({ HazardMitigationAssistanceProjects: [
+    { projectType: 'Acquisition', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-001', state: 'Florida', county: 'Miami-Dade', projectAmount: 500000, numberOfProperties: 4 },
+    { projectType: 'Elevation', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-002', state: 'Louisiana', county: 'Orleans' },
+    { projectType: 'Generators', programArea: 'Hazard Mitigation Grant Program', projectIdentifier: 'HMGP-003' }
+  ] }, source, 'reduce coastal flood damage');
+  assert.ok(leads.some(lead => /property acquisition and buyout/i.test(lead.name)));
+  assert.ok(leads.some(lead => /building elevation/i.test(lead.name)));
+  assert.equal(leads.length, 2, 'non-flood generator projects must not be promoted');
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+  assert.ok(leads.every(lead => mod.interventionMatchesProblem('reduce coastal flood damage', lead, 'municipal')));
+});
+
 test('senior social-isolation decisions receive an expected health-service family for coverage measurement', () => {
   const families = expectedInterventionFamilies('reduce social isolation among seniors', 'community');
   assert.ok(families.includes('health-service'),
@@ -758,3 +788,27 @@ test('captured senior social-isolation programme records recover controlled inte
     'a statistics table must not become an intervention');
   assert.ok(relevant.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
+
+
+test('US coastal-flood routing includes FEMA mitigation projects and uses one bounded acquisition', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const sources = mod.selectInterventionSources({ problem: 'reduce coastal flood damage', jurisdiction: 'US' });
+  const fema = sources.find(source => source.sourceId === 'fema-hma-projects');
+  assert.ok(fema, 'coastal flood problems must route to the official FEMA mitigation-project source');
+  let calls = 0;
+  const result = await mod.discoverSourceDrivenInterventions({
+    problem: 'reduce coastal flood damage', jurisdiction: 'US', sources: [fema],
+    fetchImpl: async url => {
+      calls += 1;
+      assert.match(url, /HazardMitigationAssistanceProjects/);
+      return mockResponse({ HazardMitigationAssistanceProjects: [
+        { projectType: 'Acquisition', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-TEST-1' },
+        { projectType: 'Elevation', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-TEST-2' }
+      ] });
+    }
+  });
+  assert.equal(calls, 1, 'the FEMA catalogue is acquired once rather than fanned out over unrelated query variants');
+  assert.ok(result.candidates.length >= 1);
+  assert.ok(result.candidates.every(candidate => candidate.discovery.leadOnly === true && candidate.discovery.effectsImported === false));
+});
+
