@@ -44,8 +44,9 @@ async function retrieveEvidenceWithRetry(source, {
       if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) throw error;
       const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
       const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
+      if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) throw error;
       const delay = Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : fallbackDelay;
-      await sleep(Math.min(30000, delay));
+      await sleep(delay);
     }
   }
 }
