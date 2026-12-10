@@ -38,6 +38,9 @@ test('diagnose provider failures and coverage gaps for the five blocked baseline
       failureStages: source.failureStages,
       terminalFailure: source.terminalFailure,
       failureReason: source.failureReason,
+      failureStatus: source.failureStatus,
+      providerReason: source.providerReason,
+      retryAfterMs: source.retryAfterMs,
       attempts: (source.attempts || []).map(attempt => ({
         queryLayer: attempt.queryLayer,
         queryPhase: attempt.queryPhase,
@@ -51,7 +54,10 @@ test('diagnose provider failures and coverage gaps for the five blocked baseline
         failureClass: attempt.failureClass,
         failureStage: attempt.failureStage,
         terminal: attempt.terminal,
-        failureReason: attempt.failureReason
+        failureReason: attempt.failureReason,
+        failureStatus: attempt.failureStatus,
+        providerReason: attempt.providerReason,
+        retryAfterMs: attempt.retryAfterMs
       }))
     }));
     assert.ok(discovery.discoveryHash, 'missing discovery hash for ' + problem);
