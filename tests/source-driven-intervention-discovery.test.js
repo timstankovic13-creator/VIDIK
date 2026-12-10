@@ -140,6 +140,7 @@ test('literature fallback records classified retrieval failures', async () => {
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
   assert.ok(failedAttempts.length > 0);
   assert.ok(failedAttempts.every(attempt => attempt.failureClass === 'upstream-5xx'));
+  assert.ok(failedAttempts.every(attempt => attempt.failureStatus === 503));
   assert.ok(failedAttempts.every(attempt => attempt.failureStage === 'retrieval'));
   assert.ok(failedAttempts.every(attempt => attempt.terminal === false));
 });
@@ -175,13 +176,20 @@ test('literature fallback stops after three consecutive retryable failures per p
   assert.equal(result.recommendationEligible, false);
 });
 
-test('live default discovery preserves wildfire-smoke recall through the literature fallback', async () => {
+test('live default discovery retries a transient OpenAlex rate limit and preserves wildfire-smoke recall', async () => {
+  let openAlexCalls = 0;
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
     jurisdiction: 'CA',
     fetchImpl: async url => {
       const parsed = new URL(url);
       if (parsed.hostname === 'api.openalex.org') {
+        openAlexCalls += 1;
+        if (openAlexCalls === 1) return {
+          ok: false, status: 429,
+          headers: { get: name => name.toLowerCase() === 'retry-after' ? '0' : null },
+          text: async () => JSON.stringify({ error: { message: 'rate limited for test' } })
+        };
         return mockResponse({ results: [{
           id: 'W-wildfire-smoke',
           display_name: 'Wildfire smoke exposure and mitigation',
@@ -194,6 +202,9 @@ test('live default discovery preserves wildfire-smoke recall through the literat
       return mockResponse({ result: { results: [] } });
     }
   });
+  const openAlexSearch = result.sourceSearches.find(search => search.sourceId === 'openalex-works');
+  assert.ok(openAlexSearch?.attempts?.[0]?.status === 'candidates-found');
+  assert.ok(openAlexCalls >= 2, 'the first OpenAlex 429 must be retried before advancing the query plan');
   assert.ok(result.candidates.some(candidate => /wildfire smoke mitigation/i.test(candidate.name)));
   assert.ok(result.candidates.every(candidate => candidate.discovery?.leadOnly === true));
   assert.ok(result.candidates.every(candidate => candidate.discovery?.effectsImported === false));
