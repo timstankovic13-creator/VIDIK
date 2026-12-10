@@ -1,4 +1,4 @@
-name: Ten-problem discovery audit (diagnostic only)
+name: Source-driven discovery regression (diagnostic only)
 
 on:
   push:
@@ -10,6 +10,12 @@ on:
       - 'tests/discovery-discovery-audit-10.test.js'
       - '.github/workflows/ten-problem-discovery-audit.yml'
   workflow_dispatch:
+    inputs:
+      run_live_audit:
+        description: 'Explicitly run the external ten-problem audit after provider cooldown is clear'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,5 +31,6 @@ jobs:
           node-version: 24
       - name: Focused intervention-discovery regression suite
         run: node --test tests/source-driven-intervention-discovery.test.js
-      - name: Re-run ten-problem live audit
+      - name: Re-run ten-problem live audit (manual opt-in only)
+        if: ${{ inputs.run_live_audit }}
         run: node --test tests/discovery-discovery-audit-10.test.js
