@@ -708,7 +708,7 @@ test('OpenAlex query-backed relevance requires more than a generic single-token 
   const energyPaper = extractOpenAlexInterventionLeads({
     results: [{
       id: 'https://openalex.org/W4394687006',
-      display_name: 'Solar Pathways in Federal Energy Assistance Programs: Expanding LIHEAP and WAP',
+      display_name: 'Solar Pathways in Federal Energy Assistance Programs: Expanding the Low-Income Home Energy Assistance Program (LIHEAP) and the Weatherization Assistance Program',
       abstract_inverted_index: abstractIndex(
         'The Low-Income Home Energy Assistance Program and Weatherization Assistance Program help households reduce their energy costs. LIHEAP provides direct assistance to cover energy costs, while weatherization measures reduce energy use and energy bills.'
       )
