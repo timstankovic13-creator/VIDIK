@@ -194,7 +194,7 @@ test('live default discovery retries a transient OpenAlex rate limit and preserv
         };
         return mockResponse({ results: [{
           id: 'W-wildfire-smoke',
-          display_name: 'Wildfire smoke exposure and mitigation',
+          display_name: 'Clean air shelter programs for wildfire smoke exposure',
           abstract_inverted_index: {
             'This': [0], 'study': [1], 'describes': [2], 'wildfire': [3],
             'smoke': [4], 'mitigation': [5], 'approaches': [6]
@@ -207,7 +207,7 @@ test('live default discovery retries a transient OpenAlex rate limit and preserv
   const openAlexSearch = result.sourceSearches.find(search => search.sourceId === 'openalex-works');
   assert.ok(openAlexSearch?.attempts?.[0]?.status === 'candidates-found');
   assert.ok(openAlexCalls >= 2, 'the first OpenAlex 429 must be retried before advancing the query plan');
-  assert.ok(result.candidates.some(candidate => /wildfire smoke mitigation/i.test(candidate.name)));
+  assert.ok(result.candidates.some(candidate => /clean air shelter/i.test(candidate.name)));
   assert.ok(result.candidates.every(candidate => candidate.discovery?.leadOnly === true));
   assert.ok(result.candidates.every(candidate => candidate.discovery?.effectsImported === false));
   assert.equal(result.recommendationEligible, false);
