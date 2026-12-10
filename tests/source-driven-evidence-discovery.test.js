@@ -44,6 +44,62 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
   assert.deepEqual(delays, [20, 40]);
 });
 
+test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  let attempts = 0;
+  const delays = [];
+  const run = await EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 1,
+    retryBaseDelayMs: 25,
+    sleep: async ms => delays.push(ms),
+    fetchImpl: async () => {
+      attempts += 1;
+      if (attempts === 1) return {
+        ok: false,
+        status: 429,
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '2' : null },
+        text: async () => JSON.stringify({ error: { message: 'API key daily limit exceeded' } })
+      };
+      return response({ results: [] });
+    }
+  });
+  assert.equal(run.retrieval.status, 200);
+  assert.equal(attempts, 2);
+  assert.deepEqual(delays, [2000], 'Retry-After must override the shorter exponential fallback');
+});
+
+test('OpenAlex 429 diagnostics retain provider reason and retry delay when retries are exhausted', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 0,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: name => name.toLowerCase() === 'retry-after' ? '3' : null },
+      text: async () => JSON.stringify({ error: { message: 'API key daily limit exceeded' } })
+    })
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.providerReason, 'API key daily limit exceeded');
+    assert.equal(error.retryAfterMs, 3000);
+    return true;
+  });
+});
+
 test('evidence retrieval does not retry permanent client errors', async () => {
   const source = {
     sourceId: 'openalex-works',
