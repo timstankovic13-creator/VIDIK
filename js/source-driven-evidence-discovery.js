@@ -230,7 +230,7 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   const complete = usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
   return { sourceCount: sourceSearches.length, usableSourceCount: usable.length, failedSourceCount: failed.length, independentSourceCount, independentSourceFamilyCount, causalSourceCount, leadCount: uniqueLeads.length, requiredEvidence, evidenceComplete: complete, recommendationEligible: false, effectsImported: false, stoppingReason: sourceSearches.length === 0 ? 'no-evidence-searches' : failed.length === sourceSearches.length ? 'all-evidence-sources-failed' : uniqueLeads.length === 0 ? 'no-evidence-leads' : failed.length ? 'partial-evidence-source-failure' : independentSourceCount < 2 ? 'insufficient-independent-sources' : 'evidence-leads-acquired-not-validated' };
 }
-async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep } = {}) {
+async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep, providerRequestSlot } = {}) {
   if (!candidate?.id) throw new Error('candidate-required');
   const supplied = Array.isArray(sources) ? sources : null;
   const selected = (supplied ? supplied : SOURCE_REGISTRY.filter(source => EVIDENCE_SOURCE_IDS.has(source.sourceId)))
@@ -282,17 +282,17 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
     for (const searchQuery of diversifiedQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
-        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}) });
+        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}) });
         const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
         let evidencePayload = payload.value;
         if (source.sourceId === 'pubmed-eutils') {
           const ids = Array.isArray(evidencePayload?.esearchresult?.idlist) ? evidencePayload.esearchresult.idlist.slice(0,20) : [];
           if (ids.length) {
-            const summarySnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedSummaryUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}) });
+            const summarySnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedSummaryUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}) });
             const summaryPayload = parsePayload(summarySnapshot.bytes, summarySnapshot.retrieval.contentType);
             if (summaryPayload.format !== 'json') throw new Error('pubmed-summary-response-not-json');
-            const abstractSnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedAbstractUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}) });
+            const abstractSnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedAbstractUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}) });
             const abstractText = Buffer.from(abstractSnapshot.bytes).toString('utf8');
             evidencePayload = { ...evidencePayload, _vidikSummaries: summaryPayload.value?.result || {}, _vidikAbstracts: extractPubmedAbstracts(abstractText) };
           }
