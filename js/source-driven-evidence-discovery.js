@@ -310,6 +310,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
         if (candidateMatched >= EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS) break;
       } catch (error) {
         searches.push({ sourceId: source.sourceId, status: 'search-failed', query: searchQuery, candidatesReturned: 0, provenance: null, failureReason: error?.message || 'evidence-discovery-failed', failureStatus: error?.status || null, providerReason: error?.providerReason || null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
+        if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) break;
       }
     }
   }
