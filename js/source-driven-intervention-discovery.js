@@ -45,7 +45,7 @@ const INTERVENTION_FAMILIES = [
   ['mobility-safety','bike lane','protected lane','bus lane','transit','traffic','traffic calming','pedestrian crossing','signal timing','bus priority','safe routes to school','automated speed enforcement','road safety engineering','junction redesign','vision zero'],
   ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention'],
   ['climate-resilience','cooling centre','cooling center','cooling infrastructure','shade infrastructure','tree canopy','heat','smoke','emergency response','clean air shelter','home cooling','flood mitigation','stormwater','weatherization'],
-  ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy'],
+  ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','inclusive recruitment','work sample assessment','selection assessment','unconscious bias'],
   ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','utility assistance','energy assistance'],
   ['infrastructure','infrastructure','facility','project','preventive maintenance','asset management','capacity expansion','redundancy','retrofit','water efficiency','water conservation'],
   ['digital-access','broadband','internet','wi-fi','wifi','device','digital literacy','public computer','community technology','hotspot','digital inclusion'],
@@ -64,7 +64,7 @@ const INTERVENTION_FAMILY_SEARCH_TERMS = Object.freeze({
   'food-access':['food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy'],
   'climate-resilience':['wildfire smoke mitigation','smoke filtration','clean air shelter','wildfire evacuation support','cooling centre','home cooling','cooling infrastructure','shade infrastructure','tree canopy','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage','home weatherization','evacuation support'],
   'mobility-safety':['bus priority','transit frequency','protected bike lane','protected cycle lane','pedestrian crossing','traffic calming','signal timing','road diet','safe routes','safe routes to school','automated speed enforcement','speed management','road safety engineering','junction redesign','intersection redesign','vision zero'],
-  employment:['job placement','career pathway','manager training','flexible scheduling','skills training','internal mobility','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy'],
+  employment:['job placement','career pathway','manager training','flexible scheduling','skills training','internal mobility','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','blind recruitment','inclusive recruitment','work sample assessment'],
   'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','utility assistance','energy bill assistance','cash transfer'],
   infrastructure:['preventive maintenance','asset management','capacity expansion','redundancy','retrofit','route optimization','warehouse automation','emergency response coordination','incident command','business continuity response'],
   'digital-access':['broadband subsidy','broadband voucher','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','digital literacy training','community technology centre','computer access program'],
@@ -1095,6 +1095,10 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   }
 
   const rules = [
+    {
+      match: /hiring success|improve hiring|recruitment outcomes|recruitment success|hiring effectiveness/,
+      terms: ['structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','unconscious bias in cv screening','work sample assessment','job-related assessment','inclusive recruitment','recruitment process redesign','standardized interviews','structured interviews','validated selection methods']
+    },
     {
       match: /violent crime|serious violence|community violence/,
       terms: ['focused deterrence','community violence intervention','violence interruption','hot spot policing','hot spots policing','problem-oriented policing','directed patrol','hospital violence intervention','community violence prevention','violence intervention','supportive housing','housing first','housing stabilization','youth employment','paid summer employment','cognitive behavioral','behavioral intervention','substance use treatment','diversion','firearm violence risk reduction','street outreach','credible messenger','firearm violence prevention','vacant property remediation','vacant lot greening','vacant land restoration','blight remediation','place-based crime prevention','youth violence prevention','justice-system diversion','police deployment','street lighting','environmental safety','intimate partner violence prevention','domestic violence prevention','reentry support']
