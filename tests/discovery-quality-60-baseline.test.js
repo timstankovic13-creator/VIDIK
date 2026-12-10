@@ -88,8 +88,11 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', async () => {
-  const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem]) => {
+test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 8, timeout: 25 * 60 * 1000 }, async (t) => {
+  const results = new Array(BASELINE_60.length);
+  await Promise.all(BASELINE_60.map(async ([workspace, jurisdiction, problem], index) => {
+    await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async () => {
+      results[index] = await (async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5 });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
@@ -188,8 +191,10 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       attemptedQueries: (discovery.sourceSearches || []).reduce((sum, source) => sum + (source.queriesAttempted || 0), 0),
       missingFamilies: discovery.interventionUniverse.missingInterventionFamilies || [],
       missingClasses: discovery.interventionUniverse.missingInterventionClasses || []
-    };
-  });
+      };
+      })();
+    });
+  }));
 
   const gradeCounts = Object.fromEntries(
     ['STRONG', 'USEFUL-INCOMPLETE', 'BLOCKED'].map(grade => [
