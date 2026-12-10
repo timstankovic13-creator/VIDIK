@@ -23,6 +23,28 @@ const PROBLEMS = [
   'youth unemployment'
 ];
 
+function createVirtualCrossrefRequestSlot() {
+  let queue = Promise.resolve();
+  let virtualElapsedMs = 0;
+  let calls = 0;
+  const schedule = async (_source, url) => {
+    if (new URL(url).hostname !== 'api.crossref.org') return () => {};
+    const previous = queue;
+    let release;
+    queue = new Promise(resolve => { release = resolve; });
+    await previous;
+    virtualElapsedMs += process.env.CROSSREF_MAILTO ? 350 : 1100;
+    calls += 1;
+    let released = false;
+    return () => { if (!released) { released = true; release(); } };
+  };
+  Object.defineProperties(schedule, {
+    virtualElapsedMs: { get: () => virtualElapsedMs },
+    calls: { get: () => calls }
+  });
+  return schedule;
+}
+
 function mockResponse(value) {
   const bytes = Buffer.from(JSON.stringify(value));
   return {
@@ -82,13 +104,15 @@ async function arbitraryProblemFetch(url) {
 }
 
 test('arbitrary-problem battery discovers source-backed intervention universes without seeded candidates', async () => {
+  const providerRequestSlot = createVirtualCrossrefRequestSlot();
   for (const problem of PROBLEMS) {
     const run = await executeFullCapacityDecision({
       problem,
       discoveryJurisdiction: 'CA',
       requiredSourceTypes: ['intervention-library'],
       statusQuo: { explicit: true, id: `status-quo-${problem.replace(/[^a-z0-9]+/gi, '-')}` },
-      fetchImpl: arbitraryProblemFetch
+      fetchImpl: arbitraryProblemFetch,
+      providerRequestSlot
     });
 
     assert.equal(run.discoveryAudit.discoverySearchComplete, true, `${problem}: intervention source search must complete`);
@@ -107,6 +131,8 @@ test('arbitrary-problem battery discovers source-backed intervention universes w
     assert.equal(run.governance.transferEffectsImported, false);
     assert.equal(run.governance.counterfactualRequired, true);
   }
+  assert.ok(providerRequestSlot.calls > 0, 'battery must exercise Crossref scheduling');
+  assert.ok(providerRequestSlot.virtualElapsedMs >= providerRequestSlot.calls * 1100, 'virtual schedule must preserve the public-pool interval');
 });
 
 test('arbitrary-problem battery fails closed when a real acquisition source fails', async () => {
