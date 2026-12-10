@@ -45,6 +45,7 @@ test('diagnose provider failures and coverage gaps for the five blocked baseline
         recordsConsidered: attempt.recordsConsidered,
         extractedCandidates: attempt.extractedCandidates,
         rejectedByRelevance: attempt.rejectedByRelevance,
+        rejectedCandidateSamples: attempt.rejectedCandidateSamples,
         candidatesReturned: attempt.candidatesReturned,
         extractionDiagnostics: attempt.extractionDiagnostics,
         failureClass: attempt.failureClass,
