@@ -100,6 +100,36 @@ test('OpenAlex 429 diagnostics retain provider reason and retry delay when retri
   });
 });
 
+test('OpenAlex does not retry early when Retry-After exceeds the bounded wait window', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  let attempts = 0;
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 2,
+    sleep: async () => assert.fail('must not retry before a long Retry-After expires'),
+    fetchImpl: async () => {
+      attempts += 1;
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '60' : null },
+        text: async () => JSON.stringify({ error: { message: 'daily limit' } })
+      };
+    }
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, 60000);
+    return true;
+  });
+  assert.equal(attempts, 1);
+});
+
 test('evidence retrieval does not retry permanent client errors', async () => {
   const source = {
     sourceId: 'openalex-works',
