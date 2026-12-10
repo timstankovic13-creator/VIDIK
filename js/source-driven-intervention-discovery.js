@@ -1264,7 +1264,7 @@ function buildTaxonomyExplorationLeads(problem, workspace, candidates = []) {
     return { id: `taxonomy-exploration:${sha256(problem + '|' + family + '|' + canonicalName).slice(0, 16)}`, name, canonicalName, interventionFamily: [family], problemTags: [String(problem).toLowerCase()], domains: ['intervention-universe'], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `Governed taxonomy expansion for ${problem}: ${term}`, evidenceStatus: 'potential', discovery: { source: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', jurisdiction: null, leadOnly: true, effectsImported: false, discoveryOnly: true, taxonomyFamily: family, expansionIndex: index, provenance: [{ sourceId: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', evidenceStatus: 'potential', expansionReason: 'missing-intervention-family' }] } };
   }).filter(Boolean));
 }
-async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25}={}){
+async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot}={}){
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
   for(const source of selected){
@@ -1276,7 +1276,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
       try{
-        const sourceUrl = FEMA_SOURCE_IDS.has(source.sourceId) ? buildFemaMitigationSearchUrl(source) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }))); const snapshot=await retrieve({...source,url:sourceUrl},{fetchImpl,now}),payload=parsePayload(snapshot.bytes,snapshot.retrieval.contentType);
+        const sourceUrl = FEMA_SOURCE_IDS.has(source.sourceId) ? buildFemaMitigationSearchUrl(source) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }))); const snapshot=await retrieve({...source,url:sourceUrl},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{})}),payload=parsePayload(snapshot.bytes,snapshot.retrieval.contentType);
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
         if(payload.value?.error)throw new Error('source-driven-upstream-error');
         const extractionDiagnostics=createExtractionDiagnostics(); const extractedLeads=FEMA_SOURCE_IDS.has(source.sourceId) ? extractFemaMitigationInterventionLeads(payload.value,source,problem) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? extractDataGovInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : extractCkanInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics))); const leads=extractedLeads.filter(candidate=>interventionMatchesProblem(problem,candidate,workspace)); const rejectedByRelevance=extractedLeads.length-leads.length; rawCandidates.push(...leads); sourceCandidates.push(...leads);
@@ -1313,7 +1313,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         existingQueries.add(query);
         try {
           const sourceUrl = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }));
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now});
+          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {})});
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
@@ -1396,7 +1396,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             const url = source.sourceId === 'openalex-works'
               ? buildOpenAlexInterventionSearchUrl(source, query, { rows })
               : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(rows)); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
-            const snapshot = await retrieve({...source, url},{fetchImpl,now});
+            const snapshot = await retrieve({...source, url},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{})});
             const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
             if (payload.format !== 'json') throw new Error('intervention-literature-response-not-json');
             const leads = source.sourceId === 'openalex-works'
@@ -1463,7 +1463,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId)
             ? buildGovUkSearchUrl(source, query, { rows })
             : buildCkanSearchUrl(source, query, { rows });
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now});
+          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {})});
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
