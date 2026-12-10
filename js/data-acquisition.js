@@ -6,21 +6,28 @@ const DATA_DOMAINS = Object.freeze(['problem-outcome','local-baseline','populati
 const SOURCE_TIERS = Object.freeze({ official_machine_readable:1, official_structured:2, official_publication:3, independent_causal_research:4, comparator_implementation:5, secondary_discovery:6 });
 const EVIDENCE_STATUS = Object.freeze(['verified','supported','estimated','potential','blocked']);
 const MAX_DEFAULT_BYTES = 25*1024*1024, DEFAULT_MAX_REDIRECTS=5, DEFAULT_REQUEST_TIMEOUT_MS=8000;
-let LAST_CROSSREF_REQUEST_AT = 0;
-let CROSSREF_REQUEST_QUEUE = Promise.resolve();
-async function acquireProviderRequestSlot(source, url) {
-  if (new URL(url).hostname !== 'api.crossref.org') return () => {};
-  const previous = CROSSREF_REQUEST_QUEUE;
-  let release;
-  CROSSREF_REQUEST_QUEUE = new Promise(resolve => { release = resolve; });
-  await previous;
-  const intervalMs = process.env.CROSSREF_MAILTO ? 350 : 1100;
-  const waitMs = Math.max(0, intervalMs - (Date.now() - LAST_CROSSREF_REQUEST_AT));
-  if (waitMs) await new Promise(resolve => setTimeout(resolve, waitMs));
-  LAST_CROSSREF_REQUEST_AT = Date.now();
-  let released = false;
-  return () => { if (!released) { released = true; release(); } };
+function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = () => process.env.CROSSREF_MAILTO ? 350 : 1100 } = {}) {
+  let lastRequestAt = 0;
+  let queue = Promise.resolve();
+  return async function acquireProviderRequestSlot(source, url) {
+    if (new URL(url).hostname !== 'api.crossref.org') return () => {};
+    const previous = queue;
+    let release;
+    queue = new Promise(resolve => { release = resolve; });
+    await previous;
+    try {
+      const waitMs = Math.max(0, intervalMs() - (now() - lastRequestAt));
+      if (waitMs) await sleep(waitMs);
+      lastRequestAt = now();
+      let released = false;
+      return () => { if (!released) { released = true; release(); } };
+    } catch (error) {
+      release();
+      throw error;
+    }
+  };
 }
+const acquireProviderRequestSlot = createProviderRequestSlot();
 function sha256(value){const input=Buffer.isBuffer(value)?value:Buffer.from(JSON.stringify(value));return crypto.createHash('sha256').update(input).digest('hex');}
 function requiredDataManifest({objective,problem,domains=DATA_DOMAINS,horizon=null,geography=null}={}){if(!objective||!problem)throw new Error('acquisition-objective-and-problem-required');const selected=[...new Set(domains)].filter(domain=>DATA_DOMAINS.includes(domain));if(!selected.length)throw new Error('acquisition-domain-required');return{schemaVersion:'vidik.data-requirement-manifest.v2',objective,problem,decisionHorizon:horizon,geography,requirements:selected.map((domain,index)=>({id:`REQ-${String(index+1).padStart(2,'0')}-${domain}`,domain,required:true,status:'unknown',minimumEvidence:domain==='causal-evidence'?'causal-or-explicit-gap':'usable-local-or-comparator-data'}))};}
 function rankSources(sources=[]){return sources.map((source,index)=>({...source,discoveryOrder:index,tier:source.tier||'secondary_discovery',tierRank:SOURCE_TIERS[source.tier||'secondary_discovery']||99})).sort((a,b)=>a.tierRank-b.tierRank||a.discoveryOrder-b.discoveryOrder);}
@@ -36,4 +43,4 @@ function validateRecord(record,{now=new Date(),maxAgeDays=null,requireAsOf=false
 function classifyEvidence({record,independentVerification=false,claimType='context',method=null,validation=null}={}){if(!record)return{status:'blocked',failures:['record-missing']};if(validation&&!validation.valid)return{status:'blocked',failures:validation.failures};if(claimType==='causal'&&!record.causalDesign&&!method)return{status:'potential',failures:['causal-design-metadata-missing']};if(independentVerification)return{status:'verified',failures:[]};if(record.derived)return{status:'estimated',failures:[]};return{status:'supported',failures:[]};}
 function compareSnapshot(previous,current){if(!previous)return{changed:true,reason:'no-prior-snapshot'};if(previous.contentHash===current.contentHash)return{changed:false,reason:'content-unchanged'};return{changed:true,reason:'content-hash-changed'};}
 function buildAcquisitionResult({manifest,candidates=[],records=[],gaps=[],failures=[],snapshots=[],plan=null,interventionUniverse=[]}={}){const ranked=rankSources(candidates),byDomain=Object.fromEntries(DATA_DOMAINS.map(domain=>[domain,ranked.filter(source=>source.domain===domain)])),coveredDomains=[...new Set(records.map(record=>record.domain))],requiredDomains=manifest.requirements.filter(r=>r.required).map(r=>r.domain),missingDomains=requiredDomains.filter(domain=>!coveredDomains.includes(domain));return{schemaVersion:'vidik.data-acquisition-result.v2',manifest,plan:plan||buildAcquisitionPlan({manifest,candidates}),sourceCandidates:ranked,candidatesByDomain:byDomain,interventionUniverse,records,gaps:[...new Set(gaps)],failures,snapshots,coverage:{requiredDomains,coveredDomains,missingDomains,complete:missingDomains.length===0&&failures.length===0},acquisitionHash:sha256({manifest,ranked,interventionUniverse,records,gaps,failures,snapshots})};}
-module.exports={DATA_DOMAINS,SOURCE_TIERS,EVIDENCE_STATUS,MAX_DEFAULT_BYTES,DEFAULT_REQUEST_TIMEOUT_MS,sha256,requiredDataManifest,rankSources,discoverSources,buildAcquisitionPlan,isPrivateHost,validateSourceDescriptor,validateRedirect,retrieve,parsePayload,normalizeRecord,validateRecord,classifyEvidence,compareSnapshot,buildAcquisitionResult};
+module.exports={DATA_DOMAINS,SOURCE_TIERS,EVIDENCE_STATUS,MAX_DEFAULT_BYTES,DEFAULT_REQUEST_TIMEOUT_MS,sha256,requiredDataManifest,rankSources,discoverSources,buildAcquisitionPlan,isPrivateHost,validateSourceDescriptor,validateRedirect,createProviderRequestSlot,retrieve,parsePayload,normalizeRecord,validateRecord,classifyEvidence,compareSnapshot,buildAcquisitionResult};
