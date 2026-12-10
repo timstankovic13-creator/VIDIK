@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, interventionMatchesProblem, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -721,6 +721,12 @@ test('OpenAlex query-backed relevance requires more than a generic single-token 
   assert.ok(energyPaper.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
 
+
+test('senior social-isolation decisions receive an expected health-service family for coverage measurement', () => {
+  const families = expectedInterventionFamilies('reduce social isolation among seniors', 'community');
+  assert.ok(families.includes('health-service'),
+    'senior isolation must activate the health-service family so recovered peer-support and senior-program options can register coverage');
+});
 
 test('captured senior social-isolation programme records recover controlled interventions from descriptions', () => {
   const leads = extractCkanInterventionLeads({ result: { results: [
