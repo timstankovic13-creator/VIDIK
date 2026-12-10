@@ -54,7 +54,7 @@ async function executeDecisionDiscovery({ problem, searchers = {}, evidenceSearc
   const effectiveDiscoveryJurisdiction = normalizeDiscoveryJurisdiction(discoveryJurisdiction || decisionContext.jurisdiction);
   if (autoDiscoverInterventionSources && typeof effectiveSearchers['intervention-library'] !== 'function') {
     effectiveSearchers['intervention-library'] = async ({ problem: requestedProblem }) => {
-      const discovered = await SourceDriven.discoverSourceDrivenInterventions({ problem: requestedProblem, jurisdiction: effectiveDiscoveryJurisdiction, fetchImpl });
+      const discovered = await SourceDriven.discoverSourceDrivenInterventions({ problem: requestedProblem, jurisdiction: effectiveDiscoveryJurisdiction, fetchImpl, providerRequestSlot });
       return {
         sourceId: 'source-driven-intervention-discovery',
         sourceType: 'intervention-library',
