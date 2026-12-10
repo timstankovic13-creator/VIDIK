@@ -1,0 +1,35 @@
+name: VIDIK Discovery Quality 60 Baseline
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/discovery-quality-60-baseline.yml"
+      - "js/data-acquisition.js"
+      - "js/source-driven-intervention-discovery.js"
+      - "js/source-driven-evidence-discovery.js"
+      - "tests/discovery-quality-60-baseline.test.js"
+  pull_request:
+    paths:
+      - ".github/workflows/discovery-quality-60-baseline.yml"
+      - "js/data-acquisition.js"
+      - "js/source-driven-intervention-discovery.js"
+      - "js/source-driven-evidence-discovery.js"
+      - "tests/discovery-quality-60-baseline.test.js"
+concurrency:
+  group: vidik-discovery-quality-60-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  discovery-quality-60:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Canonical 60-problem discovery quality baseline
+        timeout-minutes: 18
+        run: node --test tests/discovery-quality-60-baseline.test.js
