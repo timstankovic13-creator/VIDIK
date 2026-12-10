@@ -3,6 +3,7 @@ name: Unbounded Intervention Universe Validation
 on:
   push:
     paths:
+      - 'tests/discovery-quality-blocked-diagnostics.test.js'
       - 'tests/unbounded-intervention-universe.test.js'
       - 'tests/arbitrary-problem-discovery-battery.test.js'
       - 'tests/data-acquisition.test.js'
@@ -27,4 +28,4 @@ jobs:
           node-version: 24
       - name: Discovery and acquisition regression suite
         timeout-minutes: 10
-        run: node --test tests/unbounded-intervention-universe.test.js tests/data-acquisition.test.js tests/source-driven-intervention-discovery.test.js tests/source-driven-evidence-discovery.test.js tests/arbitrary-problem-discovery-battery.test.js
+        run: node --test tests/discovery-quality-blocked-diagnostics.test.js tests/unbounded-intervention-universe.test.js tests/data-acquisition.test.js tests/source-driven-intervention-discovery.test.js tests/source-driven-evidence-discovery.test.js tests/arbitrary-problem-discovery-battery.test.js
