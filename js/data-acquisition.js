@@ -22,7 +22,8 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
     queues.set(host, current);
     await previous;
     try {
-      const waitMs = Math.max(0, waitInterval - (now() - (lastRequestAt.get(host) || 0)));
+      const previousRequestAt = lastRequestAt.get(host);
+      const waitMs = previousRequestAt === undefined ? 0 : Math.max(0, waitInterval - (now() - previousRequestAt));
       if (waitMs) await sleep(waitMs);
       lastRequestAt.set(host, now());
       let released = false;
