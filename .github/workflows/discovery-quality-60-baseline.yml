@@ -16,7 +16,7 @@ on:
       - "js/source-driven-evidence-discovery.js"
       - "tests/discovery-quality-60-baseline.test.js"
 concurrency:
-  group: vidik-discovery-quality-60-${{ github.event.pull_request.number || github.ref }}
+  group: vidik-discovery-quality-60-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   discovery-quality-60:
