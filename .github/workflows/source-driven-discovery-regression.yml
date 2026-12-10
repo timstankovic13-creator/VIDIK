@@ -1,0 +1,30 @@
+name: Source-driven discovery regression
+
+on:
+  push:
+    branches:
+      - diagnostic/lit-relevance-controlled-anchors-2026-12-09
+    paths:
+      - 'js/source-driven-intervention-discovery.js'
+      - 'tests/source-driven-intervention-discovery.test.js'
+      - '.github/workflows/source-driven-discovery-regression.yml'
+  pull_request:
+    paths:
+      - 'js/source-driven-intervention-discovery.js'
+      - 'tests/source-driven-intervention-discovery.test.js'
+      - '.github/workflows/source-driven-discovery-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  focused-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Source-driven intervention discovery regression suite
+        run: node --test tests/source-driven-intervention-discovery.test.js
