@@ -38,9 +38,15 @@ test('diagnose provider failures and coverage gaps for the five blocked baseline
       failureStages: source.failureStages,
       terminalFailure: source.terminalFailure,
       failureReason: source.failureReason,
-      failures: (source.attempts || []).filter(attempt => attempt.status === 'search-failed').map(attempt => ({
+      attempts: (source.attempts || []).map(attempt => ({
         queryLayer: attempt.queryLayer,
         queryPhase: attempt.queryPhase,
+        status: attempt.status,
+        recordsConsidered: attempt.recordsConsidered,
+        extractedCandidates: attempt.extractedCandidates,
+        rejectedByRelevance: attempt.rejectedByRelevance,
+        candidatesReturned: attempt.candidatesReturned,
+        extractionDiagnostics: attempt.extractionDiagnostics,
         failureClass: attempt.failureClass,
         failureStage: attempt.failureStage,
         terminal: attempt.terminal,
