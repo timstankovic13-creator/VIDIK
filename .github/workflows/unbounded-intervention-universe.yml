@@ -18,6 +18,9 @@ on:
       - 'js/discovery-transfer-intelligence.js'
       - '.github/workflows/unbounded-intervention-universe.yml'
 
+concurrency:
+  group: vidik-discovery-focused-${{ github.ref_name }}
+  cancel-in-progress: true
 jobs:
   contract:
     runs-on: ubuntu-latest
