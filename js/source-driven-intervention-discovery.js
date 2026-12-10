@@ -480,7 +480,7 @@ const DISCOVERY_RECALL_PACKS = Object.freeze([
   { workspace: 'municipal', match: /school absenteeism|student absenteeism|chronic absenteeism/i, terms: ['attendance mentoring','school attendance intervention','family outreach','early warning system','school transportation support','student engagement program'] },
   { workspace: 'business', match: /delivery delays|delivery delay|late deliveries|delivery reliability/i, terms: ['route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse automation'] },
   { workspace: 'business', match: /employee training completion|training completion|training participation/i, terms: ['learning management system','mandatory training program','manager coaching','microlearning','skills training','training incentives'] },
-  { workspace: 'community', match: /social isolation among seniors|social isolation|loneliness among older adults/i, terms: ['befriending program','senior social prescribing','community connection program','peer support','senior centre outreach','group social activities'] },
+  { workspace: 'community', match: /social isolation among seniors|social isolation|loneliness among older adults/i, terms: ['befriending program','senior social prescribing','community connection program','peer support','senior centre outreach','group social activities','senior active living centre','seniors active living centre','seniors community grants'] },
   { workspace: 'community', match: /access to affordable housing|affordable housing access|housing affordability/i, terms: ['rental assistance','housing navigation','rapid rehousing','supportive housing','community land trust','affordable housing development'] },
   { workspace: 'community', match: /youth violence|youth firearm violence/i, terms: ['youth violence interruption','credible messenger','youth mentoring','focused deterrence','hospital-based violence intervention','summer youth employment'] },
   { workspace: 'community', match: /disaster preparedness|emergency preparedness/i, terms: ['community emergency preparedness','emergency preparedness training','evacuation planning','community resilience hub','early warning system','emergency supplies program'] },
@@ -786,7 +786,7 @@ function extractConcreteInterventionFromDescription(problem, workspace, descript
   if (/\bblighted\s+vacant\s+land\b/i.test(text) && /\b(restor(?:e|ation|ed)|remediat(?:e|ion|ed)|treat(?:ment|ed)?)\b/i.test(text)) extracted.push('vacant land restoration');
   if (/\bhospital(?:-based|\s+based)?\b/i.test(text) && /\bviolence\b/i.test(text) && /\b(peer[- ]support|peer\s+support|navigator)\b/i.test(text)) extracted.push('hospital-based violence intervention with peer support navigators');
   else if (/\bhospital(?:-based|\s+based)?\b/i.test(text) && /\bviolence\b/i.test(text) && /\bviolence\s+intervention\b/i.test(text)) extracted.push('hospital-based violence intervention');
-  const terms = [...new Set([...taxonomyTerms(problem, workspace), ...expectedInterventionFamilies(problem, workspace).flatMap(family => INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])])].sort((a,b) => b.length - a.length);
+  const terms = [...new Set([...taxonomyTerms(problem, workspace), ...expectedInterventionFamilies(problem, workspace).flatMap(family => INTERVENTION_FAMILY_SEARCH_TERMS[family] || []), ...discoveryRecallTerms(problem, workspace)])].sort((a,b) => b.length - a.length);
   const actionCue = /\b(provides?|provide|providing|funds?|funding|funded|offers?|offer|operates?|operate|delivers?|deliver|implements?|implement|deploys?|deploy|supports?|support|subsidizes?|subsidize|administers?|administer|runs?|run|launches?|launch|establishes?|establish|expands?|expand|maintains?|maintain|service|program|programme|scheme|initiative|intervention|pilot)\b/i;
   extracted.push(...terms.filter(term => { const idx = text.indexOf(String(term).toLowerCase()); return idx >= 0 && actionCue.test(text.slice(Math.max(0, idx - 140), Math.min(text.length, idx + String(term).length + 140))); }));
   return [...new Set(extracted)].slice(0, 4);
@@ -877,36 +877,36 @@ function literatureProblemConceptRelevant(problem, searchable, workspace = 'muni
   const verbs = new Set(['reduce','increase','improve','prevent','study','evaluate','lower','decrease','curb','cut','mitigate','close','narrow','remove','shorten','clear','strengthen']);
   const stop = new Set(['and','the','for','of','to','in','on','from','with','a','an','intervention','program','programme','service','initiative','ways','effective','effectiveness']);
   const variants = expandDiscoveryVocabulary(problem, workspace, 12);
+  const controlledRecall = discoveryRecallTerms(problem, workspace);
   const anchors = new Set();
-  for (const variant of variants) {
+  for (const variant of [...variants, ...controlledRecall]) {
     const normalized = normalizeText(variant).toLowerCase();
     const words = normalized.split(/\s+/).filter(Boolean);
-    const anchor = words.filter(word => !verbs.has(word) && !stop.has(word)).join(' ').trim();
-    if (anchor.length > 4) anchors.add(anchor);
+    const anchorWords = words.filter(word => !verbs.has(word) && !stop.has(word));
+    const anchor = anchorWords.join(' ').trim();
+    // A single expanded token is too weak: it can be an incidental overlap
+    // (e.g. "construction" in an unrelated traffic-calming paper). Retain
+    // multiword controlled recall anchors such as "youth employment".
+    if (anchorWords.length >= 2 && anchor.length > 4) anchors.add(anchor);
   }
-  const problemDomains = inferWorkspaceDomains(problem, workspace);
-  const domainAnchors = problemDomains.flatMap(domain => {
-    const taxonomy = WORKSPACE_TAXONOMIES[workspace] || {};
-    return (taxonomy[domain] || []).map(term => normalizeText(term).toLowerCase());
-  });
-  for (const anchor of [...anchors, ...domainAnchors]) {
-    if (anchor.length > 4 && text.includes(anchor)) return true;
+  for (const anchor of anchors) {
+    if (text.includes(anchor)) return true;
   }
-  // Also accept a substantive problem concept when the source uses a different
-  // operational phrasing. Require a meaningful token from the problem itself;
-  // generic words (including economic/candidate vocabulary) cannot satisfy this gate.
   const conceptStop = new Set([
     ...verbs, ...stop,
     'address','issue','issues','problem','problems','employee','employees',
     'cycle','time','gap','gaps','outcome','outcomes','risk','risks',
     'organization','organizations','organizational','company','companies'
   ]);
-  const problemTokens = normalizeText(problem).toLowerCase()
+  const problemTokens = [...new Set(normalizeText(problem).toLowerCase()
     .split(/[^a-z0-9-]+/)
     .map(token => token.trim())
-    .filter(token => token.length > 4 && !conceptStop.has(token));
-  if (problemTokens.some(token => text.includes(token))) return true;
-  return false;
+    .filter(token => token.length > 4 && !conceptStop.has(token)))];
+  const matchedProblemTokenCount = problemTokens.filter(token => text.includes(token)).length;
+  // Keep established one-concept behavior in nonmunicipal workspaces;
+  // municipal multi-concept problems require two independent original concepts.
+  const requiredProblemTokenCount = workspace === 'municipal' && problemTokens.length > 1 ? 2 : 1;
+  return matchedProblemTokenCount >= requiredProblemTokenCount;
 }
 function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 'municipal', query = '') {
   const rows = Array.isArray(payload?.results) ? payload.results : [];
@@ -954,12 +954,10 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
     // concept; that classifier is intentionally conservative and can miss papers
     // whose intervention language is operational rather than domain-labeled.
     // The normal interventionMatchesProblem gate remains authoritative below.
-    const fallbackTerms = queryBackedTerms.length
-      ? [...new Set([
-          ...matched,
-          ...queryBackedTerms.filter(term => !title.toLowerCase().includes(term))
-        ])].slice(0, 3)
-      : [];
+    // A search query is retrieval guidance, not evidence. Only promote a
+    // query-backed intervention term when that exact controlled term is also
+    // present in the paper title or abstract.
+    const fallbackTerms = queryBackedTerms.filter(term => matched.includes(term)).slice(0, 3);
     for (const term of [...new Set([...titleMatched, ...fallbackTerms])].slice(0, 3)) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
       const candidate = { name, discoveryText: searchable };

@@ -497,7 +497,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 test('literature query-backed intervention leads retain auditable source provenance', async () => {
   const { extractOpenAlexInterventionLeads } = require('../js/source-driven-intervention-discovery');
   const source = { sourceId: 'openalex-works', jurisdiction: 'international', domain: 'causal-evidence' };
-  const leads = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W1', display_name: 'Digital divide policy evaluation' }] }, source, 'reduce digital access gaps', 'research', 'reduce digital access gaps broadband subsidy');
+  const leads = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W1', display_name: 'Digital divide policy evaluation of broadband subsidy to improve digital access' }] }, source, 'reduce digital access gaps', 'research', 'reduce digital access gaps broadband subsidy');
   assert.ok(leads.length > 0);
   assert.equal(leads[0].name, 'broadband subsidy');
   const unrelated = extractOpenAlexInterventionLeads(
@@ -516,7 +516,7 @@ test('literature query-backed intervention leads retain auditable source provena
     'reduce digital access gaps broadband subsidy'
   );
   assert.equal(candidateOnly.length, 0, 'candidate term plus generic economic relevance must not satisfy problem relevance');
-  const municipalLiterature = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W3', display_name: 'Digital divide policy evaluation' }] }, source, 'reduce digital access gaps', 'municipal', 'reduce digital access gaps broadband subsidy');
+  const municipalLiterature = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W3', display_name: 'Digital divide policy evaluation of broadband subsidy to improve digital access' }] }, source, 'reduce digital access gaps', 'municipal', 'reduce digital access gaps broadband subsidy');
   assert.equal(municipalLiterature[0]?.name, 'broadband subsidy');
   assert.notEqual(municipalLiterature[0]?.name, 'Digital divide policy evaluation', 'paper titles must never become intervention candidate names');
   assert.equal(leads[0].discovery.leadOnly, true);

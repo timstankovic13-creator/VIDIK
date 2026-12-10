@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, interventionMatchesProblem, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -206,6 +206,34 @@ test('OpenAlex literature fallback retains a query-backed wildfire intervention 
   } }] }, source, 'reduce wildfire smoke exposure', 'municipal', 'wildfire smoke mitigation');
   assert.ok(leads.some(lead => lead.name === 'wildfire smoke mitigation'));
   assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+test('OpenAlex does not invent an intervention from query terms absent from the paper', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W-ENERGY-COSTS',
+    display_name: 'Poverty and obesity: the role of energy density and energy costs',
+    abstract_inverted_index: {
+      'Poverty': [0], 'and': [1], 'obesity': [2], 'the': [3],
+      'role': [4], 'of': [5], 'energy': [6], 'density': [7], 'and-costs': [8]
+    }
+  }] }, source, 'reduce energy costs', 'business', 'reduce energy costs home energy assistance');
+  assert.ok(!leads.some(lead => /home energy assistance/i.test(lead.name)));
+});
+
+test('OpenAlex rejects the live traffic-calming false positive for construction permitting delays', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W188470446',
+    display_name: 'TRAFFIC CALMING OF STATE HIGHWAYS: APPLICATION NEW ENGLAND',
+    abstract_inverted_index: {
+      'This': [0], 'study': [1], 'evaluates': [2], 'traffic': [3], 'calming': [4],
+      'of': [5], 'arterials': [6], 'and': [7], 'the': [8], 'construction': [9],
+      'of': [10], 'roundabouts': [11], 'to': [12], 'reduce': [13], 'pedestrian': [14],
+      'injuries': [15]
+    }
+  }] }, source, 'reduce construction permitting delays', 'municipal', 'reduce construction permitting delays traffic calming');
+  assert.ok(!leads.some(lead => /traffic calming/i.test(lead.name)));
 });
 
 test('query-backed enterprise intervention terms survive conservative literature domain classification', () => {
@@ -643,4 +671,84 @@ test('description-led intervention extraction retains service and programme reco
   ] }, GOVUK_SOURCE, 'reduce violent crime', 'municipal');
   assert.ok(govUkLeads.some(lead => /community violence intervention/i.test(lead.name)));
   assert.ok([...ckanLeads, ...govUkLeads].every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+test('OpenAlex query-backed relevance requires more than a generic single-token overlap', () => {
+  const source = {
+    sourceId: 'openalex-works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    url: 'https://api.openalex.org/works?search='
+  };
+  const abstractIndex = value => {
+    const index = {};
+    String(value).split(/\s+/).forEach((token, position) => {
+      const key = token.replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, '');
+      if (!key) return;
+      (index[key] ||= []).push(position);
+    });
+    return index;
+  };
+
+  const highwayPaper = extractOpenAlexInterventionLeads({
+    results: [{
+      id: 'https://openalex.org/W188470446',
+      display_name: 'TRAFFIC CALMING OF STATE HIGHWAYS: APPLICATION NEW ENGLAND',
+      abstract_inverted_index: abstractIndex(
+        'This study evaluates traffic calming of arterials and acceptance of traffic-calming measures. In North America, traffic calming has occurred as a byproduct of mobility improvements, including constructing roundabouts. The study discusses construction of humps and chokers on arterials.'
+      )
+    }]
+  }, source, 'reduce construction permitting delays', 'municipal',
+  'reduce construction permitting delays traffic calming');
+
+  assert.ok(!highwayPaper.some(lead => lead.name === 'traffic calming'),
+    'the word construction in a highway-safety paper must not satisfy construction-permitting relevance');
+
+  const energyPaper = extractOpenAlexInterventionLeads({
+    results: [{
+      id: 'https://openalex.org/W4394687006',
+      display_name: 'Solar Pathways in Federal Energy Assistance Programs: Expanding the Low-Income Home Energy Assistance Program (LIHEAP) and the Weatherization Assistance Program',
+      abstract_inverted_index: abstractIndex(
+        'The Low-Income Home Energy Assistance Program and Weatherization Assistance Program help households reduce their energy costs. LIHEAP provides direct assistance to cover energy costs, while weatherization measures reduce energy use and energy bills.'
+      )
+    }]
+  }, source, 'reduce energy costs', 'business',
+  'reduce energy costs home energy assistance');
+
+  assert.ok(energyPaper.some(lead => lead.name === 'home energy assistance'),
+    'a paper explicitly describing assistance that reduces energy bills must remain a valid lead');
+  assert.ok(energyPaper.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+
+test('captured senior social-isolation programme records recover controlled interventions from descriptions', () => {
+  const leads = extractCkanInterventionLeads({ result: { results: [
+    {
+      id: 'senior-active-living-centre-funding',
+      title: 'Funding allocations for Seniors Active Living Centre programs in Ontario.',
+      notes: 'Senior Active Living Centre programs provides in-person as well as virtual initiatives that help older adults, aged 50 and older keep fit, healthy, active, and connected to their community.'
+    },
+    {
+      id: 'seniors-community-grants',
+      title: 'Seniors Community Grants',
+      notes: 'The Seniors Community Grants (SCG) List of Approved Projects contains a provincewide list of all current SCG recipients. Every year, the Ontario government provides hundreds of Seniors Community Grants ranging from $1,000 to $25,000. This program supports local, not-for-profit community groups and organizations to deliver programs and learning opportunities for Ontarians age 55+. This allows community groups across the province to offer a wide variety of activities to promote engagement, reduce isolation and promote healthy living.'
+    },
+    {
+      id: 'social-support-table',
+      title: 'Social support, by age group and sex, household population aged 12 and over',
+      notes: 'This table contains population statistics describing social support by age group and sex.'
+    }
+  ] } }, SOURCE, 'reduce social isolation among seniors', 'community');
+
+  const relevant = leads.filter(lead =>
+    interventionMatchesProblem('reduce social isolation among seniors', lead, 'community')
+  );
+  assert.ok(relevant.some(lead => /senior active living centre/i.test(lead.name)),
+    'the audited Senior Active Living Centre programme must be extracted from its description');
+  assert.ok(relevant.some(lead => /seniors community grants/i.test(lead.name)),
+    'the audited Seniors Community Grants programme must be retained as an intervention lead');
+  assert.ok(!leads.some(lead => /social support, by age group/i.test(lead.name)),
+    'a statistics table must not become an intervention');
+  assert.ok(relevant.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
 });
