@@ -33,7 +33,43 @@ test('hiring success accepts a concrete structured-screening intervention and cl
   assert.ok(inferInterventionFamily(candidate.name).includes('employment'));
 });
 
-test('customer accessibility relevance does not promote a broad accessibility action plan as a customer intervention', () => {
+test('flood relevance excludes heat and smoke interventions while retaining concrete flood mechanisms', () => {
+  const problem = 'reduce flood damage';
+  const decoys = [
+    'clean air shelter',
+    'cooling centre',
+    'shade infrastructure',
+    'wildfire smoke mitigation',
+    'home weatherization',
+    'emergency shelter'
+  ];
+  for (const name of decoys) {
+    assert.equal(
+      interventionMatchesProblem(problem, { name, discoveryText: name + ' is a climate resilience intervention.' }, 'municipal'),
+      false,
+      'flood decisions must not admit the unrelated climate intervention: ' + name
+    );
+  }
+
+  const valid = [
+    'Flood mitigation program: property acquisition and buyout',
+    'Flood mitigation program: building elevation',
+    'Flood mitigation program: floodproofing of existing structures',
+    'Stormwater retention',
+    'Drainage improvement',
+    'Flood early warning system',
+    'Floodplain management'
+  ];
+  for (const name of valid) {
+    assert.equal(
+      interventionMatchesProblem(problem, { name, discoveryText: name }, 'municipal'),
+      true,
+      'concrete flood mechanism should remain eligible as a lead: ' + name
+    );
+  }
+});
+
+testAnchor+
   const candidate = {
     name: 'Veterans Affairs Canada Accessibility Action Plan 2022-2025',
     discoveryText: 'A department-wide plan covering employment, the built environment, information and communication technologies, and accessibility feedback.'
