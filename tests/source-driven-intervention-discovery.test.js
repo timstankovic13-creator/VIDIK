@@ -837,6 +837,28 @@ test('Data.gov Catalog API v4 search maps documented records and cursor paramete
   assert.ok(leads.every(lead => lead.discovery.externalId === 'https://example.gov/flood-program'), 'the Data.gov landing page must be retained as the external provenance URL');
 });
 
+test('Data.gov discovery follows cursor pagination and aggregates bounded result pages', async () => {
+  const { retrieveDataGovSearchPages } = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'us-open-data-program-discovery', provider: 'Data.gov', jurisdiction: 'US', domain: 'intervention-universe', tier: 'official_machine_readable', url: 'https://api.gsa.gov/technology/datagov/v4/search' };
+  const requested = [];
+  const result = await retrieveDataGovSearchPages({
+    source, query: 'reduce coastal flood damage', rows: 1,
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      requested.push(parsed.searchParams.get('after'));
+      return requested.length === 1
+        ? mockResponse({ results: [{ identifier: 'd1', title: 'Flood Mitigation Assistance Program', landingPage: 'https://example.gov/flood' }], after: 'cursor-page-2' })
+        : mockResponse({ results: [{ identifier: 'd2', title: 'Floodproofing Assistance Program', landingPage: 'https://example.gov/floodproofing' }] });
+    }
+  });
+  assert.deepEqual(requested, [null, 'cursor-page-2'], 'the next cursor must be passed to the following request');
+  assert.equal(result.pagesFetched, 2);
+  assert.equal(result.paginationComplete, true);
+  assert.equal(result.retrieval.pageCount, 2);
+  assert.equal(result.payload.value.results.length, 2);
+  assert.deepEqual(result.payload.value.results.map(row => row.identifier), ['d1', 'd2']);
+});
+
 test('FEMA flood mitigation projects are mapped to concrete, lead-only intervention options', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const source = { sourceId: 'fema-hma-projects', provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects', jurisdiction: 'US', domain: 'intervention-universe', tier: 'official_machine_readable', url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects' };
