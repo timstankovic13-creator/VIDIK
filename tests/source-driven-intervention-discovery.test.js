@@ -900,3 +900,13 @@ test('US coastal-flood routing includes FEMA mitigation projects and uses one bo
   assert.ok(result.candidates.every(candidate => candidate.discovery.leadOnly === true && candidate.discovery.effectsImported === false));
 });
 
+test('Canadian post-testing programme reports do not yield historical programme names as interventions', () => {
+  const leads = extractCkanInterventionLeads({
+    result: { results: [{
+      id: 'apprenticeship-grants-post-testing',
+      title: 'Post testing of the 2010-2012 Apprenticeship Grants Campaign',
+      notes: 'The Apprenticeship Incentive Grant is a federal grant program that was implemented in 2007 and provides taxable cash grants to registered apprentices.'
+    }] }
+  }, SOURCE, 'improve newcomer employment', 'community');
+  assert.equal(leads.some(candidate => candidate.name.toLowerCase() === 'apprenticeship'), false);
+});
