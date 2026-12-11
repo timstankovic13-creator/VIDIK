@@ -1210,6 +1210,21 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
 function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   const problemText=normalizeText(problem),candidateText=normalizeText((candidate?.name||'')+' '+(candidate?.discoveryText||''));
   if(!isActionableInterventionTitle(candidate?.name || '', candidate?.discoveryText || '', { allowDescriptionSignals: true })) return false;
+  // Flood is a narrower decision domain than broad climate resilience. Apply this
+  // guard before problem-specific shortcuts and semantic groups so heat, smoke, and
+  // generic shelter interventions cannot qualify for a flood decision.
+  if (/\\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\\b/i.test(String(problem || ''))) {
+    const floodTitle = normalizeText(candidate?.name || '').toLowerCase();
+    const floodMechanisms = [
+      'flood mitigation', 'floodproof', 'flood proof', 'building elevation',
+      'property acquisition', 'property buyout', 'stormwater', 'drainage improvement',
+      'urban drainage', 'stormwater retention', 'stormwater management',
+      'flood-control', 'flood control', 'levee', 'seawall', 'flood warning',
+      'flood early warning', 'floodplain zoning', 'floodplain management',
+      'flood mitigation program'
+    ];
+    return floodMechanisms.some(term => floodTitle.includes(term));
+  }
   const problemSpecific = problemSpecificRelevance(problem, candidate, workspace);
   if (problemSpecific === false) return false;
   if (problemSpecific === true) return true;
