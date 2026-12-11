@@ -862,7 +862,7 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
     const recordLike = /\b(data|dataset|report|statistics|statistic|indicator|dashboard|observations?|measurements?|counts?|trends?|profile|census|infographic|archive|map|mapping|inventory|directory|register|records?|catalogue|catalog|portal|database|series|timeseries|time series|list|index|metadata|results?|questionnaire|survey|feedback|findings?|evaluation|assessment results?|post[- ]testing|executive summaries?)\b/i.test(title);
     // Post-testing and executive-summary records can describe historical programmes without offering them as interventions.
     // Other record-like titles may still contain concrete intervention descriptions, so preserve that recovery path.
-    const historicalProgrammeReport = /\\b(post[- ]testing|executive summaries?)\\b/i.test(title);
+    const historicalProgrammeReport = /\b(post[- ]testing|executive summaries?)\b/i.test(title);
     const descriptionExtracted = historicalProgrammeReport ? [] : extractConcreteInterventionFromDescription(problem, workspace, notes + ' ' + tags.join(' '));
     const names = titleActionable ? [{ name: title, family: classification.families, basis: classification.reason }] : descriptionExtracted.map(name => ({ name, family: inferInterventionFamily(name + ' ' + notes), basis: 'description-extracted-intervention' }));
     const extracted = names.map((item, extractedIndex) => {
