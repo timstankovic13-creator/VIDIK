@@ -837,7 +837,7 @@ function extractGovUkInterventionLeads(payload, source, problem, workspace = 'mu
     const administrativePage = /\b(seeking views|consultation|call for evidence|invitation to comment|what your business must do|what businesses must do|strategy sets out|report shows)\b/i.test(pageText);
     const titleActionable = !administrativePage && isActionableInterventionTitle(title, description, { allowDescriptionSignals: true });
     const recordLike = /\b(data|dataset|report|statistics|statistic|indicator|dashboard|observations?|measurements?|counts?|trends?|profile|census|infographic|archive|map|mapping|inventory|directory|register|records?|catalogue|catalog|portal|database|series|timeseries|time series|list|index|metadata|results?|questionnaire|survey|feedback|findings?|evaluation|assessment results?)\b/i.test(title);
-    const names = titleActionable ? [title] : extractConcreteInterventionFromDescription(problem, workspace, description);
+    const names = administrativePage ? [] : (titleActionable ? [title] : extractConcreteInterventionFromDescription(problem, workspace, description));
     const extracted = names.map((name, extractedIndex) => {
       const canonicalName = normalizeInterventionName(name);
       if (!canonicalName) return null;
