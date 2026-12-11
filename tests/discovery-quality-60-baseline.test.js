@@ -184,6 +184,14 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       candidateQualityDefects: candidates.filter(
         candidate => !isActionableInterventionTitle(candidate.name, candidate.discoveryText)
       ).length,
+      nonActionableCandidateDetails: candidates
+        .filter(candidate => !isActionableInterventionTitle(candidate.name, candidate.discoveryText))
+        .map(candidate => ({
+          name: candidate.name,
+          source: candidate.discovery?.source || null,
+          classificationBasis: candidate.discovery?.classification?.basis || null,
+          discoveryText: String(candidate.discoveryText || '').slice(0, 240)
+        })),
       topCandidates: candidates.slice(0, 5).map(candidate => candidate.name),
       grade,
       discoveryState: discovery.interventionUniverse.stoppingReason,
