@@ -832,7 +832,10 @@ function extractGovUkInterventionLeads(payload, source, problem, workspace = 'mu
       recordExtractionDiagnostics(diagnostics, [], 'missing-title');
       return [];
     }
-    const titleActionable = isActionableInterventionTitle(title, description, { allowDescriptionSignals: true });
+    const pageText = (title + ' ' + description).toLowerCase();
+    // Consultation, compliance and announcement pages are context, not options.
+    const administrativePage = /\b(seeking views|consultation|call for evidence|invitation to comment|what your business must do|what businesses must do|strategy sets out|report shows)\b/i.test(pageText);
+    const titleActionable = !administrativePage && isActionableInterventionTitle(title, description, { allowDescriptionSignals: true });
     const recordLike = /\b(data|dataset|report|statistics|statistic|indicator|dashboard|observations?|measurements?|counts?|trends?|profile|census|infographic|archive|map|mapping|inventory|directory|register|records?|catalogue|catalog|portal|database|series|timeseries|time series|list|index|metadata|results?|questionnaire|survey|feedback|findings?|evaluation|assessment results?)\b/i.test(title);
     const names = titleActionable ? [title] : extractConcreteInterventionFromDescription(problem, workspace, description);
     const extracted = names.map((name, extractedIndex) => {
@@ -975,6 +978,8 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
     const fallbackTerms = queryBackedTerms.filter(term => matched.includes(term)).slice(0, 3);
     for (const term of [...new Set([...titleMatched, ...fallbackTerms])].slice(0, 3)) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
+      // Literature topic mentions are not automatically executable interventions.
+      if (!isActionableInterventionTitle(name)) continue;
       const candidate = { name, discoveryText: searchable };
       const titleMatch = title.toLowerCase().includes(term);
       const queryMatch = String(query || '').toLowerCase().includes(term);
@@ -1042,6 +1047,8 @@ function extractCrossrefInterventionLeads(payload, source, problem, workspace = 
       : (queryBackedTerms.length ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 3) : []);
     for (const term of selectedTerms) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
+      // Crossref often returns topical mentions rather than tested interventions.
+      if (!isActionableInterventionTitle(name)) continue;
       const candidate = { name, discoveryText: searchable };
       if (!interventionMatchesProblem(problem, candidate, workspace)) continue;
       const canonicalName = normalizeInterventionName(name);
