@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -211,6 +211,27 @@ test('live default discovery retries a transient OpenAlex rate limit and preserv
   assert.ok(result.candidates.every(candidate => candidate.discovery?.leadOnly === true));
   assert.ok(result.candidates.every(candidate => candidate.discovery?.effectsImported === false));
   assert.equal(result.recommendationEligible, false);
+});
+
+
+test('GOV.UK excludes consultations, compliance guidance, strategies and report announcements as intervention titles', () => {
+  const leads = extractGovUkInterventionLeads({ results: [
+    { title: 'Air quality: reducing nitrogen dioxide air pollution in 33 local authorities', description: 'We are seeking views on how to reduce nitrogen dioxide air pollution.', link: '/consultations/air-quality' },
+    { title: 'Preventing air pollution', description: 'What your business must do to prevent air pollution, including permits and local emissions controls.', link: '/guidance/preventing-air-pollution' },
+    { title: 'HS2 air quality strategy', description: 'The strategy sets out how emissions associated with construction will be managed.', link: '/government/publications/hs2-air-quality-strategy' },
+    { title: 'Joint working improving children’s access to mental health services', description: 'A new joint report shows that more children are getting support.', link: '/government/publications/mental-health-joint-working' }
+  ] }, GOVUK_SOURCE, 'improve air quality and mental health access', 'municipal');
+  assert.equal(leads.length, 0);
+});
+
+test('Crossref does not promote generic topic mentions as executable interventions', () => {
+  const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.crossref.org/works' };
+  const leads = extractCrossrefInterventionLeads({ message: { items: [{
+    DOI: '10.0000/opioid-topic',
+    title: ['Harnessing Predictive Analytics to Reduce Opioid Misuse, Opioid Use Disorder, and Overdose Deaths in the United States'],
+    abstract: 'The article discusses naloxone distribution and overdose prevention as public health topics, but does not evaluate a delivery program or intervention.'
+  }] } }, source, 'reduce opioid overdose deaths', 'municipal', 'reduce opioid overdose deaths naloxone distribution overdose prevention');
+  assert.ok(!leads.some(lead => /^(naloxone distribution|overdose prevention|opioid overdose deaths)$/i.test(lead.name)));
 });
 
 test('GOV.UK discovery extracts official intervention-program leads without importing effects', () => {
