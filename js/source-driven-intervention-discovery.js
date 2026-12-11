@@ -101,6 +101,10 @@ function extractFemaMitigationInterventionLeads(payload, source, problem, diagno
       });
     }
   }
+  if (diagnostics) {
+    diagnostics.candidatesExtracted = leads.length;
+    diagnostics.recordsWithCandidates = new Set(leads.map(lead => lead.discovery.externalId).filter(Boolean)).size;
+  }
   return leads;
 }
 const NON_INTERVENTION_TERMS = ['dataset','data set','census','statistics','statistic','report','budget','indicator','information','dashboard','administrative records','records','open data','mapping data','survey','profile','monitoring data','raw data'];
