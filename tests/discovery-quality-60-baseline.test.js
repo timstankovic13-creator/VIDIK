@@ -174,7 +174,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       interventionFamilies: [...families],
       evidenceLeads,
       independentEvidenceSources,
-      evidenceDepthSampled: EVIDENCE_DEPTH_SAMPLE.has(index),\n      evidenceComplete: evidence?.evidenceComplete ?? false,
+      evidenceDepthSampled: EVIDENCE_DEPTH_SAMPLE.has(index),
+      evidenceComplete: evidence?.evidenceComplete ?? false,
       productionRelevanceRatio: Number((
         candidates.length
           ? relevant.length / candidates.length
