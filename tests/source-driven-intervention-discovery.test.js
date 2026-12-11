@@ -69,7 +69,7 @@ test('flood relevance excludes heat and smoke interventions while retaining conc
   }
 });
 
-testAnchor+
+test('customer accessibility relevance does not promote a broad accessibility action plan as a customer intervention', () => {
   const candidate = {
     name: 'Veterans Affairs Canada Accessibility Action Plan 2022-2025',
     discoveryText: 'A department-wide plan covering employment, the built environment, information and communication technologies, and accessibility feedback.'
