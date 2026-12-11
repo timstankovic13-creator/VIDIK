@@ -34,7 +34,7 @@ function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.
 function buildDataGovSearchUrl(source, query, { rows = 25 } = {}) { if (!source?.url || !DATA_GOV_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-data-gov-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url=new URL(source.url); url.searchParams.set('q',String(query).trim()); url.searchParams.set('per_page',String(rows)); return url.toString(); }
 function extractDataGovInterventionLeads(payload, source, problem, workspace='municipal', diagnostics=null) { const rows=Array.isArray(payload?.results)?payload.results:[]; const normalized={result:{results:rows.map(row=>({id:row?.identifier||row?.slug||row?.title,title:row?.title,notes:row?.description||row?.dcat?.description||'',tags:(Array.isArray(row?.keyword)?row.keyword:[]).map(keyword=>typeof keyword==='string'?{name:keyword}:keyword)}))}}; return extractCkanInterventionLeads(normalized,source,problem,workspace,diagnostics); }
 function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) { if (!source?.url || !FEMA_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-fema-mitigation-source'); if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('$top', String(rows)); url.searchParams.set('$select', 'projectType,programArea,state,county,projectIdentifier,projectAmount,numberOfProperties,status,recipient,subrecipient'); return url.toString(); }
-function extractFemaMitigationInterventionLeads(payload, source, problem) {
+function extractFemaMitigationInterventionLeads(payload, source, problem, diagnostics = null) {
   const rows = Array.isArray(payload?.HazardMitigationAssistanceProjects)
     ? payload.HazardMitigationAssistanceProjects
     : (Array.isArray(payload?.results) ? payload.results : []);
@@ -56,17 +56,22 @@ function extractFemaMitigationInterventionLeads(payload, source, problem) {
     [/planning|project scoping|capability and capacity/i, 'Flood mitigation program: planning and project scoping']
   ];
   const leads = [];
+  if (diagnostics) Object.assign(diagnostics, { recordsSeen: rows.length, multiActivityRecords: 0, activityValuesSeen: 0, recognizedActivities: 0, unmatchedActivities: [], rowsExcludedByProgramFilter: 0 });
   for (const row of rows) {
     const projectType = normalizeText(row?.projectType || '');
     const programArea = normalizeText(row?.programArea || '');
     const programText = (projectType + ' ' + programArea).toLowerCase();
-    if (!/flood|fma|coastal|stormwater|drainage|inundation|levee/i.test(programText)) continue;
+    if (!/flood|fma|coastal|stormwater|drainage|inundation|levee/i.test(programText)) { if (diagnostics) diagnostics.rowsExcludedByProgramFilter += 1; continue; }
     const activityTypes = projectType.split(';').map(value => normalizeText(value)).filter(Boolean);
+    if (diagnostics) { diagnostics.activityValuesSeen += activityTypes.length; if (activityTypes.length > 1) diagnostics.multiActivityRecords += 1; }
     const matched = new Map();
     for (const activity of activityTypes) {
+      let recognized = false;
       for (const [pattern, name] of mappings) {
-        if (pattern.test(activity)) matched.set(normalizeInterventionName(name), name);
+        if (pattern.test(activity)) { matched.set(normalizeInterventionName(name), name); recognized = true; }
       }
+      if (recognized && diagnostics) diagnostics.recognizedActivities += 1;
+      else if (diagnostics && diagnostics.unmatchedActivities.length < 20) diagnostics.unmatchedActivities.push(activity.slice(0, 160));
     }
     const location = [row?.county, row?.state].filter(Boolean).join(', ');
     for (const [canonicalName, name] of matched) {
@@ -1394,7 +1399,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         const sourceUrl = FEMA_SOURCE_IDS.has(source.sourceId) ? buildFemaMitigationSearchUrl(source) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }))); const snapshot=await retrieve({...source,url:sourceUrl},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{})}),payload=parsePayload(snapshot.bytes,snapshot.retrieval.contentType);
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
         if(payload.value?.error)throw new Error('source-driven-upstream-error');
-        const extractionDiagnostics=createExtractionDiagnostics(); const extractedLeads=FEMA_SOURCE_IDS.has(source.sourceId) ? extractFemaMitigationInterventionLeads(payload.value,source,problem) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? extractDataGovInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : extractCkanInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics))); const rejectedLeads=extractedLeads.filter(candidate=>!interventionMatchesProblem(problem,candidate,workspace)); const leads=extractedLeads.filter(candidate=>interventionMatchesProblem(problem,candidate,workspace)); const rejectedByRelevance=rejectedLeads.length; const rejectedCandidateSamples=rejectedLeads.slice(0,2).map(candidate=>({name:candidate.name,interventionFamily:candidate.interventionFamily||[],problemTags:(candidate.problemTags||[]).slice(0,5),discoveryText:String(candidate.discoveryText||'').slice(0,500)})); rawCandidates.push(...leads); sourceCandidates.push(...leads);
+        const extractionDiagnostics=createExtractionDiagnostics(); const extractedLeads=FEMA_SOURCE_IDS.has(source.sourceId) ? extractFemaMitigationInterventionLeads(payload.value,source,problem,extractionDiagnostics) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? extractDataGovInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : extractCkanInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics))); const rejectedLeads=extractedLeads.filter(candidate=>!interventionMatchesProblem(problem,candidate,workspace)); const leads=extractedLeads.filter(candidate=>interventionMatchesProblem(problem,candidate,workspace)); const rejectedByRelevance=rejectedLeads.length; const rejectedCandidateSamples=rejectedLeads.slice(0,2).map(candidate=>({name:candidate.name,interventionFamily:candidate.interventionFamily||[],problemTags:(candidate.problemTags||[]).slice(0,5),discoveryText:String(candidate.discoveryText||'').slice(0,500)})); rawCandidates.push(...leads); sourceCandidates.push(...leads);
         const interim=deduplicateInterventionLeads(sourceCandidates),coverage=discoveryCoverage(problem,workspace,interim);
         attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:sourceRecordCount(source,payload.value),extractedCandidates:extractedLeads.length,rejectedByRelevance,rejectedCandidateSamples,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
         consecutiveFailures = 0;
