@@ -462,6 +462,14 @@ test('legacy intervention classes are a coverage guard, not synthetic candidates
 });
 
 
+test('concrete traffic-management options pass the actionable-intervention gate', () => {
+  const { isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
+  for (const title of ['Traffic signal timing', 'Adaptive signal control', 'Signal timing', 'Congestion pricing']) {
+    assert.equal(isActionableInterventionTitle(title), true, title + ' is a concrete transport intervention');
+  }
+  assert.equal(isActionableInterventionTitle('Traffic congestion'), false, 'the problem outcome itself is not an intervention');
+});
+
 test('intervention extraction rejects administrative artifacts that masquerade as interventions', () => {
   const { isActionableInterventionTitle, classifyCkanRecord } = require('../js/source-driven-intervention-discovery');
   assert.equal(isActionableInterventionTitle('Audit of staffing and classification service delivery'), false);
