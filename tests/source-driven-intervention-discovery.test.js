@@ -821,16 +821,19 @@ test('OpenAlex query-backed relevance requires more than a generic single-token 
 });
 
 
-test('Data.gov public JSON search maps catalog records into governed intervention extraction', () => {
+test('Data.gov Catalog API v4 search maps documented records and cursor parameters', () => {
   const mod=require('../js/source-driven-intervention-discovery');
-  const source={sourceId:'us-open-data-program-discovery',provider:'Data.gov',jurisdiction:'US',domain:'intervention-universe',tier:'official_machine_readable',url:'https://catalog.data.gov/search'};
-  const url=new URL(mod.buildDataGovSearchUrl(source,'reduce coastal flood damage',{rows:25}));
-  assert.equal(url.pathname,'/search');
+  const source={sourceId:'us-open-data-program-discovery',provider:'Data.gov',jurisdiction:'US',domain:'intervention-universe',tier:'official_machine_readable',url:'https://api.gsa.gov/technology/datagov/v4/search'};
+  const url=new URL(mod.buildDataGovSearchUrl(source,'reduce coastal flood damage',{rows:25,after:'next-page-token'}));
+  assert.equal(url.hostname,'api.gsa.gov');
+  assert.equal(url.pathname,'/technology/datagov/v4/search');
   assert.equal(url.searchParams.get('q'),'reduce coastal flood damage');
   assert.equal(url.searchParams.get('per_page'),'25');
-  const leads=mod.extractDataGovInterventionLeads({results:[{identifier:'d1',title:'Flood Mitigation Assistance Program',description:'A program that funds flood mitigation projects and floodproofing for properties.',keyword:['flood','mitigation']}]},source,'reduce coastal flood damage','municipal');
+  assert.equal(url.searchParams.get('after'),'next-page-token');
+  const leads=mod.extractDataGovInterventionLeads({after:'next-page-token',results:[{identifier:'d1',landingPage:'https://example.gov/flood-program',publisher:'Federal Emergency Management Agency',title:'Flood Mitigation Assistance Program',description:'A program that funds flood mitigation projects and floodproofing for properties.',keyword:['flood','mitigation']}]},source,'reduce coastal flood damage','municipal');
   assert.ok(leads.some(lead=>/flood mitigation assistance/i.test(lead.name)));
   assert.ok(leads.every(lead=>lead.discovery.leadOnly===true&&lead.discovery.effectsImported===false));
+  assert.ok(leads[0].discovery.externalId==='https://example.gov/flood-program');
 });
 
 test('FEMA flood mitigation projects are mapped to concrete, lead-only intervention options', () => {
