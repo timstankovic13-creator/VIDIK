@@ -859,6 +859,47 @@ test('Data.gov discovery follows cursor pagination and aggregates bounded result
   assert.deepEqual(result.payload.value.results.map(row => row.identifier), ['d1', 'd2']);
 });
 
+test('FEMA v4 retrieval falls back to v3 only after an upstream 404', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'fema-hma-projects',
+    provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    tier: 'official_machine_readable',
+    url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects'
+  };
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    if (requested.length === 1) {
+      return {
+        status: 404,
+        ok: false,
+        headers: { get: () => null },
+        text: async () => 'not found'
+      };
+    }
+    const body = Buffer.from(JSON.stringify({ HazardMitigationAssistanceProjects: [] }));
+    return {
+      status: 200,
+      ok: true,
+      headers: { get: (name) => name === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => body
+    };
+  };
+  const snapshot = await mod.retrieveFemaMitigationSnapshot({
+    source,
+    fetchImpl,
+    providerRequestSlot: async () => () => {}
+  });
+  assert.equal(new URL(requested[0]).pathname, '/api/open/v4/HazardMitigationAssistanceProjects');
+  assert.equal(new URL(requested[1]).pathname, '/api/open/v3/HazardMitigationAssistanceProjects');
+  assert.equal(snapshot.retrieval.apiVersionFallback, true);
+  assert.equal(snapshot.retrieval.primaryUrl, requested[0]);
+  assert.equal(snapshot.retrieval.status, 200);
+});
+
 test('FEMA flood mitigation projects are mapped to concrete, lead-only intervention options', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const source = { sourceId: 'fema-hma-projects', provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects', jurisdiction: 'US', domain: 'intervention-universe', tier: 'official_machine_readable', url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects' };
