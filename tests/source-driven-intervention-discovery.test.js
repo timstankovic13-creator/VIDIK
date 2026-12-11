@@ -786,6 +786,22 @@ test('FEMA flood mitigation projects are mapped to concrete, lead-only intervent
   assert.ok(leads.every(lead => mod.interventionMatchesProblem('reduce coastal flood damage', lead, 'municipal')));
 });
 
+test('blocked baseline problems receive bounded, problem-specific recall queries', () => {
+  const cases = [
+    ['reduce customer churn', 'business', ['customer retention program', 'customer success management', 'customer loyalty program', 'customer onboarding program']],
+    ['improve accessibility for customers with disabilities', 'business', ['accessible customer service', 'disability accommodation program', 'assistive technology for customers', 'accessible digital customer support']],
+    ['evaluate ways to reduce hospital waiting times', 'research', ['appointment scheduling', 'patient flow management', 'triage redesign', 'discharge coordination']],
+    ['study energy poverty interventions', 'research', ['home energy assistance', 'energy bill assistance', 'weatherization assistance', 'energy efficiency retrofit']]
+  ];
+  for (const [problem, workspace, expectedTerms] of cases) {
+    const plan = buildDiscoveryQueryPlan(problem, workspace);
+    const recallQueries = plan.filter(item => item.queryLayer === 'recall').map(item => item.query.toLowerCase());
+    for (const term of expectedTerms) {
+      assert.ok(recallQueries.includes(term), workspace + '/' + problem + ' must prioritize the controlled recall query: ' + term);
+    }
+  }
+});
+
 test('senior social-isolation decisions receive an expected health-service family for coverage measurement', () => {
   const families = expectedInterventionFamilies('reduce social isolation among seniors', 'community');
   assert.ok(families.includes('health-service'),
