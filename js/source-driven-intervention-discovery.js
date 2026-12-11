@@ -32,6 +32,32 @@ function normalizeInterventionName(value) { return normalizeText(value).toLowerC
 function buildGovUkSearchUrl(source, query, { rows = 10 } = {}) { if (!source?.url || !GOVUK_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-govuk-intervention-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(query).trim()); url.searchParams.set('count', String(rows)); url.searchParams.set('fields', 'title,description,link,format'); return url.toString(); }
 function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.url || !CKAN_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-ckan-intervention-source'); if (!String(problem || '').trim()) throw new Error('source-driven-problem-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(problem).trim()); url.searchParams.set('rows', String(rows)); return url.toString(); }
 function buildDataGovSearchUrl(source, query, { rows = 25, after = null } = {}) { if (!source?.url || !DATA_GOV_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-data-gov-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url=new URL(source.url); url.searchParams.set('q',String(query).trim()); url.searchParams.set('per_page',String(rows)); if (after) url.searchParams.set('after',String(after)); return url.toString(); }
+const DATA_GOV_MAX_PAGES_PER_QUERY = 3;
+async function retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, maxPages = DATA_GOV_MAX_PAGES_PER_QUERY } = {}) {
+  const results = [], pageRetrievals = [], cursors = [];
+  let after = null, paginationComplete = false;
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    const url = buildDataGovSearchUrl(source, query, { rows, after });
+    const snapshot = await retrieve({ ...source, url }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+    const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+    if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
+    if (payload.value?.error) throw new Error('source-driven-upstream-error');
+    if (!Array.isArray(payload.value?.results)) throw new Error('datagov-results-array-missing');
+    results.push(...payload.value.results);
+    pageRetrievals.push(snapshot.retrieval);
+    const nextAfter = payload.value.after ? String(payload.value.after) : null;
+    if (!nextAfter) { paginationComplete = true; break; }
+    if (cursors.includes(nextAfter)) break;
+    cursors.push(nextAfter);
+    after = nextAfter;
+  }
+  const last = pageRetrievals[pageRetrievals.length - 1], first = pageRetrievals[0];
+  return {
+    payload: { format: 'json', value: { results, after: paginationComplete ? null : (cursors[cursors.length - 1] || null) } },
+    retrieval: { ...last, requestedUrl: first.requestedUrl, pageCount: pageRetrievals.length, pageRetrievals, paginationComplete, contentHash: sha256(pageRetrievals.map(page => page.contentHash)) },
+    pagesFetched: pageRetrievals.length, paginationCursors: cursors, paginationComplete
+  };
+}
 function extractDataGovInterventionLeads(payload, source, problem, workspace='municipal', diagnostics=null) { const rows=Array.isArray(payload?.results)?payload.results:[]; const normalized={result:{results:rows.map(row=>({id:row?.identifier||row?.landingPage||row?.slug||row?.title,title:row?.title,notes:[row?.description,row?.dcat?.description,row?.publisher].filter(Boolean).join(' '),tags:(Array.isArray(row?.keyword)?row.keyword:[]).map(keyword=>typeof keyword==='string'?{name:keyword}:keyword),url:row?.landingPage||row?.url||null}))}}; return extractCkanInterventionLeads(normalized,source,problem,workspace,diagnostics); }
 function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) { if (!source?.url || !FEMA_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-fema-mitigation-source'); if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('$top', String(rows)); url.searchParams.set('$select', 'projectType,programArea,state,county,projectIdentifier,projectAmount,numberOfProperties,status,recipient,subrecipient'); return url.toString(); }
 function extractFemaMitigationInterventionLeads(payload, source, problem, diagnostics = null) {
@@ -1400,12 +1426,12 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
       try{
-        const sourceUrl = FEMA_SOURCE_IDS.has(source.sourceId) ? buildFemaMitigationSearchUrl(source) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }))); const snapshot=await retrieve({...source,url:sourceUrl},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{})}),payload=parsePayload(snapshot.bytes,snapshot.retrieval.contentType);
+        const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot }) : await retrieve({ ...source, url: FEMA_SOURCE_IDS.has(source.sourceId) ? buildFemaMitigationSearchUrl(source) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows })) }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) }); const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
         if(payload.value?.error)throw new Error('source-driven-upstream-error');
         const extractionDiagnostics=createExtractionDiagnostics(); const extractedLeads=FEMA_SOURCE_IDS.has(source.sourceId) ? extractFemaMitigationInterventionLeads(payload.value,source,problem,extractionDiagnostics) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? extractDataGovInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : extractCkanInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics))); const rejectedLeads=extractedLeads.filter(candidate=>!interventionMatchesProblem(problem,candidate,workspace)); const leads=extractedLeads.filter(candidate=>interventionMatchesProblem(problem,candidate,workspace)); const rejectedByRelevance=rejectedLeads.length; const rejectedCandidateSamples=rejectedLeads.slice(0,2).map(candidate=>({name:candidate.name,interventionFamily:candidate.interventionFamily||[],problemTags:(candidate.problemTags||[]).slice(0,5),discoveryText:String(candidate.discoveryText||'').slice(0,500)})); rawCandidates.push(...leads); sourceCandidates.push(...leads);
         const interim=deduplicateInterventionLeads(sourceCandidates),coverage=discoveryCoverage(problem,workspace,interim);
-        attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:sourceRecordCount(source,payload.value),extractedCandidates:extractedLeads.length,rejectedByRelevance,rejectedCandidateSamples,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
+        attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:sourceRecordCount(source,payload.value),extractedCandidates:extractedLeads.length,rejectedByRelevance,rejectedCandidateSamples,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,pagesFetched:snapshot.pagesFetched||1,paginationComplete:snapshot.paginationComplete??true,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
         consecutiveFailures = 0;
         if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE))break;
       }catch(error){
@@ -1436,9 +1462,8 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       for (const query of sourceTargetQueries) {
         existingQueries.add(query);
         try {
-          const sourceUrl = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }));
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {})});
-          const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+          const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+           const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
           const extractionDiagnostics = createExtractionDiagnostics();
