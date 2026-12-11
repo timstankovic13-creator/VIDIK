@@ -900,6 +900,44 @@ test('FEMA v4 retrieval falls back to v3 only after an upstream 404', async () =
   assert.equal(snapshot.retrieval.status, 200);
 });
 
+test('FEMA v4 and v3 failures retain both attempted URLs and provider statuses', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'fema-hma-projects',
+    provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    tier: 'official_machine_readable',
+    url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects'
+  };
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    return {
+      status: 404,
+      ok: false,
+      headers: { get: () => null },
+      text: async () => 'not found'
+    };
+  };
+  await assert.rejects(
+    mod.retrieveFemaMitigationSnapshot({
+      source,
+      fetchImpl,
+      providerRequestSlot: async () => () => {}
+    }),
+    error => {
+      assert.equal(error.status, 404);
+      assert.equal(error.requestedUrl, requested[1]);
+      assert.equal(error.primaryUrl, requested[0]);
+      assert.deepEqual(error.femaAttempts.map(attempt => attempt.url), requested);
+      assert.deepEqual(error.femaAttempts.map(attempt => attempt.status), [404, 404]);
+      return true;
+    }
+  );
+  assert.equal(requested.length, 2);
+});
+
 test('FEMA flood mitigation projects are mapped to concrete, lead-only intervention options', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const source = { sourceId: 'fema-hma-projects', provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects', jurisdiction: 'US', domain: 'intervention-universe', tier: 'official_machine_readable', url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects' };
