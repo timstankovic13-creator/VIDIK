@@ -1213,7 +1213,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   // Flood is a narrower decision domain than broad climate resilience. Apply this
   // guard before problem-specific shortcuts and semantic groups so heat, smoke, and
   // generic shelter interventions cannot qualify for a flood decision.
-  if (/\\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\\b/i.test(String(problem || ''))) {
+  if (/\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\b/i.test(String(problem || ''))) {
     const floodTitle = normalizeText(candidate?.name || '').toLowerCase();
     const floodMechanisms = [
       'flood mitigation', 'floodproof', 'flood proof', 'building elevation',
