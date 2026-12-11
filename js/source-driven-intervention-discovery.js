@@ -34,7 +34,70 @@ function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.
 function buildDataGovSearchUrl(source, query, { rows = 25 } = {}) { if (!source?.url || !DATA_GOV_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-data-gov-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url=new URL(source.url); url.searchParams.set('q',String(query).trim()); url.searchParams.set('per_page',String(rows)); return url.toString(); }
 function extractDataGovInterventionLeads(payload, source, problem, workspace='municipal', diagnostics=null) { const rows=Array.isArray(payload?.results)?payload.results:[]; const normalized={result:{results:rows.map(row=>({id:row?.identifier||row?.slug||row?.title,title:row?.title,notes:row?.description||row?.dcat?.description||'',tags:(Array.isArray(row?.keyword)?row.keyword:[]).map(keyword=>typeof keyword==='string'?{name:keyword}:keyword)}))}}; return extractCkanInterventionLeads(normalized,source,problem,workspace,diagnostics); }
 function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) { if (!source?.url || !FEMA_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-fema-mitigation-source'); if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('$top', String(rows)); url.searchParams.set('$select', 'projectType,programArea,state,county,projectIdentifier,projectAmount,numberOfProperties,status,recipient,subrecipient'); return url.toString(); }
-function extractFemaMitigationInterventionLeads(payload, source, problem) { const rows = Array.isArray(payload?.HazardMitigationAssistanceProjects) ? payload.HazardMitigationAssistanceProjects : (Array.isArray(payload?.results) ? payload.results : []); const mappings = [[/acquisition|buyout/i, 'Flood mitigation program: property acquisition and buyout'], [/elevation/i, 'Flood mitigation program: building elevation'], [/floodproof/i, 'Flood mitigation program: floodproofing of existing structures'], [/drainage|stormwater/i, 'Flood mitigation program: stormwater drainage improvements'], [/flood control|levee|seawall|barrier/i, 'Flood mitigation program: flood-control infrastructure improvements'], [/mitigation reconstruction/i, 'Flood mitigation program: reconstruction']]; const leads=[]; for (const row of rows) { const projectType=normalizeText(row?.projectType||''); const programArea=normalizeText(row?.programArea||''); const programText=(projectType+' '+programArea).toLowerCase(); if (!/flood|fma|coastal|stormwater|drainage|inundation|levee/i.test(programText)) continue; const mapping=mappings.find(([pattern])=>pattern.test(projectType)); if(!mapping) continue; const name=mapping[1]; const canonicalName=normalizeInterventionName(name); const location=[row?.county,row?.state].filter(Boolean).join(', '); const discoveryText=[programArea,projectType,location,row?.status].filter(Boolean).join(' | '); leads.push({id:'source:'+source.sourceId+':'+(row?.projectIdentifier||canonicalName),name,canonicalName,interventionFamily:['climate-resilience','infrastructure'],problemTags:[String(problem).toLowerCase()],domains:[source.domain],requiredEvidence:['causal','implementation','cost','equity'],discoveryText,evidenceStatus:'potential',discovery:{source:source.sourceId,sourceType:'intervention-library',jurisdiction:source.jurisdiction,leadOnly:true,effectsImported:false,discoveryOnly:true,externalId:row?.projectIdentifier||null,projectAmount:row?.projectAmount??null,numberOfProperties:row?.numberOfProperties??null,provenance:[{sourceId:source.sourceId,sourceType:'official-mitigation-project-record',jurisdiction:source.jurisdiction,evidenceStatus:'potential',externalId:row?.projectIdentifier||null}]}}); } return leads; }
+function extractFemaMitigationInterventionLeads(payload, source, problem) {
+  const rows = Array.isArray(payload?.HazardMitigationAssistanceProjects)
+    ? payload.HazardMitigationAssistanceProjects
+    : (Array.isArray(payload?.results) ? payload.results : []);
+  // FEMA documents projectType as a semicolon-delimited field when one award
+  // contains more than one activity. Preserve every explicit activity instead
+  // of allowing the first matching pattern to hide the rest.
+  const mappings = [
+    [/acquisition|buyout|demolition|relocation/i, 'Flood mitigation program: property acquisition and buyout'],
+    [/elevation/i, 'Flood mitigation program: building elevation'],
+    [/floodproof/i, 'Flood mitigation program: floodproofing of existing structures'],
+    [/drainage|stormwater|culvert|retention basin|detention basin/i, 'Flood mitigation program: stormwater drainage improvements'],
+    [/flood risk reduction|flood control|levee|seawall|barrier|floodwall|dam|weir/i, 'Flood mitigation program: flood-protection infrastructure'],
+    [/mitigation reconstruction|reconstruction/i, 'Flood mitigation program: mitigation reconstruction'],
+    [/stabilization|erosion|slope/i, 'Flood mitigation program: slope and bank stabilization'],
+    [/infrastructure retrofit|critical infrastructure/i, 'Flood mitigation program: critical-infrastructure retrofit'],
+    [/floodplain management|floodplain zoning|land[- ]use|zoning|building code/i, 'Flood mitigation program: floodplain management and land-use controls'],
+    [/green infrastructure|nature[- ]based|wetland|stream restoration|floodplain restoration/i, 'Flood mitigation program: green infrastructure and floodplain restoration'],
+    [/early warning|warning system|alert system/i, 'Flood mitigation program: flood early-warning systems'],
+    [/planning|project scoping|capability and capacity/i, 'Flood mitigation program: planning and project scoping']
+  ];
+  const leads = [];
+  for (const row of rows) {
+    const projectType = normalizeText(row?.projectType || '');
+    const programArea = normalizeText(row?.programArea || '');
+    const programText = (projectType + ' ' + programArea).toLowerCase();
+    if (!/flood|fma|coastal|stormwater|drainage|inundation|levee/i.test(programText)) continue;
+    const activityTypes = projectType.split(';').map(value => normalizeText(value)).filter(Boolean);
+    const matched = new Map();
+    for (const activity of activityTypes) {
+      for (const [pattern, name] of mappings) {
+        if (pattern.test(activity)) matched.set(normalizeInterventionName(name), name);
+      }
+    }
+    const location = [row?.county, row?.state].filter(Boolean).join(', ');
+    for (const [canonicalName, name] of matched) {
+      const discoveryText = [programArea, projectType, location, row?.status].filter(Boolean).join(' | ');
+      const externalId = row?.projectIdentifier || null;
+      leads.push({
+        id: 'source:' + source.sourceId + ':' + (externalId || 'record') + ':' + canonicalName,
+        name, canonicalName,
+        interventionFamily: ['climate-resilience', 'infrastructure'],
+        problemTags: [String(problem).toLowerCase()],
+        domains: [source.domain],
+        requiredEvidence: ['causal', 'implementation', 'cost', 'equity'],
+        discoveryText, evidenceStatus: 'potential',
+        discovery: {
+          source: source.sourceId, sourceType: 'intervention-library',
+          jurisdiction: source.jurisdiction, leadOnly: true,
+          effectsImported: false, discoveryOnly: true, externalId,
+          projectAmount: row?.projectAmount ?? null,
+          numberOfProperties: row?.numberOfProperties ?? null,
+          provenance: [{
+            sourceId: source.sourceId,
+            sourceType: 'official-mitigation-project-record',
+            jurisdiction: source.jurisdiction,
+            evidenceStatus: 'potential', externalId
+          }]
+        }
+      });
+    }
+  }
+  return leads;
+}
 const NON_INTERVENTION_TERMS = ['dataset','data set','census','statistics','statistic','report','budget','indicator','information','dashboard','administrative records','records','open data','mapping data','survey','profile','monitoring data','raw data'];
 const INTERVENTION_TERMS = ['program','programme','service','initiative','intervention','pilot','project','grant','funding','subsidy','benefit','shelter','clinic','treatment','outreach','prevention','enforcement','patrol','training','support service','fund','funding','scheme','action plan','housing first','rapid rehousing','transit','bus lane','bike lane','protected lane','infrastructure','facility','voucher','inspection','licensing','permit','regulation','cash transfer','food bank','cooling centre','cooling center','emergency response','staffing','capacity','broadband subsidy','internet subsidy','device lending','device grant','public wi-fi','public wifi','digital inclusion','digital literacy','community technology centre','community technology center','computer access','deterrence','policing','deployment','hot spot policing','focused deterrence','violence interruption','community violence intervention','hospital based violence intervention','hospital-based violence intervention','lighting','street lighting','vacant property remediation','blight remediation','youth employment','paid summer employment','cognitive behavioral','behavioral intervention','public space','environmental safety','risk reduction','secure storage','secure-storage','20 mph speed limit','20 mph speed limits','speed limit reduction','road safety scheme','road safety engineering','junction redesign','intersection redesign','traffic calming','pedestrian crossing','safe routes to school','automated speed enforcement','speed management','vision zero','protected cycle lane','safe systems','retail vacancy activation','vacant storefront activation','temporary storefront use','storefront improvement','commercial facade improvement','small business facade grant','pop-up retail','commercial vacancy reduction','water efficiency','water conservation','water-use restriction','water use restriction','property acquisition','structure elevation','floodproofing','stormwater drainage improvements','flood-control infrastructure'];
 const STRONG_INTERVENTION_TERMS = INTERVENTION_TERMS.filter(term => !['prevention','intervention'].includes(term));
