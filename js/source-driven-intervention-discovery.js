@@ -62,17 +62,42 @@ function extractDataGovInterventionLeads(payload, source, problem, workspace='mu
 function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) { if (!source?.url || !FEMA_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-fema-mitigation-source'); if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('$top', String(rows)); url.searchParams.set('$select', 'projectType,programArea,state,county,projectIdentifier,projectAmount,numberOfProperties,status,recipient,subrecipient'); return url.toString(); }
 async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot } = {}) {
   const primaryUrl = buildFemaMitigationSearchUrl(source);
+  const attempts = [];
+  const captureFailure = (url, error) => ({
+    url,
+    status: Number.isFinite(Number(error?.status)) ? Number(error.status) : null,
+    reason: error?.message || 'fema-retrieval-failed',
+    providerReason: error?.providerReason || null
+  });
   try {
-    return await retrieve({ ...source, url: primaryUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+    const snapshot = await retrieve({ ...source, url: primaryUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+    snapshot.retrieval = { ...snapshot.retrieval, apiVersionFallback: false, attemptedUrls: [{ url: primaryUrl, status: snapshot.retrieval.status }] };
+    return snapshot;
   } catch (error) {
+    attempts.push(captureFailure(primaryUrl, error));
     // Keep the current v4 endpoint authoritative, but retain the documented v3
     // endpoint as a bounded compatibility fallback for upstream 404s.
+    error.femaAttempts = attempts;
+    error.requestedUrl = primaryUrl;
     if (Number(error?.status) !== 404) throw error;
     const fallbackUrl = primaryUrl.replace('/api/open/v4/', '/api/open/v3/');
     if (fallbackUrl === primaryUrl) throw error;
-    const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
-    snapshot.retrieval = { ...snapshot.retrieval, apiVersionFallback: true, primaryUrl };
-    return snapshot;
+    try {
+      const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+      snapshot.retrieval = {
+        ...snapshot.retrieval,
+        apiVersionFallback: true,
+        primaryUrl,
+        attemptedUrls: [...attempts, { url: fallbackUrl, status: snapshot.retrieval.status }]
+      };
+      return snapshot;
+    } catch (fallbackError) {
+      attempts.push(captureFailure(fallbackUrl, fallbackError));
+      fallbackError.femaAttempts = attempts;
+      fallbackError.requestedUrl = fallbackUrl;
+      fallbackError.primaryUrl = primaryUrl;
+      throw fallbackError;
+    }
   }
 }
 function extractFemaMitigationInterventionLeads(payload, source, problem, diagnostics = null) {
@@ -1452,7 +1477,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       }catch(error){
         const failure = classifyDiscoveryFailure(error);
         consecutiveFailures += 1;
-        attempts.push({query,queryPhase:'initial-plan',status:'search-failed',recordsConsidered:0,extractedCandidates:0,rejectedByRelevance:0,extractionDiagnostics:createExtractionDiagnostics(),candidatesReturned:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
+        attempts.push({query,queryPhase:'initial-plan',status:'search-failed',recordsConsidered:0,extractedCandidates:0,rejectedByRelevance:0,extractionDiagnostics:createExtractionDiagnostics(),candidatesReturned:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,requestedUrl:error?.requestedUrl||null,primaryUrl:error?.primaryUrl||null,femaAttempts:error?.femaAttempts||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
         if (failure.terminal || consecutiveFailures >= MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES) terminalFailure = true;
       }
     }
