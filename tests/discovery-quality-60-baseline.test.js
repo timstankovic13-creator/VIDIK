@@ -211,7 +211,17 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
           extractedCandidates: attempt.extractedCandidates || 0,
           rejectedByRelevance: attempt.rejectedByRelevance || 0,
           candidatesReturned: attempt.candidatesReturned || 0,
-          extractionDiagnostics: attempt.extractionDiagnostics || null
+          extractionDiagnostics: attempt.extractionDiagnostics || null,
+          failureReason: attempt.failureReason || null,
+          failureClass: attempt.failureClass || null,
+          failureStage: attempt.failureStage || null,
+          failureStatus: attempt.failureStatus || null,
+          providerReason: attempt.providerReason || null,
+          retryAfterMs: attempt.retryAfterMs ?? null,
+          terminal: attempt.terminal ?? false,
+          pagesFetched: attempt.pagesFetched || 0,
+          paginationComplete: attempt.paginationComplete ?? null,
+          requestedUrl: attempt.provenance?.requestedUrl || null
         })))
       };
       })();
