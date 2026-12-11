@@ -201,7 +201,18 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       queryLayers: [...new Set((discovery.sourceSearches || []).flatMap(source => (source.attempts || []).map(attempt => attempt.queryLayer).filter(Boolean)))],
       attemptedQueries: (discovery.sourceSearches || []).reduce((sum, source) => sum + (source.queriesAttempted || 0), 0),
       missingFamilies: discovery.interventionUniverse.missingInterventionFamilies || [],
-      missingClasses: discovery.interventionUniverse.missingInterventionClasses || []
+      missingClasses: discovery.interventionUniverse.missingInterventionClasses || [],
+      femaExtractionDiagnostics: (discovery.sourceSearches || [])
+        .filter(source => source.sourceId === 'fema-hma-projects')
+        .flatMap(source => (source.attempts || []).map(attempt => ({
+          query: attempt.query,
+          status: attempt.status,
+          recordsConsidered: attempt.recordsConsidered || 0,
+          extractedCandidates: attempt.extractedCandidates || 0,
+          rejectedByRelevance: attempt.rejectedByRelevance || 0,
+          candidatesReturned: attempt.candidatesReturned || 0,
+          extractionDiagnostics: attempt.extractionDiagnostics || null
+        })))
       };
       })();
     });
