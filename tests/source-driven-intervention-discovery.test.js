@@ -833,7 +833,8 @@ test('Data.gov Catalog API v4 search maps documented records and cursor paramete
   const leads=mod.extractDataGovInterventionLeads({after:'next-page-token',results:[{identifier:'d1',landingPage:'https://example.gov/flood-program',publisher:'Federal Emergency Management Agency',title:'Flood Mitigation Assistance Program',description:'A program that funds flood mitigation projects and floodproofing for properties.',keyword:['flood','mitigation']}]},source,'reduce coastal flood damage','municipal');
   assert.ok(leads.some(lead=>/flood mitigation assistance/i.test(lead.name)));
   assert.ok(leads.every(lead=>lead.discovery.leadOnly===true&&lead.discovery.effectsImported===false));
-  assert.ok(leads[0].discovery.externalId==='d1', 'the stable Data.gov identifier must be retained as provenance');
+  assert.ok(leads.some(lead => lead.discovery.datasetId === 'd1'), 'the stable Data.gov identifier must be retained as the dataset provenance ID');
+  assert.ok(leads.every(lead => lead.discovery.externalId === 'https://example.gov/flood-program'), 'the Data.gov landing page must be retained as the external provenance URL');
 });
 
 test('FEMA flood mitigation projects are mapped to concrete, lead-only intervention options', () => {
