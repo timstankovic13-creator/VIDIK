@@ -861,13 +861,20 @@ test('FEMA semicolon-delimited project types preserve every explicit flood activ
     tier: 'official_machine_readable',
     url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects'
   };
+  const extractionDiagnostics = {};
   const leads = mod.extractFemaMitigationInterventionLeads({
     HazardMitigationAssistanceProjects: [{
-      projectType: 'Acquisition; Drainage Improvement; Slope Stabilization; Green Infrastructure',
+      projectType: 'Acquisition; Drainage Improvement; Slope Stabilization; Green Infrastructure; Unknown Activity',
       programArea: 'FMA - Flood Mitigation Assistance',
       projectIdentifier: 'FMA-MULTI-001'
     }]
-  }, source, 'reduce flood damage');
+  }, source, 'reduce flood damage', extractionDiagnostics);
+  assert.equal(extractionDiagnostics.recordsSeen, 1);
+  assert.equal(extractionDiagnostics.multiActivityRecords, 1);
+  assert.equal(extractionDiagnostics.activityValuesSeen, 5);
+  assert.equal(extractionDiagnostics.recognizedActivities, 4);
+  assert.equal(extractionDiagnostics.candidatesExtracted, 4);
+  assert.deepEqual(extractionDiagnostics.unmatchedActivities, ['Unknown Activity']);
   const names = leads.map(lead => lead.name);
   assert.ok(names.some(name => /property acquisition and buyout/i.test(name)));
   assert.ok(names.some(name => /stormwater drainage improvements/i.test(name)));
