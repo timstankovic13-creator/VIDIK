@@ -33,6 +33,26 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(bytes.length, 12);
   assert.strictEqual(retrieval.schemaVersion, 'vidik.source-retrieval.v2');
   assert.strictEqual(retrieval.contentHash.length, 64);
+  const previousDataGovKey = process.env.DATAGOV_API_KEY;
+  process.env.DATAGOV_API_KEY = 'test-datagov-key';
+  let dataGovHeaders = null;
+  const dataGovSource = { ...source, sourceId: 'us-open-data-program-discovery', url: 'https://api.gsa.gov/technology/datagov/v4/search' };
+  await Acquisition.retrieve(dataGovSource, {
+    fetchImpl: async (_url, options) => {
+      dataGovHeaders = options.headers;
+      return fakeFetch();
+    }
+  });
+  assert.strictEqual(dataGovHeaders['X-Api-Key'], 'test-datagov-key');
+  if (previousDataGovKey === undefined) delete process.env.DATAGOV_API_KEY;
+  else process.env.DATAGOV_API_KEY = previousDataGovKey;
+  const missingDataGovKey = process.env.DATAGOV_API_KEY;
+  delete process.env.DATAGOV_API_KEY;
+  await assert.rejects(
+    Acquisition.retrieve(dataGovSource, { fetchImpl: globalThis.fetch }),
+    /datagov-api-key-required/
+  );
+  if (missingDataGovKey !== undefined) process.env.DATAGOV_API_KEY = missingDataGovKey;
   assert.deepStrictEqual(Acquisition.parsePayload(bytes, retrieval.contentType).value, { value: 12 });
   const record = Acquisition.normalizeRecord({ source, retrieval, value: 12, unit: 'people', period: '2026-09', geography: 'Ottawa', aggregation: 'point-in-time', extractionMethod: 'json-field', definition: 'people experiencing homelessness' });
   assert.strictEqual(Acquisition.validateRecord(record).valid, true);
