@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -800,6 +800,15 @@ test('blocked baseline problems receive bounded, problem-specific recall queries
       assert.ok(recallQueries.includes(term), workspace + '/' + problem + ' must prioritize the controlled recall query: ' + term);
     }
   }
+});
+
+test('research workspace classifies energy poverty and hospital waiting-time domains', () => {
+  const energyDomains = inferWorkspaceDomains('study energy poverty interventions', 'research');
+  assert.ok(energyDomains.includes('economic'), 'energy poverty must be classified as an economic-affordability problem');
+  assert.ok(energyDomains.includes('energy'), 'energy poverty must be classified in the energy domain');
+  const hospitalDomains = inferWorkspaceDomains('evaluate ways to reduce hospital waiting times', 'research');
+  assert.ok(hospitalDomains.includes('health'), 'hospital waiting times must retain health classification');
+  assert.ok(hospitalDomains.includes('publicService'), 'hospital waiting times must also map to public-service delivery');
 });
 
 test('senior social-isolation decisions receive an expected health-service family for coverage measurement', () => {
