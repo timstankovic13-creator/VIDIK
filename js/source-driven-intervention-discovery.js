@@ -1103,6 +1103,21 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   const name = normalizeText(candidate?.name || '').toLowerCase();
   const text = normalizeText((candidate?.name || '') + ' ' + (candidate?.discoveryText || '')).toLowerCase();
 
+  // Flood is a narrower decision domain than the broad climate-resilience family.
+  // Do not let heat, smoke, or generic emergency-response interventions pass merely
+  // because they share a climate taxonomy label with flooding.
+  if (/\\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\\b/i.test(p)) {
+    const floodMechanisms = [
+      'flood mitigation', 'floodproof', 'flood proof', 'building elevation',
+      'property acquisition', 'property buyout', 'stormwater', 'drainage improvement',
+      'urban drainage', 'stormwater retention', 'stormwater management',
+      'flood-control', 'flood control', 'levee', 'seawall', 'flood warning',
+      'flood early warning', 'floodplain zoning', 'floodplain management',
+      'flood mitigation program'
+    ];
+    return floodMechanisms.some(term => name.includes(term));
+  }
+
   // Reuse the same controlled recall vocabulary used to retrieve weak/blocked lanes.
   // This keeps retrieval and relevance aligned without allowing arbitrary query text to
   // manufacture a candidate. The source record still has to pass actionable filtering.
