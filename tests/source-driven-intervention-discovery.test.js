@@ -851,6 +851,37 @@ test('FEMA flood mitigation projects are mapped to concrete, lead-only intervent
   assert.ok(leads.every(lead => mod.interventionMatchesProblem('reduce coastal flood damage', lead, 'municipal')));
 });
 
+test('FEMA semicolon-delimited project types preserve every explicit flood activity', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'fema-hma-projects',
+    provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    tier: 'official_machine_readable',
+    url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects'
+  };
+  const leads = mod.extractFemaMitigationInterventionLeads({
+    HazardMitigationAssistanceProjects: [{
+      projectType: 'Acquisition; Drainage Improvement; Slope Stabilization; Green Infrastructure',
+      programArea: 'FMA - Flood Mitigation Assistance',
+      projectIdentifier: 'FMA-MULTI-001'
+    }]
+  }, source, 'reduce flood damage');
+  const names = leads.map(lead => lead.name);
+  assert.ok(names.some(name => /property acquisition and buyout/i.test(name)));
+  assert.ok(names.some(name => /stormwater drainage improvements/i.test(name)));
+  assert.ok(names.some(name => /slope and bank stabilization/i.test(name)));
+  assert.ok(names.some(name => /green infrastructure and floodplain restoration/i.test(name)));
+  assert.equal(new Set(leads.map(lead => lead.id)).size, leads.length,
+    'multiple activities from one FEMA award need distinct candidate identifiers');
+  assert.ok(leads.every(lead =>
+    lead.discovery.leadOnly === true &&
+    lead.discovery.effectsImported === false &&
+    mod.interventionMatchesProblem('reduce flood damage', lead, 'municipal')
+  ));
+});
+
 test('blocked baseline problems receive bounded, problem-specific recall queries', () => {
   const cases = [
     ['reduce customer churn', 'business', ['customer retention program', 'customer success management', 'customer loyalty program', 'customer onboarding program']],
