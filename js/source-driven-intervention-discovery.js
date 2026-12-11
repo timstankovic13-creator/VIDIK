@@ -1,8 +1,11 @@
 'use strict';
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
 const { SOURCE_REGISTRY } = require('./source-registry');
-const CKAN_SOURCE_IDS = new Set(['ca-program-discovery','ca-ontario-program-discovery','us-open-data-program-discovery','uk-open-data-program-discovery','au-open-data-program-discovery','nz-open-data-program-discovery','ie-open-data-program-discovery']);
+const { retrieveEvidenceWithRetry } = require('./source-driven-evidence-discovery');
+const CKAN_SOURCE_IDS = new Set(['ca-program-discovery','ca-ontario-program-discovery','uk-open-data-program-discovery','au-open-data-program-discovery','nz-open-data-program-discovery','ie-open-data-program-discovery']);
+const DATA_GOV_SOURCE_IDS = new Set(['us-open-data-program-discovery']);
 const GOVUK_SOURCE_IDS = new Set(['uk-gov-program-discovery']);
+const FEMA_SOURCE_IDS = new Set(['fema-hma-projects']);
 const DISCOVERY_MAX_QUERIES_PER_SOURCE = 18;
 const DISCOVERY_MIN_UNIQUE_CANDIDATES = 5;
 const DISCOVERY_TARGET_FAMILY_COVERAGE = 0.75;
@@ -12,10 +15,10 @@ function classifyDiscoveryFailure(error) {
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
     const status = Number(http[1]);
-    return { class: status === 429 ? 'rate-limited' : (status >= 500 ? 'upstream-5xx' : 'upstream-4xx'), stage: 'retrieval', terminal: status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429 };
+    return { class: status === 429 ? 'rate-limited' : (status >= 500 ? 'upstream-5xx' : 'upstream-4xx'), stage: 'retrieval', terminal: (status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429) || (status === 429 && Number(error?.retryAfterMs) > 30000) };
   }
   if (/timeout|timed out|abort|socket|fetch failed|ECONN|ENET|EAI_AGAIN/i.test(message)) return { class: 'transport-retryable', stage: 'retrieval', terminal: false };
-  if (/fetch-unavailable/i.test(message)) return { class: 'acquisition-config', stage: 'configuration', terminal: true };
+  if (/fetch-unavailable|data-gov-api-key-required|openalex-api-key-required/i.test(message)) return { class: 'acquisition-config', stage: 'configuration', terminal: true };
   if (/upstream-content-too-large/i.test(message)) return { class: 'response-size-limit', stage: 'retrieval', terminal: true };
   if (/response-not-json/i.test(message)) return { class: 'response-parse', stage: 'retrieval', terminal: true };
   if (/upstream-error/i.test(message)) return { class: 'upstream-response', stage: 'retrieval', terminal: true };
@@ -24,11 +27,88 @@ function classifyDiscoveryFailure(error) {
   return { class: 'other', stage: 'retrieval', terminal: false };
 }
 function normalizeText(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
+function sourceRecordCount(source, payload) { if (FEMA_SOURCE_IDS.has(source?.sourceId)) return Array.isArray(payload?.HazardMitigationAssistanceProjects) ? payload.HazardMitigationAssistanceProjects.length : 0; if (DATA_GOV_SOURCE_IDS.has(source?.sourceId) || GOVUK_SOURCE_IDS.has(source?.sourceId)) return Array.isArray(payload?.results) ? payload.results.length : 0; return Array.isArray(payload?.result?.results) ? payload.result.results.length : 0; }
 function normalizeInterventionName(value) { return normalizeText(value).toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\b(programme|initiative|project|pilot)\b/g, 'program').replace(/\b(centre|center)\b/g, 'centre').replace(/\s+/g, ' ').trim(); }
 function buildGovUkSearchUrl(source, query, { rows = 10 } = {}) { if (!source?.url || !GOVUK_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-govuk-intervention-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(query).trim()); url.searchParams.set('count', String(rows)); url.searchParams.set('fields', 'title,description,link,format'); return url.toString(); }
 function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.url || !CKAN_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-ckan-intervention-source'); if (!String(problem || '').trim()) throw new Error('source-driven-problem-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(problem).trim()); url.searchParams.set('rows', String(rows)); return url.toString(); }
+function buildDataGovSearchUrl(source, query, { rows = 25 } = {}) { if (!source?.url || !DATA_GOV_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-data-gov-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url=new URL(source.url); url.searchParams.set('q',String(query).trim()); url.searchParams.set('per_page',String(rows)); return url.toString(); }
+function extractDataGovInterventionLeads(payload, source, problem, workspace='municipal', diagnostics=null) { const rows=Array.isArray(payload?.results)?payload.results:[]; const normalized={result:{results:rows.map(row=>({id:row?.identifier||row?.slug||row?.title,title:row?.title,notes:row?.description||row?.dcat?.description||'',tags:(Array.isArray(row?.keyword)?row.keyword:[]).map(keyword=>typeof keyword==='string'?{name:keyword}:keyword)}))}}; return extractCkanInterventionLeads(normalized,source,problem,workspace,diagnostics); }
+function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) { if (!source?.url || !FEMA_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-fema-mitigation-source'); if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('$top', String(rows)); url.searchParams.set('$select', 'projectType,programArea,state,county,projectIdentifier,projectAmount,numberOfProperties,status,recipient,subrecipient'); return url.toString(); }
+function extractFemaMitigationInterventionLeads(payload, source, problem, diagnostics = null) {
+  const rows = Array.isArray(payload?.HazardMitigationAssistanceProjects)
+    ? payload.HazardMitigationAssistanceProjects
+    : (Array.isArray(payload?.results) ? payload.results : []);
+  // FEMA documents projectType as a semicolon-delimited field when one award
+  // contains more than one activity. Preserve every explicit activity instead
+  // of allowing the first matching pattern to hide the rest.
+  const mappings = [
+    [/acquisition|buyout|demolition|relocation/i, 'Flood mitigation program: property acquisition and buyout'],
+    [/elevation/i, 'Flood mitigation program: building elevation'],
+    [/floodproof/i, 'Flood mitigation program: floodproofing of existing structures'],
+    [/drainage|stormwater|culvert|retention basin|detention basin/i, 'Flood mitigation program: stormwater drainage improvements'],
+    [/flood risk reduction|flood control|levee|seawall|barrier|floodwall|dam|weir/i, 'Flood mitigation program: flood-protection infrastructure'],
+    [/mitigation reconstruction|reconstruction/i, 'Flood mitigation program: mitigation reconstruction'],
+    [/stabilization|erosion|slope/i, 'Flood mitigation program: slope and bank stabilization'],
+    [/infrastructure retrofit|critical infrastructure/i, 'Flood mitigation program: critical-infrastructure retrofit'],
+    [/floodplain management|floodplain zoning|land[- ]use|zoning|building code/i, 'Flood mitigation program: floodplain management and land-use controls'],
+    [/green infrastructure|nature[- ]based|wetland|stream restoration|floodplain restoration/i, 'Flood mitigation program: green infrastructure and floodplain restoration'],
+    [/early warning|warning system|alert system/i, 'Flood mitigation program: flood early-warning systems'],
+    [/planning|project scoping|capability and capacity/i, 'Flood mitigation program: planning and project scoping']
+  ];
+  const leads = [];
+  if (diagnostics) Object.assign(diagnostics, { recordsSeen: rows.length, multiActivityRecords: 0, activityValuesSeen: 0, recognizedActivities: 0, unmatchedActivities: [], rowsExcludedByProgramFilter: 0 });
+  for (const row of rows) {
+    const projectType = normalizeText(row?.projectType || '');
+    const programArea = normalizeText(row?.programArea || '');
+    const programText = (projectType + ' ' + programArea).toLowerCase();
+    if (!/flood|fma|coastal|stormwater|drainage|inundation|levee/i.test(programText)) { if (diagnostics) diagnostics.rowsExcludedByProgramFilter += 1; continue; }
+    const activityTypes = projectType.split(';').map(value => normalizeText(value)).filter(Boolean);
+    if (diagnostics) { diagnostics.activityValuesSeen += activityTypes.length; if (activityTypes.length > 1) diagnostics.multiActivityRecords += 1; }
+    const matched = new Map();
+    for (const activity of activityTypes) {
+      let recognized = false;
+      for (const [pattern, name] of mappings) {
+        if (pattern.test(activity)) { matched.set(normalizeInterventionName(name), name); recognized = true; }
+      }
+      if (recognized && diagnostics) diagnostics.recognizedActivities += 1;
+      else if (diagnostics && diagnostics.unmatchedActivities.length < 20) diagnostics.unmatchedActivities.push(activity.slice(0, 160));
+    }
+    const location = [row?.county, row?.state].filter(Boolean).join(', ');
+    for (const [canonicalName, name] of matched) {
+      const discoveryText = [programArea, projectType, location, row?.status].filter(Boolean).join(' | ');
+      const externalId = row?.projectIdentifier || null;
+      leads.push({
+        id: 'source:' + source.sourceId + ':' + (externalId || 'record') + ':' + canonicalName,
+        name, canonicalName,
+        interventionFamily: ['climate-resilience', 'infrastructure'],
+        problemTags: [String(problem).toLowerCase()],
+        domains: [source.domain],
+        requiredEvidence: ['causal', 'implementation', 'cost', 'equity'],
+        discoveryText, evidenceStatus: 'potential',
+        discovery: {
+          source: source.sourceId, sourceType: 'intervention-library',
+          jurisdiction: source.jurisdiction, leadOnly: true,
+          effectsImported: false, discoveryOnly: true, externalId,
+          projectAmount: row?.projectAmount ?? null,
+          numberOfProperties: row?.numberOfProperties ?? null,
+          provenance: [{
+            sourceId: source.sourceId,
+            sourceType: 'official-mitigation-project-record',
+            jurisdiction: source.jurisdiction,
+            evidenceStatus: 'potential', externalId
+          }]
+        }
+      });
+    }
+  }
+  if (diagnostics) {
+    diagnostics.candidatesExtracted = leads.length;
+    diagnostics.recordsWithCandidates = new Set(leads.map(lead => lead.discovery.externalId).filter(Boolean)).size;
+  }
+  return leads;
+}
 const NON_INTERVENTION_TERMS = ['dataset','data set','census','statistics','statistic','report','budget','indicator','information','dashboard','administrative records','records','open data','mapping data','survey','profile','monitoring data','raw data'];
-const INTERVENTION_TERMS = ['program','programme','service','initiative','intervention','pilot','project','grant','funding','subsidy','benefit','shelter','clinic','treatment','outreach','prevention','enforcement','patrol','training','support service','fund','funding','scheme','action plan','housing first','rapid rehousing','transit','bus lane','bike lane','protected lane','infrastructure','facility','voucher','inspection','licensing','permit','regulation','cash transfer','food bank','cooling centre','cooling center','emergency response','staffing','capacity','broadband subsidy','internet subsidy','device lending','device grant','public wi-fi','public wifi','digital inclusion','digital literacy','community technology centre','community technology center','computer access','deterrence','policing','deployment','hot spot policing','focused deterrence','violence interruption','community violence intervention','hospital based violence intervention','hospital-based violence intervention','lighting','street lighting','vacant property remediation','blight remediation','youth employment','paid summer employment','cognitive behavioral','behavioral intervention','public space','environmental safety','risk reduction','secure storage','secure-storage','20 mph speed limit','20 mph speed limits','speed limit reduction','road safety scheme','road safety engineering','junction redesign','intersection redesign','traffic calming','pedestrian crossing','safe routes to school','automated speed enforcement','speed management','vision zero','protected cycle lane','safe systems','retail vacancy activation','vacant storefront activation','temporary storefront use','storefront improvement','commercial facade improvement','small business facade grant','pop-up retail','commercial vacancy reduction','water efficiency','water conservation','water-use restriction','water use restriction'];
+const INTERVENTION_TERMS = ['program','programme','service','initiative','intervention','pilot','project','grant','funding','subsidy','benefit','shelter','clinic','treatment','outreach','prevention','enforcement','patrol','training','support service','fund','funding','scheme','action plan','housing first','rapid rehousing','transit','bus lane','bike lane','protected lane','infrastructure','facility','voucher','inspection','licensing','permit','regulation','cash transfer','food bank','cooling centre','cooling center','emergency response','staffing','capacity','broadband subsidy','internet subsidy','device lending','device grant','public wi-fi','public wifi','digital inclusion','digital literacy','community technology centre','community technology center','computer access','deterrence','policing','deployment','hot spot policing','focused deterrence','violence interruption','community violence intervention','hospital based violence intervention','hospital-based violence intervention','lighting','street lighting','vacant property remediation','blight remediation','youth employment','paid summer employment','cognitive behavioral','behavioral intervention','public space','environmental safety','risk reduction','secure storage','secure-storage','20 mph speed limit','20 mph speed limits','speed limit reduction','road safety scheme','road safety engineering','junction redesign','intersection redesign','traffic calming','pedestrian crossing','safe routes to school','automated speed enforcement','speed management','vision zero','protected cycle lane','safe systems','retail vacancy activation','vacant storefront activation','temporary storefront use','storefront improvement','commercial facade improvement','small business facade grant','pop-up retail','commercial vacancy reduction','water efficiency','water conservation','water-use restriction','water use restriction','property acquisition','structure elevation','floodproofing','stormwater drainage improvements','flood-control infrastructure'];
 const STRONG_INTERVENTION_TERMS = INTERVENTION_TERMS.filter(term => !['prevention','intervention'].includes(term));
 const GENERIC_ACTION_TERMS = new Set(['prevention','intervention']);
 const INTERVENTION_FAMILIES = [
@@ -38,7 +118,7 @@ const INTERVENTION_FAMILIES = [
   ['mobility-safety','bike lane','protected lane','bus lane','transit','traffic','traffic calming','pedestrian crossing','signal timing','bus priority','safe routes to school','automated speed enforcement','road safety engineering','junction redesign','vision zero'],
   ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention'],
   ['climate-resilience','cooling centre','cooling center','cooling infrastructure','shade infrastructure','tree canopy','heat','smoke','emergency response','clean air shelter','home cooling','flood mitigation','stormwater','weatherization'],
-  ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy'],
+  ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','inclusive recruitment','work sample assessment','selection assessment','unconscious bias'],
   ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','utility assistance','energy assistance'],
   ['infrastructure','infrastructure','facility','project','preventive maintenance','asset management','capacity expansion','redundancy','retrofit','water efficiency','water conservation'],
   ['digital-access','broadband','internet','wi-fi','wifi','device','digital literacy','public computer','community technology','hotspot','digital inclusion'],
@@ -57,7 +137,7 @@ const INTERVENTION_FAMILY_SEARCH_TERMS = Object.freeze({
   'food-access':['food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy'],
   'climate-resilience':['wildfire smoke mitigation','smoke filtration','clean air shelter','wildfire evacuation support','cooling centre','home cooling','cooling infrastructure','shade infrastructure','tree canopy','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage','home weatherization','evacuation support'],
   'mobility-safety':['bus priority','transit frequency','protected bike lane','protected cycle lane','pedestrian crossing','traffic calming','signal timing','road diet','safe routes','safe routes to school','automated speed enforcement','speed management','road safety engineering','junction redesign','intersection redesign','vision zero'],
-  employment:['job placement','career pathway','manager training','flexible scheduling','skills training','internal mobility','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy'],
+  employment:['job placement','career pathway','manager training','flexible scheduling','skills training','internal mobility','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','blind recruitment','inclusive recruitment','work sample assessment'],
   'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','utility assistance','energy bill assistance','cash transfer'],
   infrastructure:['preventive maintenance','asset management','capacity expansion','redundancy','retrofit','route optimization','warehouse automation','emergency response coordination','incident command','business continuity response'],
   'digital-access':['broadband subsidy','broadband voucher','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','digital literacy training','community technology centre','computer access program'],
@@ -230,6 +310,9 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
     climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation'],
     mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing'],
     employment: ['job training','wage subsidy','career pathway','reskilling program','worker displacement','displacement support','redeployment','worker transition'],
+    economic: ['energy poverty','energy insecurity','fuel poverty','utility assistance','energy bill assistance','home energy assistance','income support','affordability assistance'],
+    energy: ['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit','home weatherization'],
+    publicService: ['hospital waiting times','hospital wait times','patient flow management','appointment scheduling','triage redesign','discharge coordination','care delays','queue management'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
   enterprise: {
@@ -245,7 +328,7 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
 
 function inferWorkspaceDomains(problem, workspace = 'municipal') {
   const p=normalizeText(problem).toLowerCase();
-  const aliases={municipal:{safety:['crime','violence','injur','gun','opioid','overdose','road safety'],housing:['homeless','housing','eviction','rough sleeping'],health:['health','hospital','clinic','overcrowding','opioid','overdose','mental'],food:['food','hunger','nutrition'],climate:['heat','wildfire','smoke','flood','climate','disaster'],mobility:['transit','traffic','pedestrian','mobility','congestion'],economic:['business','cost','poverty','income','affordability','energy burden','utility burden','energy bill','utility bill','energy costs'],employment:['employment','worker','workforce','job','training','displacement','redeployment','worker transition'],governance:['permit','permitting','regulatory','compliance'],publicService:['library','libraries','library service','wait time','wait times','queue','queues','service access','customer service'],environment:['water contamination','water quality','noise pollution','noise','air pollution'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},business:{employment:['employee','turnover','hiring','training','burnout','workforce'],economic:['business','churn','survival','supply','cost','pricing','delivery'],safety:['injury','workplace','safety'],infrastructure:['delivery','maintenance','capacity'],accessibility:['accessibility','disability','accessible'],governance:['compliance','procurement','governance']},community:{safety:['violence','safety','youth'],housing:['housing','homeless','rent','eviction'],health:['health','mental','healthcare','social isolation','loneliness','social connection','older adults','seniors'],food:['food','hunger'],climate:['heat','wildfire','smoke','disaster','evacuation'],employment:['employment','job','newcomer','training'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},research:{safety:['crime','violence','injury','opioid'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],housing:['homeless','housing','eviction'],health:['health','hospital','overdose','mental'],climate:['heat','wildfire','smoke','flood'],mobility:['transit','traffic','pedestrian','mobility'],employment:['employment','workforce','automation','worker displacement','displacement','redeployment','worker transition','labor','labour','job loss','job transition','workforce transition','occupational transition','career transition','worker retraining']},enterprise:{cybersecurity:['cybersecurity','cyber','security incident'],governance:['governance','data','compliance','regulatory'],economic:['procurement','cycle time','automation','workflow','supplier','capacity'],employment:['employee','burnout','workforce','training'],accessibility:['accessibility','accessible','disability'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],infrastructure:['maintenance','infrastructure','asset','emergency response']}};
+  const aliases={municipal:{safety:['crime','violence','injur','gun','opioid','overdose','road safety'],housing:['homeless','housing','eviction','rough sleeping'],health:['health','hospital','clinic','overcrowding','opioid','overdose','mental'],food:['food','hunger','nutrition'],climate:['heat','wildfire','smoke','flood','climate','disaster'],mobility:['transit','traffic','pedestrian','mobility','congestion'],economic:['business','cost','poverty','income','affordability','energy burden','utility burden','energy bill','utility bill','energy costs'],employment:['employment','worker','workforce','job','training','displacement','redeployment','worker transition'],governance:['permit','permitting','regulatory','compliance'],publicService:['library','libraries','library service','wait time','wait times','queue','queues','service access','customer service'],environment:['water contamination','water quality','noise pollution','noise','air pollution'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},business:{employment:['employee','turnover','hiring','training','burnout','workforce'],economic:['business','churn','survival','supply','cost','pricing','delivery'],safety:['injury','workplace','safety'],infrastructure:['delivery','maintenance','capacity'],accessibility:['accessibility','disability','accessible'],governance:['compliance','procurement','governance']},community:{safety:['violence','safety','youth'],housing:['housing','homeless','rent','eviction'],health:['health','mental','healthcare','social isolation','loneliness','social connection','older adults','seniors'],food:['food','hunger'],climate:['heat','wildfire','smoke','disaster','evacuation'],employment:['employment','job','newcomer','training'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},research:{safety:['crime','violence','injury','opioid'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],housing:['homeless','housing','eviction'],health:['health','hospital','overdose','mental'],climate:['heat','wildfire','smoke','flood'],mobility:['transit','traffic','pedestrian','mobility'],economic:['poverty','income','affordability','energy poverty','fuel poverty','energy insecurity','utility assistance','utility bill','energy bill'],energy:['energy','utility','electricity','fuel','weatherization','heating'],publicService:['wait time','waiting time','wait times','waiting times','queue','patient flow','appointment scheduling','care delays'],employment:['employment','workforce','automation','worker displacement','displacement','redeployment','worker transition','labor','labour','job loss','job transition','workforce transition','occupational transition','career transition','worker retraining']},enterprise:{cybersecurity:['cybersecurity','cyber','security incident'],governance:['governance','data','compliance','regulatory'],economic:['procurement','cycle time','automation','workflow','supplier','capacity'],employment:['employee','burnout','workforce','training'],accessibility:['accessibility','accessible','disability'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],infrastructure:['maintenance','infrastructure','asset','emergency response']}};
   const taxonomy=WORKSPACE_TAXONOMIES[workspace]||WORKSPACE_TAXONOMIES.municipal, selected=aliases[workspace]||aliases.municipal, domains=[];
   for(const [domain,keywords] of Object.entries(selected)) if(keywords.some(keyword=>p.includes(keyword))) domains.push(domain);
   for(const [domain,phrases] of Object.entries(taxonomy)) if(phrases.some(phrase=>p.includes(String(phrase).toLowerCase()))) domains.push(domain);
@@ -348,7 +431,7 @@ function isActionableInterventionTitle(title,notes='',{allowDescriptionSignals=f
   if(/\b(provider list|service provider list|list of providers|recipient|recipients|grantee|grantees|awardee|awardees|beneficiar(?:y|ies)|participant list|participant registry)\b/i.test(titleText)) return false;
   const explicitProgram=/\b(program|programme|initiative|intervention|pilot|project|grant|fund|funding|subsidy|benefit|voucher|scheme|action plan|training|clinic|shelter|treatment|outreach|enforcement|patrol|assistance|support|response|reform|modernization|automation|navigation|governance|service)\b/i.test(signalText);
   const concreteAction=/\b(provide|expand|deploy|implement|operate|fund|subsidize|regulate|inspect|train|hire|staff|build|install|retrofit|convert|redesign|reduce|increase|improve|prevent|manage|maintain|deliver|administer)\b/i.test(signalText);
-  const concreteServiceObject=/\b(food bank|food pantry|community food hub|stormwater retention|drainage improvement|urban drainage|flood mitigation|housing first|rapid rehousing|supportive housing|violence interruption|community violence intervention|hot spot policing|hot spots policing|problem-oriented policing|directed patrol|focused deterrence|street outreach|traffic calming|speed enforcement|automated speed enforcement|speed management|safe routes to school|vision zero|road safety engineering|junction redesign|intersection redesign|protected (bike|bicycle|cycle) lane|pedestrian crossing|road safety infrastructure project|traffic infrastructure project|stormwater infrastructure project|community paramedicine|primary care clinic|community health worker|mobile clinic|care navigation|food voucher|cooling (centre|center)|shade infrastructure|tree canopy|smoke filtration|wildfire smoke mitigation|wildfire evacuation support|clean air shelter|wage subsidy|cash transfer|preventive maintenance|zero trust|multi factor authentication|endpoint detection|broadband subsidy|internet subsidy|device lending|device grant|public wi-fi|public wifi|digital inclusion|digital literacy|community technology (centre|center)|computer access program|e-procurement|digital procurement|procurement workflow automation|procurement process redesign|purchase order automation|digital permitting|online permitting|permit streamlining|public space|environmental safety|street lighting|vacant property remediation|blight remediation|built environment|vacant lot greening|lot greening|vacant land restoration|blighted vacant land restoration|reentry support|rehabilitation and re-entry|hospital violence intervention|intimate partner violence prevention|domestic violence prevention)\b/i.test(titleText);
+  const concreteServiceObject=/\b(food bank|food pantry|community food hub|stormwater retention|drainage improvement|urban drainage|flood mitigation|floodplain management|floodplain zoning|housing first|rapid rehousing|supportive housing|violence interruption|community violence intervention|hot spot policing|hot spots policing|problem-oriented policing|directed patrol|focused deterrence|street outreach|traffic calming|traffic signal timing|adaptive signal control|signal timing|congestion pricing|speed enforcement|automated speed enforcement|speed management|safe routes to school|vision zero|road safety engineering|junction redesign|intersection redesign|protected (bike|bicycle|cycle) lane|pedestrian crossing|road safety infrastructure project|traffic infrastructure project|stormwater infrastructure project|community paramedicine|primary care clinic|community health worker|mobile clinic|care navigation|food voucher|cooling (centre|center)|shade infrastructure|tree canopy|smoke filtration|wildfire smoke mitigation|wildfire evacuation support|clean air shelter|wage subsidy|cash transfer|preventive maintenance|zero trust|multi factor authentication|endpoint detection|broadband subsidy|internet subsidy|device lending|device grant|public wi-fi|public wifi|digital inclusion|digital literacy|community technology (centre|center)|computer access program|e-procurement|digital procurement|procurement workflow automation|procurement process redesign|purchase order automation|digital permitting|online permitting|permit streamlining|public space|environmental safety|street lighting|vacant property remediation|blight remediation|built environment|vacant lot greening|lot greening|vacant land restoration|blighted vacant land restoration|reentry support|rehabilitation and re-entry|hospital violence intervention|intimate partner violence prevention|domestic violence prevention)\b/i.test(titleText);
   // Controlled recall anchors are executable intervention vocabulary, not arbitrary
   // search text. Allow them through the actionable gate so a recovered option such as
   // route optimization or demand-responsive transit is not discarded merely because its
@@ -443,6 +526,10 @@ const DISCOVERY_RECALL_PACKS = Object.freeze([
   { workspace: 'municipal', match: /vacant storefronts?|vacant retail space|commercial vacancy|empty storefronts?|retail vacancy/i, terms: ['vacant storefront activation','retail vacancy activation','temporary storefront use','pop-up retail','storefront improvement','commercial facade improvement','small business facade grant','commercial vacancy reduction'] },
   { workspace: 'municipal', match: /food price volatility|food price instability|volatile food prices/i, terms: ['food price stabilization','food price support','food market stabilization','food price subsidy','food supply support','food affordability program'] },
   { workspace: 'business', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
+  { workspace: 'business', match: /customer churn|customer attrition|customer loss|client attrition/i, terms: ['customer retention program','customer success management','customer loyalty program','customer onboarding program','customer experience improvement','customer service training'] },
+  { workspace: 'business', match: /accessibility for customers with disabilities|accessible customer service|disability access|customer accessibility/i, terms: ['accessible customer service','disability accommodation program','assistive technology for customers','accessible digital customer support','inclusive customer service training','accessible communications'] },
+  { workspace: 'research', match: /hospital waiting times|hospital wait times|waiting times for hospital care|care delays/i, terms: ['appointment scheduling','patient flow management','triage redesign','discharge coordination','elective care capacity expansion','same-day access program'] },
+  { workspace: 'research', match: /energy poverty|energy insecurity|fuel poverty|energy affordability/i, terms: ['home energy assistance','energy bill assistance','weatherization assistance','energy efficiency retrofit','utility arrears assistance','energy advice service'] },
   { workspace: 'municipal', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /employee turnover|staff turnover|workforce attrition|employee attrition/i, terms: ['retention program','manager training','flexible scheduling','employee assistance','career pathway','internal mobility'] },
   { workspace: 'business', match: /workplace injuries|occupational injuries|work-related injuries|workplace accidents/i, terms: ['safety training','engineering control','ergonomic assessment','occupational health program','near miss program','safety incentive'] },
@@ -817,9 +904,12 @@ function extractGovUkInterventionLeads(payload, source, problem, workspace = 'mu
       recordExtractionDiagnostics(diagnostics, [], 'missing-title');
       return [];
     }
-    const titleActionable = isActionableInterventionTitle(title, description, { allowDescriptionSignals: true });
+    const pageText = (title + ' ' + description).toLowerCase();
+    // Consultation, compliance and announcement pages are context, not options.
+    const administrativePage = /\b(seeking views|consultation|call for evidence|invitation to comment|what your business must do|what businesses must do|strategy sets out|report shows)\b/i.test(pageText);
+    const titleActionable = !administrativePage && isActionableInterventionTitle(title, description, { allowDescriptionSignals: true });
     const recordLike = /\b(data|dataset|report|statistics|statistic|indicator|dashboard|observations?|measurements?|counts?|trends?|profile|census|infographic|archive|map|mapping|inventory|directory|register|records?|catalogue|catalog|portal|database|series|timeseries|time series|list|index|metadata|results?|questionnaire|survey|feedback|findings?|evaluation|assessment results?)\b/i.test(title);
-    const names = titleActionable ? [title] : extractConcreteInterventionFromDescription(problem, workspace, description);
+    const names = administrativePage ? [] : (titleActionable ? [title] : extractConcreteInterventionFromDescription(problem, workspace, description));
     const extracted = names.map((name, extractedIndex) => {
       const canonicalName = normalizeInterventionName(name);
       if (!canonicalName) return null;
@@ -841,8 +931,11 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
     const tags = Array.isArray(row?.tags) ? row.tags.map(tag => normalizeText(tag?.display_name || tag?.name)).filter(Boolean).slice(0, 12) : [];
     const classification = classifyCkanRecord(row);
     const titleActionable = classification.accepted && isActionableInterventionTitle(title);
-    const recordLike = /\b(data|dataset|report|statistics|statistic|indicator|dashboard|observations?|measurements?|counts?|trends?|profile|census|infographic|archive|map|mapping|inventory|directory|register|records?|catalogue|catalog|portal|database|series|timeseries|time series|list|index|metadata|results?|questionnaire|survey|feedback|findings?|evaluation|assessment results?)\b/i.test(title);
-    const descriptionExtracted = extractConcreteInterventionFromDescription(problem, workspace, notes + ' ' + tags.join(' '));
+    const recordLike = /\b(data|dataset|report|statistics|statistic|indicator|dashboard|observations?|measurements?|counts?|trends?|profile|census|infographic|archive|map|mapping|inventory|directory|register|records?|catalogue|catalog|portal|database|series|timeseries|time series|list|index|metadata|results?|questionnaire|survey|feedback|findings?|evaluation|assessment results?|post[- ]testing|executive summaries?)\b/i.test(title);
+    // Post-testing and executive-summary records can describe historical programmes without offering them as interventions.
+    // Other record-like titles may still contain concrete intervention descriptions, so preserve that recovery path.
+    const historicalProgrammeReport = /\b(post[- ]testing|executive summaries?)\b/i.test(title);
+    const descriptionExtracted = historicalProgrammeReport ? [] : extractConcreteInterventionFromDescription(problem, workspace, notes + ' ' + tags.join(' '));
     const names = titleActionable ? [{ name: title, family: classification.families, basis: classification.reason }] : descriptionExtracted.map(name => ({ name, family: inferInterventionFamily(name + ' ' + notes), basis: 'description-extracted-intervention' }));
     const extracted = names.map((item, extractedIndex) => {
       const canonicalName = normalizeInterventionName(item.name);
@@ -960,6 +1053,8 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
     const fallbackTerms = queryBackedTerms.filter(term => matched.includes(term)).slice(0, 3);
     for (const term of [...new Set([...titleMatched, ...fallbackTerms])].slice(0, 3)) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
+      // Literature topic mentions are not automatically executable interventions.
+      if (!isActionableInterventionTitle(name)) continue;
       const candidate = { name, discoveryText: searchable };
       const titleMatch = title.toLowerCase().includes(term);
       const queryMatch = String(query || '').toLowerCase().includes(term);
@@ -1027,6 +1122,8 @@ function extractCrossrefInterventionLeads(payload, source, problem, workspace = 
       : (queryBackedTerms.length ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 3) : []);
     for (const term of selectedTerms) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
+      // Crossref often returns topical mentions rather than tested interventions.
+      if (!isActionableInterventionTitle(name)) continue;
       const candidate = { name, discoveryText: searchable };
       if (!interventionMatchesProblem(problem, candidate, workspace)) continue;
       const canonicalName = normalizeInterventionName(name);
@@ -1065,8 +1162,8 @@ function buildLiteratureFallbackQueries(problem, workspace = 'municipal') {
 }
 function canonicalSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceMatchesJurisdiction(source, jurisdiction) { const canonical = canonicalSource(source); if (!canonical) return false; if (source.jurisdiction !== canonical.jurisdiction) return false; return !jurisdiction || canonical.jurisdiction === jurisdiction || canonical.jurisdiction === 'international'; }
-function selectInterventionSources({ problem, jurisdiction = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => (CKAN_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId)) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const unmatched = eligible.filter(source => !matched.includes(source)); return [...matched, ...unmatched]; }
-function buildApplicabilityAudit({ problem, jurisdiction = null, suppliedSources = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => (CKAN_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId)) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const rejectedSuppliedSources = Array.isArray(suppliedSources) && jurisdiction ? suppliedSources.filter(source => !sourceMatchesJurisdiction(source, jurisdiction)).map(source => ({ sourceId: source.sourceId, jurisdiction: source.jurisdiction, canonicalJurisdiction: canonicalSource(source)?.jurisdiction || null, reason: canonicalSource(source) ? 'jurisdiction-mismatch' : 'unregistered-source' })) : []; return { problem, jurisdiction, eligibleSources: eligible.map(source => source.sourceId), matchedSources: matched.map(source => source.sourceId), rejectedSuppliedSources, fallbackUsed: matched.length === 0 && eligible.length > 0, decision: matched.length ? 'tag-matched' : (eligible.length ? 'broad-fallback' : 'no-eligible-source'), consideredCount: eligible.length }; }
+function selectInterventionSources({ problem, jurisdiction = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => (CKAN_SOURCE_IDS.has(source.sourceId) || DATA_GOV_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId) || (FEMA_SOURCE_IDS.has(source.sourceId) && /flood|stormwater|coastal|inundation/i.test(normalizedProblem))) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const unmatched = eligible.filter(source => !matched.includes(source)); return [...matched, ...unmatched]; }
+function buildApplicabilityAudit({ problem, jurisdiction = null, suppliedSources = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => (CKAN_SOURCE_IDS.has(source.sourceId) || DATA_GOV_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId) || (FEMA_SOURCE_IDS.has(source.sourceId) && /flood|stormwater|coastal|inundation/i.test(normalizedProblem))) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const rejectedSuppliedSources = Array.isArray(suppliedSources) && jurisdiction ? suppliedSources.filter(source => !sourceMatchesJurisdiction(source, jurisdiction)).map(source => ({ sourceId: source.sourceId, jurisdiction: source.jurisdiction, canonicalJurisdiction: canonicalSource(source)?.jurisdiction || null, reason: canonicalSource(source) ? 'jurisdiction-mismatch' : 'unregistered-source' })) : []; return { problem, jurisdiction, eligibleSources: eligible.map(source => source.sourceId), matchedSources: matched.map(source => source.sourceId), rejectedSuppliedSources, fallbackUsed: matched.length === 0 && eligible.length > 0, decision: matched.length ? 'tag-matched' : (eligible.length ? 'broad-fallback' : 'no-eligible-source'), consideredCount: eligible.length }; }
 function deduplicateInterventionLeads(leads = []) { const groups = new Map(); for (const lead of leads) { const key = lead.canonicalName || normalizeInterventionName(lead.name); if (!key) continue; const existing = groups.get(key); if (!existing) { groups.set(key, { ...lead, id: `universe:${sha256(key).slice(0, 16)}`, sourceIds: [lead.discovery?.source].filter(Boolean), sourceCount: 1, sourceProvenance: lead.discovery?.provenance || [], interventionFamily: lead.interventionFamily || ['other'] }); continue; } existing.sourceIds = [...new Set([...existing.sourceIds, lead.discovery?.source].filter(Boolean))]; existing.sourceCount = existing.sourceIds.length; existing.sourceProvenance = [...existing.sourceProvenance, ...(lead.discovery?.provenance || [])]; existing.interventionFamily = [...new Set([...existing.interventionFamily, ...(lead.interventionFamily || [])])]; existing.discovery = { ...existing.discovery, corroboratedBySources: existing.sourceIds.length, leadOnly: true, effectsImported: false, discoveryOnly: true }; } return [...groups.values()]; }
 function buildInterventionUniverseAssessment({ problem, jurisdiction = null, sourceSearches = [], candidates = [], requestedSourceCount = 0 } = {}) { const usable = sourceSearches.filter(search => search.status !== 'search-failed'); const failed = sourceSearches.filter(search => search.status === 'search-failed'); const deduped = deduplicateInterventionLeads(candidates); const families = [...new Set(deduped.flatMap(candidate => candidate.interventionFamily || ['other']))]; const coverage = requestedSourceCount > 0 ? usable.length / requestedSourceCount : 0; const evidenceReadyLeads = deduped.filter(candidate => candidate.requiredEvidence?.length).length; return { problem, jurisdiction, sourcesAttempted: sourceSearches.length, usableSources: usable.length, failedSources: failed.length, sourceCoverageRatio: coverage, rawCandidateCount: candidates.length, uniqueCandidateCount: deduped.length, interventionFamilies: families, evidenceRequirementsAttached: evidenceReadyLeads === deduped.length, discoveryComplete: sourceSearches.length > 0 && failed.length === 0 && deduped.length > 0, recommendationEligible: false, stoppingReason: sourceSearches.length === 0 ? 'no-source-searches' : failed.length === sourceSearches.length ? 'all-sources-failed' : deduped.length === 0 ? 'no-intervention-candidates' : failed.length ? 'partial-source-failure' : 'candidate-universe-discovered' }; }
 const DISCOVERY_DOMAIN_GROUPS = [['public-safety',['crime','violence','assault','robbery','homicide','policing','enforcement','patrol','public safety']],['housing',['housing','homeless','shelter','rent','rehousing','tenancy','eviction']],['food',['food','nutrition','grocery','meal','hunger','food insecurity','food access']],['energy',['energy','utility','electricity','weatherization','heating','cooling','fuel','power','energy burden']],['mobility',['transit','bus','rail','mobility','commute','signal','traffic','delay','congestion','travel time','pedestrian','crossing','sidewalk','bike','bicycle','road safety']],['health',['health','hospital','clinic','patient','treatment','care','emergency department','urgent care','overcrowding','patient flow','opioid','overdose','mortality']],['climate',['wildfire','smoke','air quality','filtration','clean air','fire season','heat','heatwave','extreme heat','cooling','temperature','flood','flooding','stormwater','drainage','resilience']],['employment',['employment','worker','job','workforce','training','displacement']],['economic',['poverty','low income','income','benefit','subsidy','grant','voucher','affordability','economic hardship']],['education',['youth','child','children','student','school','education']],['accessibility',['senior','seniors','aging','elderly','disability','accessible','accessibility','caregiver']],['environment',['environment','pollution','waste','recycling','emissions','air pollution']],['infrastructure',['infrastructure','road resurfacing','water billing','drainage','stormwater','utility billing']]];
@@ -1078,6 +1175,21 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   const name = normalizeText(candidate?.name || '').toLowerCase();
   const text = normalizeText((candidate?.name || '') + ' ' + (candidate?.discoveryText || '')).toLowerCase();
 
+  // Flood is a narrower decision domain than the broad climate-resilience family.
+  // Do not let heat, smoke, or generic emergency-response interventions pass merely
+  // because they share a climate taxonomy label with flooding.
+  if (/\\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\\b/i.test(p)) {
+    const floodMechanisms = [
+      'flood mitigation', 'floodproof', 'flood proof', 'building elevation',
+      'property acquisition', 'property buyout', 'stormwater', 'drainage improvement',
+      'urban drainage', 'stormwater retention', 'stormwater management',
+      'flood-control', 'flood control', 'levee', 'seawall', 'flood warning',
+      'flood early warning', 'floodplain zoning', 'floodplain management',
+      'flood mitigation program'
+    ];
+    return floodMechanisms.some(term => name.includes(term));
+  }
+
   // Reuse the same controlled recall vocabulary used to retrieve weak/blocked lanes.
   // This keeps retrieval and relevance aligned without allowing arbitrary query text to
   // manufacture a candidate. The source record still has to pass actionable filtering.
@@ -1088,6 +1200,10 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   }
 
   const rules = [
+    {
+      match: /hiring success|improve hiring|recruitment outcomes|recruitment success|hiring effectiveness/,
+      terms: ['structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','unconscious bias in cv screening','work sample assessment','job-related assessment','inclusive recruitment','recruitment process redesign','standardized interviews','structured interviews','validated selection methods']
+    },
     {
       match: /violent crime|serious violence|community violence/,
       terms: ['focused deterrence','community violence intervention','violence interruption','hot spot policing','hot spots policing','problem-oriented policing','directed patrol','hospital violence intervention','community violence prevention','violence intervention','supportive housing','housing first','housing stabilization','youth employment','paid summer employment','cognitive behavioral','behavioral intervention','substance use treatment','diversion','firearm violence risk reduction','street outreach','credible messenger','firearm violence prevention','vacant property remediation','vacant lot greening','vacant land restoration','blight remediation','place-based crime prevention','youth violence prevention','justice-system diversion','police deployment','street lighting','environmental safety','intimate partner violence prevention','domestic violence prevention','reentry support']
@@ -1166,6 +1282,21 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
 function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   const problemText=normalizeText(problem),candidateText=normalizeText((candidate?.name||'')+' '+(candidate?.discoveryText||''));
   if(!isActionableInterventionTitle(candidate?.name || '', candidate?.discoveryText || '', { allowDescriptionSignals: true })) return false;
+  // Flood is a narrower decision domain than broad climate resilience. Apply this
+  // guard before problem-specific shortcuts and semantic groups so heat, smoke, and
+  // generic shelter interventions cannot qualify for a flood decision.
+  if (/\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\b/i.test(String(problem || ''))) {
+    const floodTitle = normalizeText(candidate?.name || '').toLowerCase();
+    const floodMechanisms = [
+      'flood mitigation', 'floodproof', 'flood proof', 'building elevation',
+      'property acquisition', 'property buyout', 'stormwater', 'drainage improvement',
+      'urban drainage', 'stormwater retention', 'stormwater management',
+      'flood-control', 'flood control', 'levee', 'seawall', 'flood warning',
+      'flood early warning', 'floodplain zoning', 'floodplain management',
+      'flood mitigation program'
+    ];
+    return floodMechanisms.some(term => floodTitle.includes(term));
+  }
   const problemSpecific = problemSpecificRelevance(problem, candidate, workspace);
   if (problemSpecific === false) return false;
   if (problemSpecific === true) return true;
@@ -1257,7 +1388,7 @@ function buildTaxonomyExplorationLeads(problem, workspace, candidates = []) {
     return { id: `taxonomy-exploration:${sha256(problem + '|' + family + '|' + canonicalName).slice(0, 16)}`, name, canonicalName, interventionFamily: [family], problemTags: [String(problem).toLowerCase()], domains: ['intervention-universe'], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `Governed taxonomy expansion for ${problem}: ${term}`, evidenceStatus: 'potential', discovery: { source: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', jurisdiction: null, leadOnly: true, effectsImported: false, discoveryOnly: true, taxonomyFamily: family, expansionIndex: index, provenance: [{ sourceId: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', evidenceStatus: 'potential', expansionReason: 'missing-intervention-family' }] } };
   }).filter(Boolean));
 }
-async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25}={}){
+async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot}={}){
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
   for(const source of selected){
@@ -1265,22 +1396,22 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     let consecutiveFailures = 0;
     let terminalFailure = false;
     let skippedQueries = 0;
-    for(const plannedQuery of queryPlan){
+    for(const plannedQuery of (FEMA_SOURCE_IDS.has(source.sourceId) ? queryPlan.slice(0,1) : queryPlan)){
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
       try{
-        const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }); const snapshot=await retrieve({...source,url:sourceUrl},{fetchImpl,now}),payload=parsePayload(snapshot.bytes,snapshot.retrieval.contentType);
+        const sourceUrl = FEMA_SOURCE_IDS.has(source.sourceId) ? buildFemaMitigationSearchUrl(source) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }))); const snapshot=await retrieve({...source,url:sourceUrl},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{})}),payload=parsePayload(snapshot.bytes,snapshot.retrieval.contentType);
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
         if(payload.value?.error)throw new Error('source-driven-upstream-error');
-        const extractionDiagnostics=createExtractionDiagnostics(); const extractedLeads=GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : extractCkanInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics); const leads=extractedLeads.filter(candidate=>interventionMatchesProblem(problem,candidate,workspace)); const rejectedByRelevance=extractedLeads.length-leads.length; rawCandidates.push(...leads); sourceCandidates.push(...leads);
+        const extractionDiagnostics=createExtractionDiagnostics(); const extractedLeads=FEMA_SOURCE_IDS.has(source.sourceId) ? extractFemaMitigationInterventionLeads(payload.value,source,problem,extractionDiagnostics) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? extractDataGovInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics) : extractCkanInterventionLeads(payload.value,source,problem,workspace,extractionDiagnostics))); const rejectedLeads=extractedLeads.filter(candidate=>!interventionMatchesProblem(problem,candidate,workspace)); const leads=extractedLeads.filter(candidate=>interventionMatchesProblem(problem,candidate,workspace)); const rejectedByRelevance=rejectedLeads.length; const rejectedCandidateSamples=rejectedLeads.slice(0,2).map(candidate=>({name:candidate.name,interventionFamily:candidate.interventionFamily||[],problemTags:(candidate.problemTags||[]).slice(0,5),discoveryText:String(candidate.discoveryText||'').slice(0,500)})); rawCandidates.push(...leads); sourceCandidates.push(...leads);
         const interim=deduplicateInterventionLeads(sourceCandidates),coverage=discoveryCoverage(problem,workspace,interim);
-        attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:GOVUK_SOURCE_IDS.has(source.sourceId)?(Array.isArray(payload.value?.results)?payload.value.results.length:0):(Array.isArray(payload.value?.result?.results)?payload.value.result.results.length:0),extractedCandidates:extractedLeads.length,rejectedByRelevance,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
+        attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:sourceRecordCount(source,payload.value),extractedCandidates:extractedLeads.length,rejectedByRelevance,rejectedCandidateSamples,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
         consecutiveFailures = 0;
         if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE))break;
       }catch(error){
         const failure = classifyDiscoveryFailure(error);
         consecutiveFailures += 1;
-        attempts.push({query,queryPhase:'initial-plan',status:'search-failed',recordsConsidered:0,extractedCandidates:0,rejectedByRelevance:0,extractionDiagnostics:createExtractionDiagnostics(),candidatesReturned:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
+        attempts.push({query,queryPhase:'initial-plan',status:'search-failed',recordsConsidered:0,extractedCandidates:0,rejectedByRelevance:0,extractionDiagnostics:createExtractionDiagnostics(),candidatesReturned:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
         if (failure.terminal || consecutiveFailures >= MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES) terminalFailure = true;
       }
     }
@@ -1300,22 +1431,18 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     const existingQueries = new Set(sourceSearches.flatMap(search => (search.attempts || []).map(attempt => attempt.query)));
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
-      if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false) continue;
+      if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false || FEMA_SOURCE_IDS.has(source.sourceId)) continue;
       const remainingQueryBudget = Math.max(0, DISCOVERY_MAX_QUERIES_PER_SOURCE - sourceSearch.queriesAttempted); const sourceTargetQueries = targetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 5));
       for (const query of sourceTargetQueries) {
         existingQueries.add(query);
         try {
-          const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? buildGovUkSearchUrl(source, query, { rows })
-            : buildCkanSearchUrl(source, query, { rows });
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now});
+          const sourceUrl = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? buildDataGovSearchUrl(source, query, { rows }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }));
+          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {})});
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
           const extractionDiagnostics = createExtractionDiagnostics();
-          const extractedLeads = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? extractGovUkInterventionLeads(payload.value, source, problem, workspace, extractionDiagnostics)
-            : extractCkanInterventionLeads(payload.value, source, problem, workspace, extractionDiagnostics);
+          const extractedLeads = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? extractDataGovInterventionLeads(payload.value, source, problem, workspace, extractionDiagnostics) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(payload.value, source, problem, workspace, extractionDiagnostics) : extractCkanInterventionLeads(payload.value, source, problem, workspace, extractionDiagnostics));
           const leads = extractedLeads.filter(candidate => interventionMatchesProblem(problem, candidate, workspace));
           const rejectedByRelevance = extractedLeads.length - leads.length;
           rawCandidates.push(...leads);
@@ -1330,7 +1457,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             extractedCandidates: extractedLeads.length,
             rejectedByRelevance,
             extractionDiagnostics,
-            recordsConsidered: GOVUK_SOURCE_IDS.has(source.sourceId) ? (Array.isArray(payload.value?.results) ? payload.value.results.length : 0) : (Array.isArray(payload.value?.result?.results) ? payload.value.result.results.length : 0),
+            recordsConsidered: sourceRecordCount(source,payload.value),
             provenance: snapshot.retrieval,
             failureReason: null,
             cumulativeUniqueCandidates: candidates.length,
@@ -1392,8 +1519,8 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           try {
             const url = source.sourceId === 'openalex-works'
               ? buildOpenAlexInterventionSearchUrl(source, query, { rows })
-              : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(rows)); return u.toString(); })();
-            const snapshot = await retrieve({...source, url},{fetchImpl,now});
+              : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(rows)); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
+            const snapshot = await retrieveEvidenceWithRetry({...source, url},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{})});
             const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
             if (payload.format !== 'json') throw new Error('intervention-literature-response-not-json');
             const leads = source.sourceId === 'openalex-works'
@@ -1414,7 +1541,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             }
           } catch (error) {
             const failure = classifyDiscoveryFailure(error);
-            attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'intervention-literature-search-failed',failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
+            attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'intervention-literature-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
             if (failure.terminal) {
               terminalFailure = true;
               stopReason = 'terminal-source-failure';
@@ -1450,7 +1577,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     const existingQueries = new Set(sourceSearches.flatMap(search => (search.attempts || []).map(attempt => attempt.query)));
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
-      if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false) continue;
+      if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false || FEMA_SOURCE_IDS.has(source.sourceId)) continue;
       const remainingQueryBudget = Math.max(0, DISCOVERY_MAX_QUERIES_PER_SOURCE - sourceSearch.queriesAttempted);
       const sourceClassQueries = classTargetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 3));
       for (const query of sourceClassQueries) {
@@ -1460,7 +1587,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId)
             ? buildGovUkSearchUrl(source, query, { rows })
             : buildCkanSearchUrl(source, query, { rows });
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now});
+          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {})});
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
@@ -1475,7 +1602,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             query, queryLayer:'missing-class-expansion',
             status:leads.length?'candidates-found':'searched-empty',
             candidatesReturned:leads.length,
-            recordsConsidered:Array.isArray(payload.value?.result?.results)?payload.value.result.results.length:0,
+            recordsConsidered:sourceRecordCount(source,payload.value),
             provenance:snapshot.retrieval, failureReason:null,
             cumulativeUniqueCandidates:candidates.length,
             expectedFamilies:coverage.expectedFamilies,
@@ -1488,7 +1615,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           sourceSearch.candidatesReturned += leads.length;
         } catch(error) {
           const failure = classifyDiscoveryFailure(error);
-          sourceSearch.attempts.push({query,queryLayer:'legacy-class-expansion',queryPhase:'expansion',status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureClass:failure.class,terminal:failure.terminal,cumulativeUniqueCandidates:candidates.length});
+          sourceSearch.attempts.push({query,queryLayer:'legacy-class-expansion',queryPhase:'expansion',status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,terminal:failure.terminal,cumulativeUniqueCandidates:candidates.length});
           sourceSearch.queriesAttempted += 1;
           sourceSearch.failedQueryCount += 1;
           if (failure.terminal || sourceSearch.attempts.slice(-MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES).every(a => a.status === 'search-failed' && a.failureClass === failure.class)) sourceSearch.terminalFailure = true;
@@ -1528,4 +1655,4 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   universe.stoppingReason=sourceSearches.length===0?'no-source-searches':sourceSearches.every(s=>s.status==='search-failed')?'all-sources-failed':candidates.length===0?'no-intervention-candidates':coverage.missingFamilies.length?'candidate-universe-incomplete':'candidate-universe-discovered';
   return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches,candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, discoverSourceDrivenInterventions };
+module.exports = { classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, discoverSourceDrivenInterventions };

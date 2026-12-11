@@ -23,10 +23,16 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['ontario','municipal','provincial','programs','services','health','safety','transport','housing','environment','employment','education','business']
   },
   {
-    sourceId: 'us-open-data-program-discovery', provider: 'Data.gov', jurisdiction: 'US',
-    domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'ckan-action-api',
-    url: 'https://catalog.data.gov/api/3/action/package_search?q=',
+    sourceId: 'us-open-data-program-discovery', provider: 'Data.gov public Catalog JSON API', jurisdiction: 'US',
+    domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'public-json-search-api',
+    url: 'https://catalog.data.gov/search',
     discoveryTags: ['municipal','programs','services','health','safety','transport','housing','environment','crime','public-safety','employment','education','business']
+  },
+  {
+    sourceId: 'fema-hma-projects', provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects', jurisdiction: 'US',
+    domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'odata-api',
+    url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects',
+    discoveryTags: ['flood','flooding','coastal','stormwater','mitigation','climate','resilience','drainage']
   },
   {
     sourceId: 'uk-gov-program-discovery', provider: 'GOV.UK Search API', jurisdiction: 'UK',

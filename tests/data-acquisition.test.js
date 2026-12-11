@@ -47,5 +47,19 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   let timedOutSignal = null;
   await assert.rejects(Acquisition.retrieve(source, { requestTimeoutMs: 15, fetchImpl: async (_url, options) => { timedOutSignal = options.signal; return new Promise(() => {}); } }), /upstream-request-timeout/);
   assert.strictEqual(timedOutSignal.aborted, true);
+  const providerClock = { value: 0 };
+  const providerWaits = [];
+  const openAlexSlot = Acquisition.createProviderRequestSlot({
+    now: () => providerClock.value,
+    sleep: async ms => { providerWaits.push(ms); providerClock.value += ms; },
+    intervalMs: (_source, url) => new URL(url).hostname === 'api.openalex.org' ? 1000 : 0
+  });
+  const openAlexSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
+  const releaseFirstOpenAlex = await openAlexSlot(openAlexSource, openAlexSource.url);
+  releaseFirstOpenAlex();
+  const releaseSecondOpenAlex = await openAlexSlot(openAlexSource, openAlexSource.url);
+  releaseSecondOpenAlex();
+  assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
+  assert.strictEqual(providerClock.value, 1000);
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
