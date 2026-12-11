@@ -174,7 +174,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       interventionFamilies: [...families],
       evidenceLeads,
       independentEvidenceSources,
-      evidenceComplete: evidence?.evidenceComplete ?? false,
+      evidenceDepthSampled: EVIDENCE_DEPTH_SAMPLE.has(index),\n      evidenceComplete: evidence?.evidenceComplete ?? false,
       productionRelevanceRatio: Number((
         candidates.length
           ? relevant.length / candidates.length
@@ -228,7 +228,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     averageExpectedFamilyCoverage: Number((
       results.reduce((sum, result) => sum + result.expectedFamilyCoverage, 0) / results.length
     ).toFixed(2)),
-    evidenceDepthSampleCases: results.filter(result => result.evidenceComplete !== null).length,\n    sampledCasesWithTwoIndependentEvidenceSources: evidenceBackedCases,
+    evidenceDepthSampleCases: results.filter(result => result.evidenceDepthSampled).length,\n    sampledCasesWithTwoIndependentEvidenceSources: evidenceBackedCases,
     casesWithNoCandidates: gradeCounts.BLOCKED,
     casesWithPerfectProductionRelevance: results.filter(
       result => result.candidateCount > 0 && result.productionRelevanceRatio === 1
