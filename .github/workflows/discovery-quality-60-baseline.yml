@@ -9,6 +9,15 @@ on:
       - "js/source-driven-evidence-discovery.js"
       - "tests/discovery-quality-60-baseline.test.js"
       - "tests/discovery-quality-blocked-diagnostics.test.js"
+  pull_request:
+    branches: [main]
+    paths:
+      - "js/data-acquisition.js"
+      - "js/source-driven-intervention-discovery.js"
+      - "js/source-registry.js"
+      - "js/source-driven-evidence-discovery.js"
+      - "tests/discovery-quality-60-baseline.test.js"
+      - "tests/discovery-quality-blocked-diagnostics.test.js"
 concurrency:
   group: vidik-discovery-quality-60-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
