@@ -234,8 +234,9 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   const complete = usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
   return { sourceCount: sourceSearches.length, usableSourceCount: usable.length, failedSourceCount: failed.length, independentSourceCount, independentSourceFamilyCount, causalSourceCount, leadCount: uniqueLeads.length, requiredEvidence, evidenceComplete: complete, recommendationEligible: false, effectsImported: false, stoppingReason: sourceSearches.length === 0 ? 'no-evidence-searches' : failed.length === sourceSearches.length ? 'all-evidence-sources-failed' : uniqueLeads.length === 0 ? 'no-evidence-leads' : failed.length ? 'partial-evidence-source-failure' : independentSourceCount < 2 ? 'insufficient-independent-sources' : 'evidence-leads-acquired-not-validated' };
 }
-async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep, providerRequestSlot } = {}) {
+async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep, providerRequestSlot, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE } = {}) {
   if (!candidate?.id) throw new Error('candidate-required');
+  if (!Number.isInteger(maxQueriesPerSource) || maxQueriesPerSource < 1 || maxQueriesPerSource > EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE) throw new Error('evidence-query-limit-invalid');
   const supplied = Array.isArray(sources) ? sources : null;
   const selected = (supplied ? supplied : SOURCE_REGISTRY.filter(source => EVIDENCE_SOURCE_IDS.has(source.sourceId)))
     .filter(sourceIsAuthoritative).map(source => canonicalEvidenceSource(source));
@@ -280,7 +281,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
     problem + ' systematic review meta analysis',
     problem + ' implementation evaluation',
     query
-  ].map(value => value.replace(/\s+/g, ' ').trim()).filter(value => value.length > 3))].slice(0, EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE);
+  ].map(value => value.replace(/\s+/g, ' ').trim()).filter(value => value.length > 3))].slice(0, maxQueriesPerSource);
   const searches = [], rawLeads = [];
   for (const source of selected) {
     for (const searchQuery of diversifiedQueries) {
@@ -319,11 +320,11 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   const sourceDiagnostics = Object.fromEntries(selected.map(source => [source.sourceId, { sourceFamily:EVIDENCE_SOURCE_FAMILIES[source.sourceId] || source.sourceId, sourceRole:EVIDENCE_CAUSAL_SOURCE_IDS.has(source.sourceId)?'causal-research-index':'supporting-literature-index', attempted: searches.filter(s => s.sourceId === source.sourceId).length, failed: searches.filter(s => s.sourceId === source.sourceId && s.status === 'search-failed').length, leads: evidenceLeads.filter(l => l.sourceId === source.sourceId).length, candidateMatches: evidenceLeads.filter(l => l.sourceId === source.sourceId && ['candidate-match','verified'].includes(l.relevanceStatus)).length }]));
   return { schemaVersion: 'vidik.source-driven-evidence-discovery.v5', problem, candidateId: candidate.id, query, diversifiedQueries, sourceDiagnostics, sourceSearches: searches, evidenceLeads, evidenceSufficiency: sufficiency, evidenceComplete: sufficiency.evidenceComplete === true, recommendationEligible: false, effectsImported: false, discoveryHash: sha256({ problem, candidateId: candidate.id, searches, evidenceLeads }) };
 }
-async function discoverCandidateUniverseEvidence({ problem, candidates = [], sources = null, fetchImpl, now = new Date(), rows = 10, maxCandidates = 3 } = {}) {
+async function discoverCandidateUniverseEvidence({ problem, candidates = [], sources = null, fetchImpl, now = new Date(), rows = 10, maxCandidates = 3, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE } = {}) {
   const selectedCandidates = (Array.isArray(candidates) ? candidates : []).filter(candidate => candidate?.id).slice(0, Math.max(1, Math.min(10, maxCandidates)));
   const results = [];
   for (const candidate of selectedCandidates) {
-    results.push(await discoverCandidateEvidence({ problem, candidate, sources, fetchImpl, now, rows }));
+    results.push(await discoverCandidateEvidence({ problem, candidate, sources, fetchImpl, now, rows, maxQueriesPerSource }));
   }
   const relevantLeads = results.flatMap(result => result.evidenceLeads || []).filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified');
   const independentSources = [...new Set(relevantLeads.map(lead => lead.sourceId))];
