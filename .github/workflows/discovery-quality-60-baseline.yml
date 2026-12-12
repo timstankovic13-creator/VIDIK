@@ -3,21 +3,12 @@ on:
   push:
     branches: ["**"]
     paths:
-      - ".github/workflows/discovery-quality-60-baseline.yml"
       - "js/data-acquisition.js"
       - "js/source-driven-intervention-discovery.js"
       - "js/source-registry.js"
       - "js/source-driven-evidence-discovery.js"
       - "tests/discovery-quality-60-baseline.test.js"
       - "tests/discovery-quality-blocked-diagnostics.test.js"
-      - "tests/flood-evidence-isolation-diagnostic.test.js"
-  pull_request:
-    paths:
-      - ".github/workflows/discovery-quality-60-baseline.yml"
-      - "js/data-acquisition.js"
-      - "js/source-driven-intervention-discovery.js"
-      - "js/source-driven-evidence-discovery.js"
-      - "tests/discovery-quality-60-baseline.test.js"
 concurrency:
   group: vidik-discovery-quality-60-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
