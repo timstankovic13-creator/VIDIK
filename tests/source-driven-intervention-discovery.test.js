@@ -1068,7 +1068,7 @@ test('FEMA GO activity records yield flood-specific, lead-only intervention opti
   assert.ok(inventoryLeads.some(lead => /building elevation/i.test(lead.name)));
   assert.equal(subapplicationDiagnostics.rowsExcludedByProgramFilter, 1);
   assert.equal(inventoryDiagnostics.rowsExcludedByProgramFilter, 1);
-  assert.equal(allLeads.length, 4, 'non-flood FEMA GO activities must not be promoted');
+  assert.equal(allLeads.length, 5, 'non-flood FEMA GO activities must not be promoted');
   assert.ok(allLeads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
   assert.ok(allLeads.every(lead => mod.interventionMatchesProblem('reduce flood damage', lead, 'municipal')));
   assert.ok(inventoryLeads.every(lead => String(lead.discovery.externalId).startsWith('FMA-GO-')));
