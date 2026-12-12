@@ -452,7 +452,7 @@ function businessProblemProfile(problem) {
   const p = normalizeText(problem).toLowerCase();
   const profiles = [
     { match: /energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/,
-      searchTerms: ['energy efficiency program','energy management','energy procurement'],
+      searchTerms: ['utility bill assistance','home energy assistance','energy efficiency retrofits','building controls optimization','energy audits and monitoring','energy procurement','demand response and load shifting','onsite generation and storage'],
       classes: [
         'energy efficiency retrofits','building controls optimization','equipment electrification',
         'energy procurement and contract optimization','demand response and load shifting',
@@ -461,7 +461,7 @@ function businessProblemProfile(problem) {
       ]
     },
     { match: /hiring success|recruitment success|hiring outcomes|recruitment effectiveness|improve hiring/,
-      searchTerms: ['skills-based hiring','structured interviews','recruitment process redesign'],
+      searchTerms: ['skills-based hiring','structured interviews','work-sample assessments','candidate sourcing strategy','job description redesign','recruitment process redesign','recruitment automation','candidate experience improvement'],
       classes: [
         'skills-based hiring','structured interviews','work-sample assessments',
         'recruitment process redesign','candidate sourcing strategy','job description redesign',
@@ -469,7 +469,7 @@ function businessProblemProfile(problem) {
       ]
     },
     { match: /delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery/,
-      searchTerms: ['route optimization','fleet management','delivery scheduling'],
+      searchTerms: ['route optimization','dispatch optimization','fleet optimization','warehouse process automation','inventory positioning','carrier diversification','real-time delivery tracking','last-mile network redesign'],
       classes: [
         'route optimization','delivery scheduling','fleet optimization','dispatch optimization',
         'warehouse process automation','inventory positioning','carrier diversification',
@@ -938,7 +938,7 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     recall: 4,
     'vocabulary-expansion': 2,
     'family-expansion': 2,
-    'legacy-class-expansion': 3,
+    'legacy-class-expansion': 6,
     'workspace-taxonomy': 1,
     'business-implementation': 3,
     'mechanism/admin': workspace === 'enterprise' ? 5 : 2
