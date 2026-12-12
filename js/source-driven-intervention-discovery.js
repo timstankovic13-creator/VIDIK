@@ -5,7 +5,9 @@ const { retrieveEvidenceWithRetry } = require('./source-driven-evidence-discover
 const CKAN_SOURCE_IDS = new Set(['ca-program-discovery','ca-ontario-program-discovery','uk-open-data-program-discovery','au-open-data-program-discovery','nz-open-data-program-discovery','ie-open-data-program-discovery']);
 const DATA_GOV_SOURCE_IDS = new Set(['us-open-data-program-discovery']);
 const GOVUK_SOURCE_IDS = new Set(['uk-gov-program-discovery']);
-const FEMA_SOURCE_IDS = new Set(['fema-hma-projects']);
+const FEMA_LEGACY_SOURCE_IDS = new Set(['fema-hma-projects']);
+const FEMA_HMA_SUBAPPLICATION_SOURCE_IDS = new Set(['fema-hma-subapplications', 'fema-hma-project-site-inventories']);
+const FEMA_SOURCE_IDS = new Set([...FEMA_LEGACY_SOURCE_IDS, ...FEMA_HMA_SUBAPPLICATION_SOURCE_IDS]);
 const DISCOVERY_MAX_QUERIES_PER_SOURCE = 18;
 const DISCOVERY_MIN_UNIQUE_CANDIDATES = 5;
 const DISCOVERY_TARGET_FAMILY_COVERAGE = 0.75;
@@ -27,7 +29,13 @@ function classifyDiscoveryFailure(error) {
   return { class: 'other', stage: 'retrieval', terminal: false };
 }
 function normalizeText(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
-function sourceRecordCount(source, payload) { if (FEMA_SOURCE_IDS.has(source?.sourceId)) return Array.isArray(payload?.HazardMitigationAssistanceProjects) ? payload.HazardMitigationAssistanceProjects.length : 0; if (DATA_GOV_SOURCE_IDS.has(source?.sourceId) || GOVUK_SOURCE_IDS.has(source?.sourceId)) return Array.isArray(payload?.results) ? payload.results.length : 0; return Array.isArray(payload?.result?.results) ? payload.result.results.length : 0; }
+function sourceRecordCount(source, payload) {
+  if (FEMA_LEGACY_SOURCE_IDS.has(source?.sourceId)) return Array.isArray(payload?.HazardMitigationAssistanceProjects) ? payload.HazardMitigationAssistanceProjects.length : 0;
+  if (source?.sourceId === 'fema-hma-subapplications') return Array.isArray(payload?.HmaSubapplications) ? payload.HmaSubapplications.length : 0;
+  if (source?.sourceId === 'fema-hma-project-site-inventories') return Array.isArray(payload?.HmaSubapplicationsProjectSiteInventories) ? payload.HmaSubapplicationsProjectSiteInventories.length : 0;
+  if (DATA_GOV_SOURCE_IDS.has(source?.sourceId) || GOVUK_SOURCE_IDS.has(source?.sourceId)) return Array.isArray(payload?.results) ? payload.results.length : 0;
+  return Array.isArray(payload?.result?.results) ? payload.result.results.length : 0;
+}
 function normalizeInterventionName(value) { return normalizeText(value).toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\b(programme|initiative|project|pilot)\b/g, 'program').replace(/\b(centre|center)\b/g, 'centre').replace(/\s+/g, ' ').trim(); }
 function buildGovUkSearchUrl(source, query, { rows = 10 } = {}) { if (!source?.url || !GOVUK_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-govuk-intervention-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(query).trim()); url.searchParams.set('count', String(rows)); url.searchParams.set('fields', 'title,description,link,format'); return url.toString(); }
 function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.url || !CKAN_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-ckan-intervention-source'); if (!String(problem || '').trim()) throw new Error('source-driven-problem-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(problem).trim()); url.searchParams.set('rows', String(rows)); return url.toString(); }
@@ -59,7 +67,19 @@ async function retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now,
   };
 }
 function extractDataGovInterventionLeads(payload, source, problem, workspace='municipal', diagnostics=null) { const rows=Array.isArray(payload?.results)?payload.results:[]; const normalized={result:{results:rows.map(row=>({id:row?.identifier||row?.landingPage||row?.slug||row?.title,title:row?.title,notes:[row?.description,row?.dcat?.description,row?.publisher].filter(Boolean).join(' '),tags:(Array.isArray(row?.keyword)?row.keyword:[]).map(keyword=>typeof keyword==='string'?{name:keyword}:keyword),url:row?.landingPage||row?.url||null}))}}; return extractCkanInterventionLeads(normalized,source,problem,workspace,diagnostics); }
-function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) { if (!source?.url || !FEMA_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-fema-mitigation-source'); if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('$top', String(rows)); url.searchParams.set('$select', 'projectType,programArea,state,county,projectIdentifier,projectAmount,numberOfProperties,status,recipient,subrecipient'); return url.toString(); }
+function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) {
+  if (!source?.url || !FEMA_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-fema-mitigation-source');
+  if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid');
+  const url = new URL(source.url);
+  url.searchParams.set('$top', String(rows));
+  const selectBySource = {
+    'fema-hma-projects': 'projectType,programArea,state,county,projectIdentifier,projectAmount,numberOfProperties,status,recipient,subrecipient',
+    'fema-hma-subapplications': 'primaryActivity,primarySubactivity,secondaryActivity,secondarySubactivity,tertiaryActivity,tertiarySubactivity,primaryHazard,secondaryHazard,tertiaryHazard,program,subapplicationTitle,subapplicationIdentifier,subapplicationType,status,subapplicantState,subapplicantCity,benefitingCounties',
+    'fema-hma-project-site-inventories': 'primaryActivity,secondaryActivity,primaryHazard,secondaryHazard,subapplicationId,projectSiteInventoryId,projectSiteInventoryType,city,county,stateAbbreviation,proposedLandUse,structureType,criticalFacility'
+  };
+  url.searchParams.set('$select', selectBySource[source.sourceId]);
+  return url.toString();
+}
 async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot } = {}) {
   const primaryUrl = buildFemaMitigationSearchUrl(source);
   const attempts = [];
@@ -75,11 +95,11 @@ async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, provider
     return snapshot;
   } catch (error) {
     attempts.push(captureFailure(primaryUrl, error));
-    // Keep the current v4 endpoint authoritative, but retain the documented v3
-    // endpoint as a bounded compatibility fallback for upstream 404s.
     error.femaAttempts = attempts;
     error.requestedUrl = primaryUrl;
-    if (Number(error?.status) !== 404) throw error;
+    // Only the legacy HMA Projects dataset has a historical v3 route. FEMA GO
+    // v1/v2 sources have distinct contracts and must never be rewritten.
+    if (!FEMA_LEGACY_SOURCE_IDS.has(source.sourceId) || Number(error?.status) !== 404) throw error;
     const fallbackUrl = primaryUrl.replace('/api/open/v4/', '/api/open/v3/');
     if (fallbackUrl === primaryUrl) throw error;
     try {
@@ -101,35 +121,48 @@ async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, provider
   }
 }
 function extractFemaMitigationInterventionLeads(payload, source, problem, diagnostics = null) {
-  const rows = Array.isArray(payload?.HazardMitigationAssistanceProjects)
-    ? payload.HazardMitigationAssistanceProjects
-    : (Array.isArray(payload?.results) ? payload.results : []);
-  // FEMA documents projectType as a semicolon-delimited field when one award
-  // contains more than one activity. Preserve every explicit activity instead
-  // of allowing the first matching pattern to hide the rest.
+  const rows = FEMA_LEGACY_SOURCE_IDS.has(source?.sourceId)
+    ? (Array.isArray(payload?.HazardMitigationAssistanceProjects) ? payload.HazardMitigationAssistanceProjects : [])
+    : (source?.sourceId === 'fema-hma-subapplications'
+      ? (Array.isArray(payload?.HmaSubapplications) ? payload.HmaSubapplications : [])
+      : (Array.isArray(payload?.HmaSubapplicationsProjectSiteInventories) ? payload.HmaSubapplicationsProjectSiteInventories : []));
   const mappings = [
-    [/acquisition|buyout|demolition|relocation/i, 'Flood mitigation program: property acquisition and buyout'],
+    [/acquisition|buyout|demolition/i, 'Flood mitigation program: property acquisition and buyout'],
+    [/relocation/i, 'Flood mitigation program: property relocation'],
     [/elevation/i, 'Flood mitigation program: building elevation'],
-    [/floodproof/i, 'Flood mitigation program: floodproofing of existing structures'],
+    [/floodproof|flood proof/i, 'Flood mitigation program: floodproofing of existing structures'],
     [/drainage|stormwater|culvert|retention basin|detention basin/i, 'Flood mitigation program: stormwater drainage improvements'],
-    [/flood risk reduction|flood control|levee|seawall|barrier|floodwall|dam|weir/i, 'Flood mitigation program: flood-protection infrastructure'],
+    [/flood mitigation|flood risk reduction|flood control|levee|seawall|barrier|floodwall|dam|weir/i, 'Flood mitigation program: flood-protection infrastructure'],
     [/mitigation reconstruction|reconstruction/i, 'Flood mitigation program: mitigation reconstruction'],
     [/stabilization|erosion|slope/i, 'Flood mitigation program: slope and bank stabilization'],
-    [/infrastructure retrofit|critical infrastructure/i, 'Flood mitigation program: critical-infrastructure retrofit'],
-    [/floodplain management|floodplain zoning|land[- ]use|zoning|building code/i, 'Flood mitigation program: floodplain management and land-use controls'],
+    [/infrastructure retrofit|critical infrastructure|utility and infrastructure protection|retrofit/i, 'Flood mitigation program: critical-infrastructure retrofit'],
+    [/floodplain management|floodplain zoning|land[- ]use|zoning|building code|codes and standards/i, 'Flood mitigation program: floodplain management and land-use controls'],
     [/green infrastructure|nature[- ]based|wetland|stream restoration|floodplain restoration/i, 'Flood mitigation program: green infrastructure and floodplain restoration'],
-    [/early warning|warning system|alert system/i, 'Flood mitigation program: flood early-warning systems'],
-    [/planning|project scoping|capability and capacity/i, 'Flood mitigation program: planning and project scoping']
+    [/early warning|warning system|alert system|warning systems/i, 'Flood mitigation program: flood early-warning systems'],
+    [/saferoom|safe room|shelter/i, 'Flood mitigation program: flood-safe shelters'],
+    [/education and awareness|risk awareness/i, 'Flood mitigation program: flood-risk education and awareness'],
+    [/planning|project scoping|capability and capacity|feasibility|engineering|design studies/i, 'Flood mitigation program: planning and engineering studies']
   ];
   const leads = [];
   if (diagnostics) Object.assign(diagnostics, { recordsSeen: rows.length, multiActivityRecords: 0, activityValuesSeen: 0, recognizedActivities: 0, unmatchedActivities: [], rowsExcludedByProgramFilter: 0 });
   for (const row of rows) {
     const projectType = normalizeText(row?.projectType || '');
-    const programArea = normalizeText(row?.programArea || '');
-    const programText = (projectType + ' ' + programArea).toLowerCase();
-    if (!/flood|fma|coastal|stormwater|drainage|inundation|levee/i.test(programText)) { if (diagnostics) diagnostics.rowsExcludedByProgramFilter += 1; continue; }
-    const activityTypes = projectType.split(';').map(value => normalizeText(value)).filter(Boolean);
-    if (diagnostics) { diagnostics.activityValuesSeen += activityTypes.length; if (activityTypes.length > 1) diagnostics.multiActivityRecords += 1; }
+    const programArea = normalizeText(row?.programArea || row?.program || '');
+    const activityTypes = [
+      ...projectType.split(';'),
+      row?.primaryActivity, row?.secondaryActivity, row?.tertiaryActivity,
+      row?.primarySubactivity, row?.secondarySubactivity, row?.tertiarySubactivity
+    ].map(normalizeText).filter(Boolean);
+    const hazardText = [row?.primaryHazard, row?.secondaryHazard, row?.tertiaryHazard].map(normalizeText).filter(Boolean).join(' ');
+    const programText = [projectType, programArea, hazardText, row?.subapplicationTitle].map(normalizeText).filter(Boolean).join(' ').toLowerCase();
+    if (!/flood|fma|coastal|stormwater|drainage|inundation|levee/i.test(programText)) {
+      if (diagnostics) diagnostics.rowsExcludedByProgramFilter += 1;
+      continue;
+    }
+    if (diagnostics) {
+      diagnostics.activityValuesSeen += activityTypes.length;
+      if (activityTypes.length > 1) diagnostics.multiActivityRecords += 1;
+    }
     const matched = new Map();
     for (const activity of activityTypes) {
       let recognized = false;
@@ -139,10 +172,14 @@ function extractFemaMitigationInterventionLeads(payload, source, problem, diagno
       if (recognized && diagnostics) diagnostics.recognizedActivities += 1;
       else if (diagnostics && diagnostics.unmatchedActivities.length < 20) diagnostics.unmatchedActivities.push(activity.slice(0, 160));
     }
-    const location = [row?.county, row?.state].filter(Boolean).join(', ');
+    const location = [row?.county, row?.state || row?.stateAbbreviation || row?.subapplicantState, row?.city || row?.subapplicantCity].filter(Boolean).join(', ');
+    const externalId = row?.projectIdentifier || row?.subapplicationIdentifier || (
+      row?.subapplicationId ? String(row.subapplicationId) + (row?.projectSiteInventoryId !== undefined ? ':' + row.projectSiteInventoryId : '') : null
+    );
+    const recordAmount = row?.projectAmount ?? row?.totalSubapplicationAmount ?? row?.totalObligatedAmount ?? null;
+    const propertyCount = row?.numberOfProperties ?? row?.numberBuildingLocations ?? row?.numberInfrastructureLocations ?? null;
     for (const [canonicalName, name] of matched) {
-      const discoveryText = [programArea, projectType, location, row?.status].filter(Boolean).join(' | ');
-      const externalId = row?.projectIdentifier || null;
+      const discoveryText = [programArea, projectType, activityTypes.join('; '), hazardText, row?.subapplicationTitle, location, row?.status].filter(Boolean).join(' | ');
       leads.push({
         id: 'source:' + source.sourceId + ':' + (externalId || 'record') + ':' + canonicalName,
         name, canonicalName,
@@ -152,14 +189,15 @@ function extractFemaMitigationInterventionLeads(payload, source, problem, diagno
         requiredEvidence: ['causal', 'implementation', 'cost', 'equity'],
         discoveryText, evidenceStatus: 'potential',
         discovery: {
-          source: source.sourceId, sourceType: 'intervention-library',
+          source: source.sourceId,
+          sourceType: source.sourceId === 'fema-hma-project-site-inventories' ? 'official-fema-go-project-site-inventory' : 'official-fema-hma-subapplication',
           jurisdiction: source.jurisdiction, leadOnly: true,
           effectsImported: false, discoveryOnly: true, externalId,
-          projectAmount: row?.projectAmount ?? null,
-          numberOfProperties: row?.numberOfProperties ?? null,
+          projectAmount: recordAmount,
+          numberOfProperties: propertyCount,
           provenance: [{
             sourceId: source.sourceId,
-            sourceType: 'official-mitigation-project-record',
+            sourceType: source.sourceId === 'fema-hma-project-site-inventories' ? 'official-fema-go-project-site-inventory' : 'official-fema-hma-subapplication',
             jurisdiction: source.jurisdiction,
             evidenceStatus: 'potential', externalId
           }]
