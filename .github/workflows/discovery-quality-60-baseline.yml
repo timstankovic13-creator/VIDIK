@@ -10,6 +10,7 @@ on:
       - "js/source-driven-evidence-discovery.js"
       - "tests/discovery-quality-60-baseline.test.js"
       - "tests/discovery-quality-blocked-diagnostics.test.js"
+      - "tests/flood-evidence-isolation-diagnostic.test.js"
   pull_request:
     paths:
       - ".github/workflows/discovery-quality-60-baseline.yml"
