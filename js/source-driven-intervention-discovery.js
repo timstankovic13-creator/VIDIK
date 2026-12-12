@@ -190,14 +190,14 @@ function extractFemaMitigationInterventionLeads(payload, source, problem, diagno
         discoveryText, evidenceStatus: 'potential',
         discovery: {
           source: source.sourceId,
-          sourceType: source.sourceId === 'fema-hma-project-site-inventories' ? 'official-fema-go-project-site-inventory' : 'official-fema-hma-subapplication',
+          sourceType: FEMA_LEGACY_SOURCE_IDS.has(source.sourceId) ? 'official-mitigation-project-record' : (source.sourceId === 'fema-hma-project-site-inventories' ? 'official-fema-go-project-site-inventory' : 'official-fema-hma-subapplication'),
           jurisdiction: source.jurisdiction, leadOnly: true,
           effectsImported: false, discoveryOnly: true, externalId,
           projectAmount: recordAmount,
           numberOfProperties: propertyCount,
           provenance: [{
             sourceId: source.sourceId,
-            sourceType: source.sourceId === 'fema-hma-project-site-inventories' ? 'official-fema-go-project-site-inventory' : 'official-fema-hma-subapplication',
+            sourceType: FEMA_LEGACY_SOURCE_IDS.has(source.sourceId) ? 'official-mitigation-project-record' : (source.sourceId === 'fema-hma-project-site-inventories' ? 'official-fema-go-project-site-inventory' : 'official-fema-hma-subapplication'),
             jurisdiction: source.jurisdiction,
             evidenceStatus: 'potential', externalId
           }]
