@@ -5,6 +5,36 @@ const assert = require('node:assert/strict');
 const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evidence-discovery');
 
+async function probeFemaEndpoint(url, collectionName) {
+  try {
+    const response = await fetch(url, {
+      headers: { accept: 'application/json', 'user-agent': 'VIDIK-source-contract-diagnostic/1.0' },
+      signal: AbortSignal.timeout(15000)
+    });
+    const body = await response.text();
+    let payload = null;
+    try { payload = JSON.parse(body); } catch (_) {}
+    const records = Array.isArray(payload?.[collectionName]) ? payload[collectionName] : [];
+    return {
+      url,
+      status: response.status,
+      collectionName,
+      recordsReturned: records.length,
+      recordKeys: records[0] && typeof records[0] === 'object' ? Object.keys(records[0]).sort() : [],
+      activitySamples: records.slice(0, 2).map(row => ({
+        program: row.program || null,
+        programArea: row.programArea || null,
+        projectType: row.projectType || null,
+        primaryActivity: row.primaryActivity || null,
+        projectTitle: row.projectTitle || null,
+        subapplicationName: row.subapplicationName || null
+      }))
+    };
+  } catch (error) {
+    return { url, collectionName, error: error?.message || String(error) };
+  }
+}
+
 test('diagnostic: isolate flood intervention discovery from bounded evidence retrieval', { timeout: 8 * 60 * 1000 }, async () => {
   const problem = 'reduce flood damage';
   const started = Date.now();
@@ -15,6 +45,10 @@ test('diagnostic: isolate flood intervention discovery from bounded evidence ret
     rows: 5
   });
   const discoveryMs = Date.now() - started;
+  const femaEndpointProbes = await Promise.all([
+    probeFemaEndpoint('https://www.fema.gov/api/open/v2/HmaSubapplications?%24top=2', 'HmaSubapplications'),
+    probeFemaEndpoint('https://www.fema.gov/api/open/v1/HmaSubapplicationsProjectSiteInventories?%24top=2', 'HmaSubapplicationsProjectSiteInventories')
+  ]);
   const candidates = (discovery.candidates || []).slice(0, 1);
   assert.ok(candidates.length > 0, 'flood intervention discovery returned no candidates');
   const evidenceStarted = Date.now();
@@ -30,6 +64,7 @@ test('diagnostic: isolate flood intervention discovery from bounded evidence ret
   console.log(JSON.stringify({
     diagnostic: 'flood-evidence-isolation',
     discoveryMs,
+    femaEndpointProbes,
     evidenceMs,
     candidateCount: discovery.candidates.length,
     candidateNames: discovery.candidates.map(candidate => candidate.name),
