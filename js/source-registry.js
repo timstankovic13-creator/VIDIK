@@ -35,6 +35,18 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['flood','flooding','coastal','stormwater','mitigation','climate','resilience','drainage']
   },
   {
+    sourceId: 'fema-hma-subapplications', provider: 'FEMA OpenFEMA HMA Subapplications (FEMA GO)', jurisdiction: 'US',
+    domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'odata-api',
+    url: 'https://www.fema.gov/api/open/v2/HmaSubapplications',
+    discoveryTags: ['flood','flooding','coastal','stormwater','mitigation','climate','resilience','drainage']
+  },
+  {
+    sourceId: 'fema-hma-project-site-inventories', provider: 'FEMA OpenFEMA HMA Project Site Inventories (FEMA GO)', jurisdiction: 'US',
+    domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'odata-api',
+    url: 'https://www.fema.gov/api/open/v1/HmaSubapplicationsProjectSiteInventories',
+    discoveryTags: ['flood','flooding','coastal','stormwater','mitigation','climate','resilience','drainage']
+  },
+  {
     sourceId: 'uk-gov-program-discovery', provider: 'GOV.UK Search API', jurisdiction: 'UK',
     domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'govuk-search-api',
     url: 'https://www.gov.uk/api/search.json',
