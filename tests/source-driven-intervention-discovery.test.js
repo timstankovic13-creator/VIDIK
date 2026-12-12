@@ -994,6 +994,86 @@ test('FEMA semicolon-delimited project types preserve every explicit flood activ
   ));
 });
 
+test('FEMA GO flood sources are selected and use their documented activity contracts', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const sources = mod.selectInterventionSources({ problem: 'reduce flood damage', jurisdiction: 'US' });
+  const subapplications = sources.find(source => source.sourceId === 'fema-hma-subapplications');
+  const inventories = sources.find(source => source.sourceId === 'fema-hma-project-site-inventories');
+  assert.ok(subapplications, 'flood discovery must include FEMA GO HMA subapplications');
+  assert.ok(inventories, 'flood discovery must include FEMA GO project site inventories');
+  const subapplicationUrl = new URL(mod.buildFemaMitigationSearchUrl(subapplications));
+  const inventoryUrl = new URL(mod.buildFemaMitigationSearchUrl(inventories));
+  assert.equal(subapplicationUrl.pathname, '/api/open/v2/HmaSubapplications');
+  assert.match(subapplicationUrl.searchParams.get('$select'), /primaryActivity/);
+  assert.match(subapplicationUrl.searchParams.get('$select'), /primaryHazard/);
+  assert.equal(inventoryUrl.pathname, '/api/open/v1/HmaSubapplicationsProjectSiteInventories');
+  assert.match(inventoryUrl.searchParams.get('$select'), /primaryActivity/);
+  assert.match(inventoryUrl.searchParams.get('$select'), /primaryHazard/);
+});
+
+test('FEMA GO activity records yield flood-specific, lead-only intervention options', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const subapplicationSource = SOURCE_REGISTRY.find(source => source.sourceId === 'fema-hma-subapplications');
+  const inventorySource = SOURCE_REGISTRY.find(source => source.sourceId === 'fema-hma-project-site-inventories');
+  const subapplicationDiagnostics = {};
+  const inventoryDiagnostics = {};
+  const subapplicationLeads = mod.extractFemaMitigationInterventionLeads({
+    HmaSubapplications: [
+      {
+        primaryActivity: 'Floodproofing',
+        secondaryActivity: 'Codes and standards',
+        primaryHazard: 'Flood',
+        program: 'Flood Mitigation Assistance',
+        subapplicationIdentifier: 'FMA-GO-001',
+        subapplicationTitle: 'Floodproofing and resilient building standards'
+      },
+      {
+        primaryActivity: 'Wildfire management',
+        primaryHazard: 'Wildfire',
+        program: 'Hazard Mitigation Grant Program',
+        subapplicationIdentifier: 'HMGP-WF-001'
+      }
+    ]
+  }, subapplicationSource, 'reduce flood damage', subapplicationDiagnostics);
+  const inventoryLeads = mod.extractFemaMitigationInterventionLeads({
+    HmaSubapplicationsProjectSiteInventories: [
+      {
+        primaryActivity: 'Acquisition',
+        secondaryActivity: 'Flood control',
+        primaryHazard: 'Flood',
+        subapplicationId: 'FMA-GO-002',
+        projectSiteInventoryId: 1,
+        county: 'Miami-Dade',
+        stateAbbreviation: 'FL'
+      },
+      {
+        primaryActivity: 'Elevation',
+        primaryHazard: 'Flood',
+        subapplicationId: 'FMA-GO-003',
+        projectSiteInventoryId: 2
+      },
+      {
+        primaryActivity: 'Wildfire management',
+        primaryHazard: 'Wildfire',
+        subapplicationId: 'HMGP-WF-002',
+        projectSiteInventoryId: 3
+      }
+    ]
+  }, inventorySource, 'reduce flood damage', inventoryDiagnostics);
+  const allLeads = [...subapplicationLeads, ...inventoryLeads];
+  assert.ok(subapplicationLeads.some(lead => /floodproofing/i.test(lead.name)));
+  assert.ok(subapplicationLeads.some(lead => /floodplain management and land-use controls/i.test(lead.name)));
+  assert.ok(inventoryLeads.some(lead => /property acquisition and buyout/i.test(lead.name)));
+  assert.ok(inventoryLeads.some(lead => /building elevation/i.test(lead.name)));
+  assert.equal(subapplicationDiagnostics.rowsExcludedByProgramFilter, 1);
+  assert.equal(inventoryDiagnostics.rowsExcludedByProgramFilter, 1);
+  assert.equal(allLeads.length, 4, 'non-flood FEMA GO activities must not be promoted');
+  assert.ok(allLeads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+  assert.ok(allLeads.every(lead => mod.interventionMatchesProblem('reduce flood damage', lead, 'municipal')));
+  assert.ok(inventoryLeads.every(lead => String(lead.discovery.externalId).startsWith('FMA-GO-')));
+});
+
 test('blocked baseline problems receive bounded, problem-specific recall queries', () => {
   const cases = [
     ['reduce customer churn', 'business', ['customer retention program', 'customer success management', 'customer loyalty program', 'customer onboarding program']],
