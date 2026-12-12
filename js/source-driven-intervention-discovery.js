@@ -343,8 +343,11 @@ function missingInterventionClassSearchQueries(problem, workspace, candidates = 
   // Keep the full profile class list for coverage measurement, but use a small,
   // curated search vocabulary for retrieval. Querying every missing class repeatedly
   // caused expensive source fan-out without improving the coverage denominator.
+  const profileSearchTerms = profile
+    ? (Array.isArray(profile.searchTerms) ? profile.searchTerms : (Array.isArray(profile.classes) ? profile.classes.filter(className => !represented.has(className)) : []))
+    : null;
   const queues = profile
-    ? [profile.searchTerms.map(normalizeText).filter(Boolean)]
+    ? [profileSearchTerms.map(normalizeText).filter(Boolean)]
     : searchDomains.map(domain => (classes[domain] || []).filter(className => !represented.has(className)));
   const selected = [];
   // Stratify missing-class searches across relevant domains so the finite budget
