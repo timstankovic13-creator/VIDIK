@@ -305,6 +305,10 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
 });
 
 function legacyClassTerms(problem, workspace = 'municipal') {
+  if (workspace === 'business') {
+    const profile = businessProblemProfile(problem);
+    if (profile) return [...profile.classes];
+  }
   const domains = inferWorkspaceDomains(problem, workspace);
   const classes = LEGACY_INTERVENTION_CLASSES[workspace] || LEGACY_INTERVENTION_CLASSES.municipal;
   return [...new Set(domains.flatMap(domain => classes[domain] || []))];
@@ -499,8 +503,8 @@ function isEnterpriseProfileAlignedTitle(title) {
 }
 
 function taxonomyTerms(problem, workspace = 'municipal') {
-  if (workspace === 'enterprise') {
-    const profile = enterpriseProblemProfile(problem);
+  if (workspace === 'enterprise' || workspace === 'business') {
+    const profile = workspace === 'enterprise' ? enterpriseProblemProfile(problem) : businessProblemProfile(problem);
     if (profile) return [...profile.classes];
   }
   const domains = inferWorkspaceDomains(problem, workspace);
