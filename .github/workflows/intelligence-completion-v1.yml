@@ -89,6 +89,9 @@ jobs:
         run: npm run test:nonmunicipal-workspace
       - name: Final integrated 60-problem discovery baseline
         run: node --test tests/discovery-quality-60-baseline.test.js
+      - name: Provider failure and blocked-case diagnostics
+        timeout-minutes: 10
+        run: node --test tests/discovery-quality-blocked-diagnostics.test.js
 
   production-postgres-acceptance:
     name: Real PostgreSQL production acceptance
