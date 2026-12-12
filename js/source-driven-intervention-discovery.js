@@ -1680,7 +1680,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           sourceSearch.candidatesReturned += leads.length;
         } catch(error) {
           const failure = classifyDiscoveryFailure(error);
-          sourceSearch.attempts.push({query,queryLayer:'legacy-class-expansion',queryPhase:'expansion',status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,terminal:failure.terminal,cumulativeUniqueCandidates:candidates.length});
+          sourceSearch.attempts.push({query,queryLayer:'legacy-class-expansion',queryPhase:'expansion',status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'source-driven-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,requestedUrl:error?.requestedUrl||null,primaryUrl:error?.primaryUrl||null,femaAttempts:error?.femaAttempts||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,terminal:failure.terminal,cumulativeUniqueCandidates:candidates.length});
           sourceSearch.queriesAttempted += 1;
           sourceSearch.failedQueryCount += 1;
           if (failure.terminal || sourceSearch.attempts.slice(-MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES).every(a => a.status === 'search-failed' && a.failureClass === failure.class)) sourceSearch.terminalFailure = true;
