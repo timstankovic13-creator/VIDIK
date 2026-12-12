@@ -90,6 +90,7 @@ test('source failure classification distinguishes terminal API failures from ret
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('source-driven-response-not-json')), { class: 'response-parse', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-content-too-large')), { class: 'response-size-limit', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('fetch-unavailable')), { class: 'acquisition-config', stage: 'configuration', terminal: true });
+  assert.deepEqual(mod.classifyDiscoveryFailure(new Error('datagov-api-key-required')), { class: 'acquisition-config', stage: 'configuration', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('redirect-must-use-https')), { class: 'redirect-policy', stage: 'redirect-validation', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-redirect-missing-location')), { class: 'redirect-policy', stage: 'redirect-validation', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('source-provider-jurisdiction-domain-required')), { class: 'source-contract', stage: 'source-validation', terminal: true });
