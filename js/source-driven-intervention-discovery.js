@@ -20,7 +20,7 @@ function classifyDiscoveryFailure(error) {
     return { class: status === 429 ? 'rate-limited' : (status >= 500 ? 'upstream-5xx' : 'upstream-4xx'), stage: 'retrieval', terminal: (status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429) || (status === 429 && Number(error?.retryAfterMs) > 30000) };
   }
   if (/timeout|timed out|abort|socket|fetch failed|ECONN|ENET|EAI_AGAIN/i.test(message)) return { class: 'transport-retryable', stage: 'retrieval', terminal: false };
-  if (/fetch-unavailable|data-gov-api-key-required|openalex-api-key-required/i.test(message)) return { class: 'acquisition-config', stage: 'configuration', terminal: true };
+  if (/fetch-unavailable|data-gov-api-key-required|datagov-api-key-required|openalex-api-key-required/i.test(message)) return { class: 'acquisition-config', stage: 'configuration', terminal: true };
   if (/upstream-content-too-large/i.test(message)) return { class: 'response-size-limit', stage: 'retrieval', terminal: true };
   if (/response-not-json/i.test(message)) return { class: 'response-parse', stage: 'retrieval', terminal: true };
   if (/upstream-error/i.test(message)) return { class: 'upstream-response', stage: 'retrieval', terminal: true };
