@@ -33,6 +33,26 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(bytes.length, 12);
   assert.strictEqual(retrieval.schemaVersion, 'vidik.source-retrieval.v2');
   assert.strictEqual(retrieval.contentHash.length, 64);
+  const previousDataGovKey = process.env.DATAGOV_API_KEY;
+  process.env.DATAGOV_API_KEY = 'test-datagov-key';
+  let dataGovHeaders = null;
+  const dataGovSource = { ...source, sourceId: 'us-open-data-program-discovery', url: 'https://api.gsa.gov/technology/datagov/v4/search' };
+  await Acquisition.retrieve(dataGovSource, {
+    fetchImpl: async (_url, options) => {
+      dataGovHeaders = options.headers;
+      return fakeFetch();
+    }
+  });
+  assert.strictEqual(dataGovHeaders['X-Api-Key'], 'test-datagov-key');
+  if (previousDataGovKey === undefined) delete process.env.DATAGOV_API_KEY;
+  else process.env.DATAGOV_API_KEY = previousDataGovKey;
+  const missingDataGovKey = process.env.DATAGOV_API_KEY;
+  delete process.env.DATAGOV_API_KEY;
+  await assert.rejects(
+    Acquisition.retrieve(dataGovSource, { fetchImpl: globalThis.fetch }),
+    /datagov-api-key-required/
+  );
+  if (missingDataGovKey !== undefined) process.env.DATAGOV_API_KEY = missingDataGovKey;
   assert.deepStrictEqual(Acquisition.parsePayload(bytes, retrieval.contentType).value, { value: 12 });
   const record = Acquisition.normalizeRecord({ source, retrieval, value: 12, unit: 'people', period: '2026-09', geography: 'Ottawa', aggregation: 'point-in-time', extractionMethod: 'json-field', definition: 'people experiencing homelessness' });
   assert.strictEqual(Acquisition.validateRecord(record).valid, true);
@@ -47,5 +67,29 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   let timedOutSignal = null;
   await assert.rejects(Acquisition.retrieve(source, { requestTimeoutMs: 15, fetchImpl: async (_url, options) => { timedOutSignal = options.signal; return new Promise(() => {}); } }), /upstream-request-timeout/);
   assert.strictEqual(timedOutSignal.aborted, true);
+  let delayedQueueReleaseCalled = false;
+  let queuedFetchCalled = false;
+  await assert.rejects(Acquisition.retrieve(source, {
+    requestTimeoutMs: 10,
+    providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { delayedQueueReleaseCalled = true; }), 30)),
+    fetchImpl: async () => { queuedFetchCalled = true; return fakeFetch(); }
+  }), /provider-request-queue-timeout/);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.strictEqual(queuedFetchCalled, false, 'a request must not start after its provider queue deadline');
+  assert.strictEqual(delayedQueueReleaseCalled, true, 'a timed-out queued slot must release when its predecessor clears');
+  const providerClock = { value: 0 };
+  const providerWaits = [];
+  const openAlexSlot = Acquisition.createProviderRequestSlot({
+    now: () => providerClock.value,
+    sleep: async ms => { providerWaits.push(ms); providerClock.value += ms; },
+    intervalMs: (_source, url) => new URL(url).hostname === 'api.openalex.org' ? 1000 : 0
+  });
+  const openAlexSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
+  const releaseFirstOpenAlex = await openAlexSlot(openAlexSource, openAlexSource.url);
+  releaseFirstOpenAlex();
+  const releaseSecondOpenAlex = await openAlexSlot(openAlexSource, openAlexSource.url);
+  releaseSecondOpenAlex();
+  assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
+  assert.strictEqual(providerClock.value, 1000);
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

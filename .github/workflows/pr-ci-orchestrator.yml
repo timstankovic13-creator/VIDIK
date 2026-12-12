@@ -42,3 +42,19 @@ jobs:
               gh api --method POST "/repos/${REPO}/actions/runs/${id}/cancel" >/dev/null || true
             fi
           done <<< "$runs"
+      - name: Check out pull request
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Isolated flood intervention and evidence diagnostic
+        env:
+          DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+        timeout-minutes: 9
+        run: node --test tests/flood-evidence-isolation-diagnostic.test.js
+      - name: FEMA GO focused activity-contract regression
+        timeout-minutes: 3
+        run: node --test --test-name-pattern="FEMA GO|business problem profiles" tests/source-driven-intervention-discovery.test.js

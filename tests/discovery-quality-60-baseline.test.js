@@ -88,8 +88,11 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', async () => {
-  const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem]) => {
+test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 8, timeout: 25 * 60 * 1000 }, async (t) => {
+  const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem], index) => {
+    let result;
+    await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async () => {
+      result = await (async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5 });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
@@ -110,8 +113,12 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     const expectedFamilies = expectedInterventionFamilies(problem, workspace);
     const expectedFamilyHits = expectedFamilies.filter(family => families.has(family));
 
+    // Keep the 60-case discovery sweep broad, but reserve expensive live evidence-depth
+    // retrieval for a fixed, stratified 12-case sample. This preserves strict evidence
+    // boundary assertions without multiplying provider traffic across all 60 cases.
+    const EVIDENCE_DEPTH_SAMPLE = new Set([0, 4, 8, 12, 14, 18, 20, 26, 31, 35, 41, 50]);
     let evidence = null;
-    if (candidates.length) {
+    if (candidates.length && EVIDENCE_DEPTH_SAMPLE.has(index)) {
       evidence = await discoverCandidateUniverseEvidence({
         problem,
         candidates,
@@ -144,8 +151,6 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       actionable.length === candidates.length &&
       relevanceRatio >= 0.5 &&
       expectedClassHits > 0 &&
-      independentEvidenceSources >= 2 &&
-      evidenceLeads > 0 &&
       families.size >= 2
     ) {
       grade = 'STRONG';
@@ -169,6 +174,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       interventionFamilies: [...families],
       evidenceLeads,
       independentEvidenceSources,
+      evidenceDepthSampled: EVIDENCE_DEPTH_SAMPLE.has(index),
       evidenceComplete: evidence?.evidenceComplete ?? false,
       productionRelevanceRatio: Number((
         candidates.length
@@ -178,6 +184,14 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       candidateQualityDefects: candidates.filter(
         candidate => !isActionableInterventionTitle(candidate.name, candidate.discoveryText)
       ).length,
+      nonActionableCandidateDetails: candidates
+        .filter(candidate => !isActionableInterventionTitle(candidate.name, candidate.discoveryText))
+        .map(candidate => ({
+          name: candidate.name,
+          source: candidate.discovery?.source || null,
+          classificationBasis: candidate.discovery?.classification?.basis || null,
+          discoveryText: String(candidate.discoveryText || '').slice(0, 240)
+        })),
       topCandidates: candidates.slice(0, 5).map(candidate => candidate.name),
       grade,
       discoveryState: discovery.interventionUniverse.stoppingReason,
@@ -187,12 +201,70 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       queryLayers: [...new Set((discovery.sourceSearches || []).flatMap(source => (source.attempts || []).map(attempt => attempt.queryLayer).filter(Boolean)))],
       attemptedQueries: (discovery.sourceSearches || []).reduce((sum, source) => sum + (source.queriesAttempted || 0), 0),
       missingFamilies: discovery.interventionUniverse.missingInterventionFamilies || [],
-      missingClasses: discovery.interventionUniverse.missingInterventionClasses || []
+      missingClasses: discovery.interventionUniverse.missingInterventionClasses || [],
+      femaExtractionDiagnostics: (discovery.sourceSearches || [])
+        .filter(source => source.sourceId === 'fema-hma-projects')
+        .flatMap(source => (source.attempts || []).map(attempt => ({
+          query: attempt.query,
+          status: attempt.status,
+          recordsConsidered: attempt.recordsConsidered || 0,
+          extractedCandidates: attempt.extractedCandidates || 0,
+          rejectedByRelevance: attempt.rejectedByRelevance || 0,
+          candidatesReturned: attempt.candidatesReturned || 0,
+          extractionDiagnostics: attempt.extractionDiagnostics || null,
+          failureReason: attempt.failureReason || null,
+          failureClass: attempt.failureClass || null,
+          failureStage: attempt.failureStage || null,
+          failureStatus: attempt.failureStatus || null,
+          providerReason: attempt.providerReason || null,
+          retryAfterMs: attempt.retryAfterMs ?? null,
+          terminal: attempt.terminal ?? false,
+          pagesFetched: attempt.pagesFetched || 0,
+          paginationComplete: attempt.paginationComplete ?? null,
+          requestedUrl: attempt.provenance?.requestedUrl || attempt.requestedUrl || null,
+          primaryUrl: attempt.primaryUrl || null,
+          femaAttempts: attempt.femaAttempts || null
+        })))
+      };
+      })();
+    });
+    // A timed-out/failed nested case has no result object. Preserve the case in
+    // the report instead of crashing later while reading result.grade.
+    return result || {
+      workspace,
+      jurisdiction,
+      problem,
+      resultStatus: 'NO-RESULT',
+      grade: 'NO-RESULT',
+      candidateCount: 0,
+      actionableCount: 0,
+      relevantCount: 0,
+      relevanceRatio: 0,
+      expectedClassHits: 0,
+      expectedFamilyHits: 0,
+      expectedFamilyCoverage: 0,
+      interventionFamilies: [],
+      evidenceLeads: 0,
+      independentEvidenceSources: 0,
+      evidenceDepthSampled: false,
+      evidenceComplete: false,
+      productionRelevanceRatio: 0,
+      candidateQualityDefects: 0,
+      topCandidates: [],
+      discoveryState: 'case-did-not-return-result',
+      sourceFailureCount: 0,
+      sourceEmptyCount: 0,
+      sourceSearchCount: 0,
+      queryLayers: [],
+      attemptedQueries: 0,
+      missingFamilies: [],
+      missingClasses: [],
+      femaExtractionDiagnostics: []
     };
   });
 
   const gradeCounts = Object.fromEntries(
-    ['STRONG', 'USEFUL-INCOMPLETE', 'BLOCKED'].map(grade => [
+    ['STRONG', 'USEFUL-INCOMPLETE', 'BLOCKED', 'NO-RESULT'].map(grade => [
       grade,
       results.filter(result => result.grade === grade).length
     ])
@@ -205,7 +277,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   assert.equal(results.length, 60);
   assert.ok(results.every(result => result.grade));
   console.log(JSON.stringify({
-    battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem battery',
+    battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem discovery sweep',
     cases: results.length,
     gradeCounts,
     averageCandidatesPerProblem: Number((totalCandidates / results.length).toFixed(2)),
@@ -220,7 +292,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     averageExpectedFamilyCoverage: Number((
       results.reduce((sum, result) => sum + result.expectedFamilyCoverage, 0) / results.length
     ).toFixed(2)),
-    casesWithTwoIndependentEvidenceSources: evidenceBackedCases,
+    evidenceDepthSampleCases: results.filter(result => result.evidenceDepthSampled).length,
+    sampledCasesWithTwoIndependentEvidenceSources: evidenceBackedCases,
     casesWithNoCandidates: gradeCounts.BLOCKED,
     casesWithPerfectProductionRelevance: results.filter(
       result => result.candidateCount > 0 && result.productionRelevanceRatio === 1
@@ -241,7 +314,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       noCandidateCasesWithSourceFailure: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount > 0).map(result => result.problem),
       noCandidateCasesWithAllSourcesEmpty: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount === 0 && result.sourceEmptyCount >= result.sourceSearchCount && result.sourceSearchCount > 0).map(result => result.problem)
     },
-    note: 'This is a measurement baseline, not a quality-threshold gate. Architectural invariants remain strict; quality grades are findings for comparison against later discovery work.'
+    note: 'Discovery grades cover all 60 cases. Evidence-depth metrics cover only the fixed 12-case stratified sample; compare evidence metrics only with runs using this same sample. This is a measurement baseline, not a quality-threshold gate. Architectural invariants remain strict.'
   }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 });

@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -23,14 +23,74 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('hiring success accepts a concrete structured-screening intervention and classifies it as employment', () => {
+  const candidate = {
+    name: 'Reduce unconscious bias in CV screening',
+    discoveryText: 'Using structured, skill-based screening can minimise bias and boost diversity in hiring.'
+  };
+  assert.equal(interventionMatchesProblem('improve hiring success', candidate, 'business'), true);
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily(candidate.name).includes('employment'));
+});
+
+test('flood relevance excludes heat and smoke interventions while retaining concrete flood mechanisms', () => {
+  const problem = 'reduce flood damage';
+  const decoys = [
+    'clean air shelter',
+    'cooling centre',
+    'shade infrastructure',
+    'wildfire smoke mitigation',
+    'home weatherization',
+    'emergency shelter'
+  ];
+  for (const name of decoys) {
+    assert.equal(
+      interventionMatchesProblem(problem, { name, discoveryText: name + ' is a climate resilience intervention.' }, 'municipal'),
+      false,
+      'flood decisions must not admit the unrelated climate intervention: ' + name
+    );
+  }
+
+  const valid = [
+    'Flood mitigation program: property acquisition and buyout',
+    'Flood mitigation program: building elevation',
+    'Flood mitigation program: floodproofing of existing structures',
+    'Stormwater retention',
+    'Drainage improvement',
+    'Flood early warning system',
+    'Floodplain management'
+  ];
+  for (const name of valid) {
+    assert.equal(
+      interventionMatchesProblem(problem, { name, discoveryText: name }, 'municipal'),
+      true,
+      'concrete flood mechanism should remain eligible as a lead: ' + name
+    );
+  }
+});
+
+test('customer accessibility relevance does not promote a broad accessibility action plan as a customer intervention', () => {
+  const candidate = {
+    name: 'Veterans Affairs Canada Accessibility Action Plan 2022-2025',
+    discoveryText: 'A department-wide plan covering employment, the built environment, information and communication technologies, and accessibility feedback.'
+  };
+  assert.equal(
+    interventionMatchesProblem('improve accessibility for customers with disabilities', candidate, 'business'),
+    false
+  );
+});
+
 test('source failure classification distinguishes terminal API failures from retryable transport failures', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-http:404')), { class: 'upstream-4xx', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-http:503')), { class: 'upstream-5xx', stage: 'retrieval', terminal: false });
+  const cooldown = new Error('upstream-http:429'); cooldown.status = 429; cooldown.retryAfterMs = 60000;
+  assert.deepEqual(mod.classifyDiscoveryFailure(cooldown), { class: 'rate-limited', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('fetch failed: ECONNRESET')), { class: 'transport-retryable', stage: 'retrieval', terminal: false });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('source-driven-response-not-json')), { class: 'response-parse', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-content-too-large')), { class: 'response-size-limit', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('fetch-unavailable')), { class: 'acquisition-config', stage: 'configuration', terminal: true });
+  assert.deepEqual(mod.classifyDiscoveryFailure(new Error('datagov-api-key-required')), { class: 'acquisition-config', stage: 'configuration', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('redirect-must-use-https')), { class: 'redirect-policy', stage: 'redirect-validation', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-redirect-missing-location')), { class: 'redirect-policy', stage: 'redirect-validation', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('source-provider-jurisdiction-domain-required')), { class: 'source-contract', stage: 'source-validation', terminal: true });
@@ -119,6 +179,7 @@ test('literature fallback records classified retrieval failures', async () => {
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
   assert.ok(failedAttempts.length > 0);
   assert.ok(failedAttempts.every(attempt => attempt.failureClass === 'upstream-5xx'));
+  assert.ok(failedAttempts.every(attempt => attempt.failureStatus === 503));
   assert.ok(failedAttempts.every(attempt => attempt.failureStage === 'retrieval'));
   assert.ok(failedAttempts.every(attempt => attempt.terminal === false));
 });
@@ -149,21 +210,28 @@ test('literature fallback stops after three consecutive retryable failures per p
     assert.equal(search.failureStages.retrieval, 3);
     assert.ok(search.attempts.every(attempt => attempt.status === 'search-failed' && attempt.failureClass === 'upstream-5xx'));
   }
-  assert.equal(callsByHost['api.openalex.org'], 3);
-  assert.equal(callsByHost['api.crossref.org'], 3);
+  assert.equal(callsByHost['api.openalex.org'], 9, 'each of three failed queries receives two bounded retries');
+  assert.equal(callsByHost['api.crossref.org'], 9, 'each of three failed queries receives two bounded retries');
   assert.equal(result.recommendationEligible, false);
 });
 
-test('live default discovery preserves wildfire-smoke recall through the literature fallback', async () => {
+test('live default discovery retries a transient OpenAlex rate limit and preserves wildfire-smoke recall', async () => {
+  let openAlexCalls = 0;
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
     jurisdiction: 'CA',
     fetchImpl: async url => {
       const parsed = new URL(url);
       if (parsed.hostname === 'api.openalex.org') {
+        openAlexCalls += 1;
+        if (openAlexCalls === 1) return {
+          ok: false, status: 429,
+          headers: { get: name => name.toLowerCase() === 'retry-after' ? '0' : null },
+          text: async () => JSON.stringify({ error: { message: 'rate limited for test' } })
+        };
         return mockResponse({ results: [{
           id: 'W-wildfire-smoke',
-          display_name: 'Wildfire smoke exposure and mitigation',
+          display_name: 'Clean air shelter programs for wildfire smoke exposure',
           abstract_inverted_index: {
             'This': [0], 'study': [1], 'describes': [2], 'wildfire': [3],
             'smoke': [4], 'mitigation': [5], 'approaches': [6]
@@ -173,10 +241,34 @@ test('live default discovery preserves wildfire-smoke recall through the literat
       return mockResponse({ result: { results: [] } });
     }
   });
-  assert.ok(result.candidates.some(candidate => /wildfire smoke mitigation/i.test(candidate.name)));
+  const openAlexSearch = result.sourceSearches.find(search => search.sourceId === 'openalex-works');
+  assert.ok(openAlexSearch?.attempts?.[0]?.status === 'candidates-found');
+  assert.ok(openAlexCalls >= 2, 'the first OpenAlex 429 must be retried before advancing the query plan');
+  assert.ok(result.candidates.some(candidate => /clean air shelter/i.test(candidate.name)));
   assert.ok(result.candidates.every(candidate => candidate.discovery?.leadOnly === true));
   assert.ok(result.candidates.every(candidate => candidate.discovery?.effectsImported === false));
   assert.equal(result.recommendationEligible, false);
+});
+
+
+test('GOV.UK excludes consultations, compliance guidance, strategies and report announcements as intervention titles', () => {
+  const leads = extractGovUkInterventionLeads({ results: [
+    { title: 'Air quality: reducing nitrogen dioxide air pollution in 33 local authorities', description: 'We are seeking views on how to reduce nitrogen dioxide air pollution.', link: '/consultations/air-quality' },
+    { title: 'Preventing air pollution', description: 'What your business must do to prevent air pollution, including permits and local emissions controls.', link: '/guidance/preventing-air-pollution' },
+    { title: 'HS2 air quality strategy', description: 'The strategy sets out how emissions associated with construction will be managed.', link: '/government/publications/hs2-air-quality-strategy' },
+    { title: 'Joint working improving children’s access to mental health services', description: 'A new joint report shows that more children are getting support.', link: '/government/publications/mental-health-joint-working' }
+  ] }, GOVUK_SOURCE, 'improve air quality and mental health access', 'municipal');
+  assert.equal(leads.length, 0);
+});
+
+test('Crossref does not promote generic topic mentions as executable interventions', () => {
+  const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.crossref.org/works' };
+  const leads = extractCrossrefInterventionLeads({ message: { items: [{
+    DOI: '10.0000/opioid-topic',
+    title: ['Harnessing Predictive Analytics to Reduce Opioid Misuse, Opioid Use Disorder, and Overdose Deaths in the United States'],
+    abstract: 'The article discusses naloxone distribution and overdose prevention as public health topics, but does not evaluate a delivery program or intervention.'
+  }] } }, source, 'reduce opioid overdose deaths', 'municipal', 'reduce opioid overdose deaths naloxone distribution overdose prevention');
+  assert.ok(!leads.some(lead => /^(naloxone distribution|overdose prevention|opioid overdose deaths)$/i.test(lead.name)));
 });
 
 test('GOV.UK discovery extracts official intervention-program leads without importing effects', () => {
@@ -206,6 +298,34 @@ test('OpenAlex literature fallback retains a query-backed wildfire intervention 
   } }] }, source, 'reduce wildfire smoke exposure', 'municipal', 'wildfire smoke mitigation');
   assert.ok(leads.some(lead => lead.name === 'wildfire smoke mitigation'));
   assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+test('OpenAlex does not invent an intervention from query terms absent from the paper', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W-ENERGY-COSTS',
+    display_name: 'Poverty and obesity: the role of energy density and energy costs',
+    abstract_inverted_index: {
+      'Poverty': [0], 'and': [1], 'obesity': [2], 'the': [3],
+      'role': [4], 'of': [5], 'energy': [6], 'density': [7], 'and-costs': [8]
+    }
+  }] }, source, 'reduce energy costs', 'business', 'reduce energy costs home energy assistance');
+  assert.ok(!leads.some(lead => /home energy assistance/i.test(lead.name)));
+});
+
+test('OpenAlex rejects the live traffic-calming false positive for construction permitting delays', () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
+  const leads = extractOpenAlexInterventionLeads({ results: [{
+    id: 'W188470446',
+    display_name: 'TRAFFIC CALMING OF STATE HIGHWAYS: APPLICATION NEW ENGLAND',
+    abstract_inverted_index: {
+      'This': [0], 'study': [1], 'evaluates': [2], 'traffic': [3], 'calming': [4],
+      'of': [5], 'arterials': [6], 'and': [7], 'the': [8], 'construction': [9],
+      'of': [10], 'roundabouts': [11], 'to': [12], 'reduce': [13], 'pedestrian': [14],
+      'injuries': [15]
+    }
+  }] }, source, 'reduce construction permitting delays', 'municipal', 'reduce construction permitting delays traffic calming');
+  assert.ok(!leads.some(lead => /traffic calming/i.test(lead.name)));
 });
 
 test('query-backed enterprise intervention terms survive conservative literature domain classification', () => {
@@ -400,6 +520,14 @@ test('legacy intervention classes are a coverage guard, not synthetic candidates
 });
 
 
+test('concrete traffic-management options pass the actionable-intervention gate', () => {
+  const { isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
+  for (const title of ['Traffic signal timing', 'Adaptive signal control', 'Signal timing', 'Congestion pricing']) {
+    assert.equal(isActionableInterventionTitle(title), true, title + ' is a concrete transport intervention');
+  }
+  assert.equal(isActionableInterventionTitle('Traffic congestion'), false, 'the problem outcome itself is not an intervention');
+});
+
 test('intervention extraction rejects administrative artifacts that masquerade as interventions', () => {
   const { isActionableInterventionTitle, classifyCkanRecord } = require('../js/source-driven-intervention-discovery');
   assert.equal(isActionableInterventionTitle('Audit of staffing and classification service delivery'), false);
@@ -513,6 +641,33 @@ test('discovery query budget preserves mechanism and administrative pivots along
   assert.ok(queries.some(query => /zero trust|multi factor authentication|endpoint detection/i.test(query)));
   assert.ok(queries.some(query => /process improvement|service modernization|operational controls|change management/i.test(query)));
   assert.ok(queries.some(query => /procurement|contract|implementation program|operating model|service delivery model/i.test(query)));
+});
+
+test('business problem profiles use problem-specific classes for energy, hiring and delivery', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const energy = mod.legacyClassTerms('reduce energy costs', 'business');
+  assert.ok(energy.includes('energy efficiency retrofits'));
+  assert.ok(energy.includes('energy procurement and contract optimization'));
+  assert.ok(!energy.includes('customer retention program'));
+  const hiring = mod.legacyClassTerms('improve hiring success', 'business');
+  assert.ok(hiring.includes('skills-based hiring'));
+  assert.ok(hiring.includes('structured interviews'));
+  assert.ok(!hiring.includes('retention program'));
+  const delivery = mod.legacyClassTerms('reduce delivery delays', 'business');
+  assert.ok(delivery.includes('route optimization'));
+  assert.ok(delivery.includes('carrier diversification'));
+  assert.ok(delivery.includes('delivery capacity planning'));
+  for (const [problem, classes] of [
+    ['reduce energy costs', energy],
+    ['improve hiring success', hiring],
+    ['reduce delivery delays', delivery]
+  ]) {
+    const queries = mod.missingInterventionClassSearchQueries(problem, 'business', []);
+    assert.equal(queries.length, 3);
+    assert.ok(classes.length >= 9, 'coverage must retain the complete intervention profile');
+    assert.ok(queries.every(query => query.startsWith(problem + ' ')));
+    assert.ok(!queries.some(query => /customer retention|generic retention/i.test(query)));
+  }
 });
 
 test('business discovery preserves implementation pivots for arbitrary operational problems', () => {
@@ -643,4 +798,402 @@ test('description-led intervention extraction retains service and programme reco
   ] }, GOVUK_SOURCE, 'reduce violent crime', 'municipal');
   assert.ok(govUkLeads.some(lead => /community violence intervention/i.test(lead.name)));
   assert.ok([...ckanLeads, ...govUkLeads].every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+test('OpenAlex query-backed relevance requires more than a generic single-token overlap', () => {
+  const source = {
+    sourceId: 'openalex-works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    url: 'https://api.openalex.org/works?search='
+  };
+  const abstractIndex = value => {
+    const index = {};
+    String(value).split(/\s+/).forEach((token, position) => {
+      const key = token.replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, '');
+      if (!key) return;
+      (index[key] ||= []).push(position);
+    });
+    return index;
+  };
+
+  const highwayPaper = extractOpenAlexInterventionLeads({
+    results: [{
+      id: 'https://openalex.org/W188470446',
+      display_name: 'TRAFFIC CALMING OF STATE HIGHWAYS: APPLICATION NEW ENGLAND',
+      abstract_inverted_index: abstractIndex(
+        'This study evaluates traffic calming of arterials and acceptance of traffic-calming measures. In North America, traffic calming has occurred as a byproduct of mobility improvements, including constructing roundabouts. The study discusses construction of humps and chokers on arterials.'
+      )
+    }]
+  }, source, 'reduce construction permitting delays', 'municipal',
+  'reduce construction permitting delays traffic calming');
+
+  assert.ok(!highwayPaper.some(lead => lead.name === 'traffic calming'),
+    'the word construction in a highway-safety paper must not satisfy construction-permitting relevance');
+
+  const energyPaper = extractOpenAlexInterventionLeads({
+    results: [{
+      id: 'https://openalex.org/W4394687006',
+      display_name: 'Solar Pathways in Federal Energy Assistance Programs: Expanding the Low-Income Home Energy Assistance Program (LIHEAP) and the Weatherization Assistance Program',
+      abstract_inverted_index: abstractIndex(
+        'The Low-Income Home Energy Assistance Program and Weatherization Assistance Program help households reduce their energy costs. LIHEAP provides direct assistance to cover energy costs, while weatherization measures reduce energy use and energy bills.'
+      )
+    }]
+  }, source, 'reduce energy costs', 'business',
+  'reduce energy costs home energy assistance');
+
+  assert.ok(energyPaper.some(lead => lead.name === 'home energy assistance'),
+    'a paper explicitly describing assistance that reduces energy bills must remain a valid lead');
+  assert.ok(energyPaper.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+
+test('Data.gov Catalog API v4 search maps documented records and cursor parameters', () => {
+  const mod=require('../js/source-driven-intervention-discovery');
+  const source={sourceId:'us-open-data-program-discovery',provider:'Data.gov',jurisdiction:'US',domain:'intervention-universe',tier:'official_machine_readable',url:'https://api.gsa.gov/technology/datagov/v4/search'};
+  const url=new URL(mod.buildDataGovSearchUrl(source,'reduce coastal flood damage',{rows:25,after:'next-page-token'}));
+  assert.equal(url.hostname,'api.gsa.gov');
+  assert.equal(url.pathname,'/technology/datagov/v4/search');
+  assert.equal(url.searchParams.get('q'),'reduce coastal flood damage');
+  assert.equal(url.searchParams.get('per_page'),'25');
+  assert.equal(url.searchParams.get('after'),'next-page-token');
+  const leads=mod.extractDataGovInterventionLeads({after:'next-page-token',results:[{identifier:'d1',landingPage:'https://example.gov/flood-program',publisher:'Federal Emergency Management Agency',title:'Flood Mitigation Assistance Program',description:'A program that funds flood mitigation projects and floodproofing for properties.',keyword:['flood','mitigation']}]},source,'reduce coastal flood damage','municipal');
+  assert.ok(leads.some(lead=>/flood mitigation assistance/i.test(lead.name)));
+  assert.ok(leads.every(lead=>lead.discovery.leadOnly===true&&lead.discovery.effectsImported===false));
+  assert.ok(leads.some(lead => lead.discovery.datasetId === 'd1'), 'the stable Data.gov identifier must be retained as the dataset provenance ID');
+  assert.ok(leads.every(lead => lead.discovery.externalId === 'https://example.gov/flood-program'), 'the Data.gov landing page must be retained as the external provenance URL');
+});
+
+test('Data.gov discovery follows cursor pagination and aggregates bounded result pages', async () => {
+  const { retrieveDataGovSearchPages } = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'us-open-data-program-discovery', provider: 'Data.gov', jurisdiction: 'US', domain: 'intervention-universe', tier: 'official_machine_readable', url: 'https://api.gsa.gov/technology/datagov/v4/search' };
+  const requested = [];
+  const result = await retrieveDataGovSearchPages({
+    source, query: 'reduce coastal flood damage', rows: 1,
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      requested.push(parsed.searchParams.get('after'));
+      return requested.length === 1
+        ? mockResponse({ results: [{ identifier: 'd1', title: 'Flood Mitigation Assistance Program', landingPage: 'https://example.gov/flood' }], after: 'cursor-page-2' })
+        : mockResponse({ results: [{ identifier: 'd2', title: 'Floodproofing Assistance Program', landingPage: 'https://example.gov/floodproofing' }] });
+    }
+  });
+  assert.deepEqual(requested, [null, 'cursor-page-2'], 'the next cursor must be passed to the following request');
+  assert.equal(result.pagesFetched, 2);
+  assert.equal(result.paginationComplete, true);
+  assert.equal(result.retrieval.pageCount, 2);
+  assert.equal(result.payload.value.results.length, 2);
+  assert.deepEqual(result.payload.value.results.map(row => row.identifier), ['d1', 'd2']);
+});
+
+test('FEMA v4 retrieval falls back to v3 only after an upstream 404', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'fema-hma-projects',
+    provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    tier: 'official_machine_readable',
+    url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects'
+  };
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    if (requested.length === 1) {
+      return {
+        status: 404,
+        ok: false,
+        headers: { get: () => null },
+        text: async () => 'not found'
+      };
+    }
+    const body = Buffer.from(JSON.stringify({ HazardMitigationAssistanceProjects: [] }));
+    return {
+      status: 200,
+      ok: true,
+      headers: { get: (name) => name === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => body
+    };
+  };
+  const snapshot = await mod.retrieveFemaMitigationSnapshot({
+    source,
+    fetchImpl,
+    providerRequestSlot: async () => () => {}
+  });
+  assert.equal(new URL(requested[0]).pathname, '/api/open/v4/HazardMitigationAssistanceProjects');
+  assert.equal(new URL(requested[1]).pathname, '/api/open/v3/HazardMitigationAssistanceProjects');
+  assert.equal(snapshot.retrieval.apiVersionFallback, true);
+  assert.equal(snapshot.retrieval.primaryUrl, requested[0]);
+  assert.equal(snapshot.retrieval.status, 200);
+});
+
+test('FEMA v4 and v3 failures retain both attempted URLs and provider statuses', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'fema-hma-projects',
+    provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    tier: 'official_machine_readable',
+    url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects'
+  };
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    return {
+      status: 404,
+      ok: false,
+      headers: { get: () => null },
+      text: async () => 'not found'
+    };
+  };
+  await assert.rejects(
+    mod.retrieveFemaMitigationSnapshot({
+      source,
+      fetchImpl,
+      providerRequestSlot: async () => () => {}
+    }),
+    error => {
+      assert.equal(error.status, 404);
+      assert.equal(error.requestedUrl, requested[1]);
+      assert.equal(error.primaryUrl, requested[0]);
+      assert.deepEqual(error.femaAttempts.map(attempt => attempt.url), requested);
+      assert.deepEqual(error.femaAttempts.map(attempt => attempt.status), [404, 404]);
+      return true;
+    }
+  );
+  assert.equal(requested.length, 2);
+});
+
+test('FEMA flood mitigation projects are mapped to concrete, lead-only intervention options', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'fema-hma-projects', provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects', jurisdiction: 'US', domain: 'intervention-universe', tier: 'official_machine_readable', url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects' };
+  const url = new URL(mod.buildFemaMitigationSearchUrl(source));
+  assert.equal(url.pathname, '/api/open/v4/HazardMitigationAssistanceProjects');
+  assert.equal(url.searchParams.get('$top'), '1000');
+  const leads = mod.extractFemaMitigationInterventionLeads({ HazardMitigationAssistanceProjects: [
+    { projectType: 'Acquisition', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-001', state: 'Florida', county: 'Miami-Dade', projectAmount: 500000, numberOfProperties: 4 },
+    { projectType: 'Elevation', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-002', state: 'Louisiana', county: 'Orleans' },
+    { projectType: 'Generators', programArea: 'Hazard Mitigation Grant Program', projectIdentifier: 'HMGP-003' }
+  ] }, source, 'reduce coastal flood damage');
+  assert.ok(leads.some(lead => /property acquisition and buyout/i.test(lead.name)));
+  assert.ok(leads.some(lead => /building elevation/i.test(lead.name)));
+  assert.equal(leads.length, 2, 'non-flood generator projects must not be promoted');
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+  assert.ok(leads.every(lead => mod.interventionMatchesProblem('reduce coastal flood damage', lead, 'municipal')));
+});
+
+test('FEMA semicolon-delimited project types preserve every explicit flood activity', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'fema-hma-projects',
+    provider: 'FEMA OpenFEMA Hazard Mitigation Assistance Projects',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    tier: 'official_machine_readable',
+    url: 'https://www.fema.gov/api/open/v4/HazardMitigationAssistanceProjects'
+  };
+  const extractionDiagnostics = {};
+  const leads = mod.extractFemaMitigationInterventionLeads({
+    HazardMitigationAssistanceProjects: [{
+      projectType: 'Acquisition; Drainage Improvement; Slope Stabilization; Green Infrastructure; Unknown Activity',
+      programArea: 'FMA - Flood Mitigation Assistance',
+      projectIdentifier: 'FMA-MULTI-001'
+    }]
+  }, source, 'reduce flood damage', extractionDiagnostics);
+  assert.equal(extractionDiagnostics.recordsSeen, 1);
+  assert.equal(extractionDiagnostics.multiActivityRecords, 1);
+  assert.equal(extractionDiagnostics.activityValuesSeen, 5);
+  assert.equal(extractionDiagnostics.recognizedActivities, 4);
+  assert.equal(extractionDiagnostics.candidatesExtracted, 4);
+  assert.deepEqual(extractionDiagnostics.unmatchedActivities, ['Unknown Activity']);
+  const names = leads.map(lead => lead.name);
+  assert.ok(names.some(name => /property acquisition and buyout/i.test(name)));
+  assert.ok(names.some(name => /stormwater drainage improvements/i.test(name)));
+  assert.ok(names.some(name => /slope and bank stabilization/i.test(name)));
+  assert.ok(names.some(name => /green infrastructure and floodplain restoration/i.test(name)));
+  assert.equal(new Set(leads.map(lead => lead.id)).size, leads.length,
+    'multiple activities from one FEMA award need distinct candidate identifiers');
+  assert.ok(leads.every(lead =>
+    lead.discovery.leadOnly === true &&
+    lead.discovery.effectsImported === false &&
+    mod.interventionMatchesProblem('reduce flood damage', lead, 'municipal')
+  ));
+});
+
+test('FEMA GO flood sources are selected and use their documented activity contracts', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const sources = mod.selectInterventionSources({ problem: 'reduce flood damage', jurisdiction: 'US' });
+  const subapplications = sources.find(source => source.sourceId === 'fema-hma-subapplications');
+  const inventories = sources.find(source => source.sourceId === 'fema-hma-project-site-inventories');
+  assert.ok(subapplications, 'flood discovery must include FEMA GO HMA subapplications');
+  assert.ok(inventories, 'flood discovery must include FEMA GO project site inventories');
+  const subapplicationUrl = new URL(mod.buildFemaMitigationSearchUrl(subapplications));
+  const inventoryUrl = new URL(mod.buildFemaMitigationSearchUrl(inventories));
+  assert.equal(subapplicationUrl.pathname, '/api/open/v2/HmaSubapplications');
+  assert.match(subapplicationUrl.searchParams.get('$select'), /primaryActivity/);
+  assert.match(subapplicationUrl.searchParams.get('$select'), /primaryHazard/);
+  assert.equal(inventoryUrl.pathname, '/api/open/v1/HmaSubapplicationsProjectSiteInventories');
+  assert.match(inventoryUrl.searchParams.get('$select'), /primaryActivity/);
+  assert.match(inventoryUrl.searchParams.get('$select'), /primaryHazard/);
+});
+
+test('FEMA GO activity records yield flood-specific, lead-only intervention options', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const subapplicationSource = SOURCE_REGISTRY.find(source => source.sourceId === 'fema-hma-subapplications');
+  const inventorySource = SOURCE_REGISTRY.find(source => source.sourceId === 'fema-hma-project-site-inventories');
+  const subapplicationDiagnostics = {};
+  const inventoryDiagnostics = {};
+  const subapplicationLeads = mod.extractFemaMitigationInterventionLeads({
+    HmaSubapplications: [
+      {
+        primaryActivity: 'Floodproofing',
+        secondaryActivity: 'Codes and standards',
+        primaryHazard: 'Flood',
+        program: 'Flood Mitigation Assistance',
+        subapplicationIdentifier: 'FMA-GO-001',
+        subapplicationTitle: 'Floodproofing and resilient building standards'
+      },
+      {
+        primaryActivity: 'Wildfire management',
+        primaryHazard: 'Wildfire',
+        program: 'Hazard Mitigation Grant Program',
+        subapplicationIdentifier: 'HMGP-WF-001'
+      }
+    ]
+  }, subapplicationSource, 'reduce flood damage', subapplicationDiagnostics);
+  const inventoryLeads = mod.extractFemaMitigationInterventionLeads({
+    HmaSubapplicationsProjectSiteInventories: [
+      {
+        primaryActivity: 'Acquisition',
+        secondaryActivity: 'Flood control',
+        primaryHazard: 'Flood',
+        subapplicationId: 'FMA-GO-002',
+        projectSiteInventoryId: 1,
+        county: 'Miami-Dade',
+        stateAbbreviation: 'FL'
+      },
+      {
+        primaryActivity: 'Elevation',
+        primaryHazard: 'Flood',
+        subapplicationId: 'FMA-GO-003',
+        projectSiteInventoryId: 2
+      },
+      {
+        primaryActivity: 'Wildfire management',
+        primaryHazard: 'Wildfire',
+        subapplicationId: 'HMGP-WF-002',
+        projectSiteInventoryId: 3
+      }
+    ]
+  }, inventorySource, 'reduce flood damage', inventoryDiagnostics);
+  const allLeads = [...subapplicationLeads, ...inventoryLeads];
+  assert.ok(subapplicationLeads.some(lead => /floodproofing/i.test(lead.name)));
+  assert.ok(subapplicationLeads.some(lead => /floodplain management and land-use controls/i.test(lead.name)));
+  assert.ok(inventoryLeads.some(lead => /property acquisition and buyout/i.test(lead.name)));
+  assert.ok(inventoryLeads.some(lead => /building elevation/i.test(lead.name)));
+  assert.equal(subapplicationDiagnostics.rowsExcludedByProgramFilter, 1);
+  assert.equal(inventoryDiagnostics.rowsExcludedByProgramFilter, 1);
+  assert.equal(allLeads.length, 5, 'non-flood FEMA GO activities must not be promoted');
+  assert.ok(allLeads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+  assert.ok(allLeads.every(lead => mod.interventionMatchesProblem('reduce flood damage', lead, 'municipal')));
+  assert.ok(inventoryLeads.every(lead => String(lead.discovery.externalId).startsWith('FMA-GO-')));
+});
+
+test('blocked baseline problems receive bounded, problem-specific recall queries', () => {
+  const cases = [
+    ['reduce customer churn', 'business', ['customer retention program', 'customer success management', 'customer loyalty program', 'customer onboarding program']],
+    ['improve accessibility for customers with disabilities', 'business', ['accessible customer service', 'disability accommodation program', 'assistive technology for customers', 'accessible digital customer support']],
+    ['evaluate ways to reduce hospital waiting times', 'research', ['appointment scheduling', 'patient flow management', 'triage redesign', 'discharge coordination']],
+    ['study energy poverty interventions', 'research', ['home energy assistance', 'energy bill assistance', 'weatherization assistance', 'energy efficiency retrofit']]
+  ];
+  for (const [problem, workspace, expectedTerms] of cases) {
+    const plan = buildDiscoveryQueryPlan(problem, workspace);
+    const recallQueries = plan.filter(item => item.queryLayer === 'recall').map(item => item.query.toLowerCase());
+    for (const term of expectedTerms) {
+      assert.ok(recallQueries.includes(term), workspace + '/' + problem + ' must prioritize the controlled recall query: ' + term);
+    }
+  }
+});
+
+test('research workspace classifies energy poverty and hospital waiting-time domains', () => {
+  const energyDomains = inferWorkspaceDomains('study energy poverty interventions', 'research');
+  assert.ok(energyDomains.includes('economic'), 'energy poverty must be classified as an economic-affordability problem');
+  assert.ok(energyDomains.includes('energy'), 'energy poverty must be classified in the energy domain');
+  const hospitalDomains = inferWorkspaceDomains('evaluate ways to reduce hospital waiting times', 'research');
+  assert.ok(hospitalDomains.includes('health'), 'hospital waiting times must retain health classification');
+  assert.ok(hospitalDomains.includes('publicService'), 'hospital waiting times must also map to public-service delivery');
+});
+
+test('senior social-isolation decisions receive an expected health-service family for coverage measurement', () => {
+  const families = expectedInterventionFamilies('reduce social isolation among seniors', 'community');
+  assert.ok(families.includes('health-service'),
+    'senior isolation must activate the health-service family so recovered peer-support and senior-program options can register coverage');
+});
+
+test('captured senior social-isolation programme records recover controlled interventions from descriptions', () => {
+  const leads = extractCkanInterventionLeads({ result: { results: [
+    {
+      id: 'senior-active-living-centre-funding',
+      title: 'Funding allocations for Seniors Active Living Centre programs in Ontario.',
+      notes: 'Senior Active Living Centre programs provides in-person as well as virtual initiatives that help older adults, aged 50 and older keep fit, healthy, active, and connected to their community.'
+    },
+    {
+      id: 'seniors-community-grants',
+      title: 'Seniors Community Grants',
+      notes: 'The Seniors Community Grants (SCG) List of Approved Projects contains a provincewide list of all current SCG recipients. Every year, the Ontario government provides hundreds of Seniors Community Grants ranging from $1,000 to $25,000. This program supports local, not-for-profit community groups and organizations to deliver programs and learning opportunities for Ontarians age 55+. This allows community groups across the province to offer a wide variety of activities to promote engagement, reduce isolation and promote healthy living.'
+    },
+    {
+      id: 'social-support-table',
+      title: 'Social support, by age group and sex, household population aged 12 and over',
+      notes: 'This table contains population statistics describing social support by age group and sex.'
+    }
+  ] } }, SOURCE, 'reduce social isolation among seniors', 'community');
+
+  const relevant = leads.filter(lead =>
+    interventionMatchesProblem('reduce social isolation among seniors', lead, 'community')
+  );
+  assert.ok(relevant.some(lead => /senior active living centre/i.test(lead.name)),
+    'the audited Senior Active Living Centre programme must be extracted from its description');
+  assert.ok(relevant.some(lead => /seniors community grants/i.test(lead.name)),
+    'the audited Seniors Community Grants programme must be retained as an intervention lead');
+  assert.ok(!leads.some(lead => /social support, by age group/i.test(lead.name)),
+    'a statistics table must not become an intervention');
+  assert.ok(relevant.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+
+test('US coastal-flood routing includes FEMA mitigation projects and uses one bounded acquisition', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const sources = mod.selectInterventionSources({ problem: 'reduce coastal flood damage', jurisdiction: 'US' });
+  const fema = sources.find(source => source.sourceId === 'fema-hma-projects');
+  assert.ok(fema, 'coastal flood problems must route to the official FEMA mitigation-project source');
+  let calls = 0;
+  const result = await mod.discoverSourceDrivenInterventions({
+    problem: 'reduce coastal flood damage', jurisdiction: 'US', sources: [fema],
+    fetchImpl: async url => {
+      calls += 1;
+      assert.match(url, /HazardMitigationAssistanceProjects/);
+      return mockResponse({ HazardMitigationAssistanceProjects: [
+        { projectType: 'Acquisition', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-TEST-1' },
+        { projectType: 'Elevation', programArea: 'Flood Mitigation Assistance', projectIdentifier: 'FMA-TEST-2' }
+      ] });
+    }
+  });
+  assert.equal(calls, 1, 'the FEMA catalogue is acquired once rather than fanned out over unrelated query variants');
+  assert.ok(result.candidates.length >= 1);
+  assert.ok(result.candidates.every(candidate => candidate.discovery.leadOnly === true && candidate.discovery.effectsImported === false));
+});
+
+test('Canadian post-testing programme reports do not yield historical programme names as interventions', () => {
+  const leads = extractCkanInterventionLeads({
+    result: { results: [{
+      id: 'apprenticeship-grants-post-testing',
+      title: 'Post testing of the 2010-2012 Apprenticeship Grants Campaign',
+      notes: 'The Apprenticeship Incentive Grant is a federal grant program that was implemented in 2007 and provides taxable cash grants to registered apprentices.'
+    }] }
+  }, SOURCE, 'improve newcomer employment', 'community');
+  assert.equal(leads.some(candidate => candidate.name.toLowerCase() === 'apprenticeship'), false);
 });
