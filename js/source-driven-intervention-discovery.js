@@ -340,8 +340,11 @@ function missingInterventionClassSearchQueries(problem, workspace, candidates = 
   const compatibleDomains = domains.flatMap(domain => [...(CROSS_DOMAIN_COMPATIBILITY[domain] || [])]);
   const searchDomains = [...new Set([...domains, ...compatibleDomains])];
   const represented = new Set(coverage.representedClasses);
+  // Keep the full profile class list for coverage measurement, but use a small,
+  // curated search vocabulary for retrieval. Querying every missing class repeatedly
+  // caused expensive source fan-out without improving the coverage denominator.
   const queues = profile
-    ? [classes.profile.filter(className => !represented.has(className))]
+    ? [profile.searchTerms.map(normalizeText).filter(Boolean)]
     : searchDomains.map(domain => (classes[domain] || []).filter(className => !represented.has(className)));
   const selected = [];
   // Stratify missing-class searches across relevant domains so the finite budget
@@ -445,23 +448,32 @@ function inferWorkspaceDomains(problem, workspace = 'municipal') {
 function businessProblemProfile(problem) {
   const p = normalizeText(problem).toLowerCase();
   const profiles = [
-    { match: /energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/, classes: [
-      'energy efficiency retrofits','building controls optimization','equipment electrification',
-      'energy procurement and contract optimization','demand response and load shifting',
-      'energy management systems','onsite generation and storage','energy audits and monitoring',
-      'operational energy scheduling'
-    ] },
-    { match: /hiring success|recruitment success|hiring outcomes|recruitment effectiveness|improve hiring/, classes: [
-      'skills-based hiring','structured interviews','work-sample assessments',
-      'recruitment process redesign','candidate sourcing strategy','job description redesign',
-      'recruitment automation','candidate experience improvement','onboarding redesign'
-    ] },
-    { match: /delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery/, classes: [
-      'route optimization','delivery scheduling','fleet optimization','dispatch optimization',
-      'warehouse process automation','inventory positioning','carrier diversification',
-      'real-time delivery tracking','last-mile network redesign','delivery capacity planning',
-      'contingency and backup routing'
-    ] }
+    { match: /energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/,
+      searchTerms: ['energy efficiency program','energy management','energy procurement'],
+      classes: [
+        'energy efficiency retrofits','building controls optimization','equipment electrification',
+        'energy procurement and contract optimization','demand response and load shifting',
+        'energy management systems','onsite generation and storage','energy audits and monitoring',
+        'operational energy scheduling'
+      ]
+    },
+    { match: /hiring success|recruitment success|hiring outcomes|recruitment effectiveness|improve hiring/,
+      searchTerms: ['skills-based hiring','structured interviews','recruitment process redesign'],
+      classes: [
+        'skills-based hiring','structured interviews','work-sample assessments',
+        'recruitment process redesign','candidate sourcing strategy','job description redesign',
+        'recruitment automation','candidate experience improvement','onboarding redesign'
+      ]
+    },
+    { match: /delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery/,
+      searchTerms: ['route optimization','fleet management','delivery scheduling'],
+      classes: [
+        'route optimization','delivery scheduling','fleet optimization','dispatch optimization',
+        'warehouse process automation','inventory positioning','carrier diversification',
+        'real-time delivery tracking','last-mile network redesign','delivery capacity planning',
+        'contingency and backup routing'
+      ]
+    }
   ];
   return profiles.find(profile => profile.match.test(p)) || null;
 }
