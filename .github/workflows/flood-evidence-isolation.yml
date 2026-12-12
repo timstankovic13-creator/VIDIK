@@ -1,0 +1,36 @@
+name: VIDIK Flood Evidence Isolation Diagnostic
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/flood-evidence-isolation.yml"
+      - "js/source-driven-intervention-discovery.js"
+      - "js/source-driven-evidence-discovery.js"
+      - "js/data-acquisition.js"
+      - "tests/flood-evidence-isolation-diagnostic.test.js"
+  pull_request:
+    paths:
+      - ".github/workflows/flood-evidence-isolation.yml"
+      - "js/source-driven-intervention-discovery.js"
+      - "js/source-driven-evidence-discovery.js"
+      - "js/data-acquisition.js"
+      - "tests/flood-evidence-isolation-diagnostic.test.js"
+concurrency:
+  group: vidik-flood-evidence-isolation-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  flood-evidence-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Isolate flood intervention and evidence retrieval
+        timeout-minutes: 9
+        run: node --test tests/flood-evidence-isolation-diagnostic.test.js
