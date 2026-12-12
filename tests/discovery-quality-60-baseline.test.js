@@ -228,11 +228,43 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       };
       })();
     });
-    return result;
+    // A timed-out/failed nested case has no result object. Preserve the case in
+    // the report instead of crashing later while reading result.grade.
+    return result || {
+      workspace,
+      jurisdiction,
+      problem,
+      resultStatus: 'NO-RESULT',
+      grade: 'NO-RESULT',
+      candidateCount: 0,
+      actionableCount: 0,
+      relevantCount: 0,
+      relevanceRatio: 0,
+      expectedClassHits: 0,
+      expectedFamilyHits: 0,
+      expectedFamilyCoverage: 0,
+      interventionFamilies: [],
+      evidenceLeads: 0,
+      independentEvidenceSources: 0,
+      evidenceDepthSampled: false,
+      evidenceComplete: false,
+      productionRelevanceRatio: 0,
+      candidateQualityDefects: 0,
+      topCandidates: [],
+      discoveryState: 'case-did-not-return-result',
+      sourceFailureCount: 0,
+      sourceEmptyCount: 0,
+      sourceSearchCount: 0,
+      queryLayers: [],
+      attemptedQueries: 0,
+      missingFamilies: [],
+      missingClasses: [],
+      femaExtractionDiagnostics: []
+    };
   });
 
   const gradeCounts = Object.fromEntries(
-    ['STRONG', 'USEFUL-INCOMPLETE', 'BLOCKED'].map(grade => [
+    ['STRONG', 'USEFUL-INCOMPLETE', 'BLOCKED', 'NO-RESULT'].map(grade => [
       grade,
       results.filter(result => result.grade === grade).length
     ])
