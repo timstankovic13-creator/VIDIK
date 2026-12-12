@@ -67,6 +67,16 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   let timedOutSignal = null;
   await assert.rejects(Acquisition.retrieve(source, { requestTimeoutMs: 15, fetchImpl: async (_url, options) => { timedOutSignal = options.signal; return new Promise(() => {}); } }), /upstream-request-timeout/);
   assert.strictEqual(timedOutSignal.aborted, true);
+  let delayedQueueReleaseCalled = false;
+  let queuedFetchCalled = false;
+  await assert.rejects(Acquisition.retrieve(source, {
+    requestTimeoutMs: 10,
+    providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { delayedQueueReleaseCalled = true; }), 30)),
+    fetchImpl: async () => { queuedFetchCalled = true; return fakeFetch(); }
+  }), /provider-request-queue-timeout/);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.strictEqual(queuedFetchCalled, false, 'a request must not start after its provider queue deadline');
+  assert.strictEqual(delayedQueueReleaseCalled, true, 'a timed-out queued slot must release when its predecessor clears');
   const providerClock = { value: 0 };
   const providerWaits = [];
   const openAlexSlot = Acquisition.createProviderRequestSlot({
