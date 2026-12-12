@@ -3,6 +3,7 @@ on:
   push:
     branches: ["**"]
     paths:
+      - ".github/workflows/discovery-quality-60-baseline.yml"
       - "js/data-acquisition.js"
       - "js/source-driven-intervention-discovery.js"
       - "js/source-registry.js"
