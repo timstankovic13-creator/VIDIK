@@ -55,3 +55,6 @@ jobs:
           CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
         timeout-minutes: 9
         run: node --test tests/flood-evidence-isolation-diagnostic.test.js
+      - name: FEMA GO focused activity-contract regression
+        timeout-minutes: 3
+        run: node --test --test-name-pattern="FEMA GO" tests/source-driven-intervention-discovery.test.js
