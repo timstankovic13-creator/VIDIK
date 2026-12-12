@@ -12,6 +12,7 @@ jobs:
   intelligence-completion:
     runs-on: ubuntu-latest
     env:
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
       OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
       CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
     steps:
