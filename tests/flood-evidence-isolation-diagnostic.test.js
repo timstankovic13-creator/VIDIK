@@ -32,6 +32,26 @@ test('diagnostic: isolate flood intervention discovery from bounded evidence ret
     discoveryMs,
     evidenceMs,
     candidateCount: discovery.candidates.length,
+    candidateNames: discovery.candidates.map(candidate => candidate.name),
+    discoveryState: discovery.interventionUniverse?.stoppingReason || null,
+    missingFamilies: discovery.interventionUniverse?.missingInterventionFamilies || [],
+    missingClasses: discovery.interventionUniverse?.missingInterventionClasses || [],
+    interventionSources: (discovery.sourceSearches || []).map(source => ({
+      sourceId: source.sourceId,
+      attempts: (source.attempts || []).map(attempt => ({
+        query: attempt.query,
+        status: attempt.status,
+        failureReason: attempt.failureReason || null,
+        failureStatus: attempt.failureStatus ?? null,
+        extractedCandidates: attempt.extractedCandidates || 0,
+        candidatesReturned: attempt.candidatesReturned || 0,
+        recordsConsidered: attempt.recordsConsidered || 0,
+        requestedUrl: attempt.provenance?.requestedUrl || attempt.requestedUrl || null,
+        primaryUrl: attempt.primaryUrl || null,
+        femaAttempts: attempt.femaAttempts || null,
+        extractionDiagnostics: attempt.extractionDiagnostics || null
+      }))
+    })),
     sampledCandidate: candidates[0].name,
     queryLimitPerSource: 3,
     sourceDiagnostics: candidateEvidence.sourceDiagnostics,
