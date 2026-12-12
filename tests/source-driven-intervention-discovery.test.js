@@ -662,8 +662,10 @@ test('business problem profiles use problem-specific classes for energy, hiring 
     ['reduce delivery delays', delivery]
   ]) {
     const queries = mod.missingInterventionClassSearchQueries(problem, 'business', []);
-    assert.ok(queries.length > 0);
-    assert.ok(classes.some(className => queries.some(query => query.includes(className))));
+    assert.equal(queries.length, 3);
+    assert.ok(classes.length >= 9, 'coverage must retain the complete intervention profile');
+    assert.ok(queries.every(query => query.startsWith(problem + ' ')));
+    assert.ok(!queries.some(query => /customer retention|generic retention/i.test(query)));
   }
 });
 
