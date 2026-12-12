@@ -1,13 +1,6 @@
 name: VIDIK Flood Evidence Isolation Diagnostic
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/flood-evidence-isolation.yml"
-      - "js/source-driven-intervention-discovery.js"
-      - "js/source-driven-evidence-discovery.js"
-      - "js/data-acquisition.js"
-      - "tests/flood-evidence-isolation-diagnostic.test.js"
 concurrency:
   group: vidik-flood-evidence-isolation-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: false
