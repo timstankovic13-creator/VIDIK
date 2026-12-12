@@ -642,6 +642,31 @@ test('discovery query budget preserves mechanism and administrative pivots along
   assert.ok(queries.some(query => /procurement|contract|implementation program|operating model|service delivery model/i.test(query)));
 });
 
+test('business problem profiles use problem-specific classes for energy, hiring and delivery', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const energy = mod.legacyClassTerms('reduce energy costs', 'business');
+  assert.ok(energy.includes('energy efficiency retrofits'));
+  assert.ok(energy.includes('energy procurement and contract optimization'));
+  assert.ok(!energy.includes('customer retention program'));
+  const hiring = mod.legacyClassTerms('improve hiring success', 'business');
+  assert.ok(hiring.includes('skills-based hiring'));
+  assert.ok(hiring.includes('structured interviews'));
+  assert.ok(!hiring.includes('retention program'));
+  const delivery = mod.legacyClassTerms('reduce delivery delays', 'business');
+  assert.ok(delivery.includes('route optimization'));
+  assert.ok(delivery.includes('carrier diversification'));
+  assert.ok(delivery.includes('delivery capacity planning'));
+  for (const [problem, classes] of [
+    ['reduce energy costs', energy],
+    ['improve hiring success', hiring],
+    ['reduce delivery delays', delivery]
+  ]) {
+    const queries = mod.missingInterventionClassSearchQueries(problem, 'business', []);
+    assert.ok(queries.length > 0);
+    assert.ok(classes.some(className => queries.some(query => query.includes(className))));
+  }
+});
+
 test('business discovery preserves implementation pivots for arbitrary operational problems', () => {
   const { buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
   const queries = buildDiscoveryQueries('improve small business survival', 'business');
