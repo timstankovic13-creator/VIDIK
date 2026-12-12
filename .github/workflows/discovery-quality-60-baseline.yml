@@ -28,3 +28,6 @@ jobs:
       - name: Canonical 60-problem discovery quality baseline
         timeout-minutes: 28
         run: node --test tests/discovery-quality-60-baseline.test.js
+      - name: Provider failure and blocked-case diagnostics
+        timeout-minutes: 10
+        run: node --test tests/discovery-quality-blocked-diagnostics.test.js
