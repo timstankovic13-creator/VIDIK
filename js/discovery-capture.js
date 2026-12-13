@@ -101,7 +101,6 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
         record.omissionReason = bytes.length > maxBodyBytes ? 'response-body-limit-exceeded' : 'capture-total-byte-budget-exceeded';
       }
       records.push(record);
-      // Return the exact live body even when the fixture budget omits it.
       return responseAdapter(record, bytes);
     } catch (error) {
       record.error = { name: String(error?.name || 'Error'), message: String(error?.message || error) };
@@ -133,6 +132,7 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
   }
   if (!allowIncomplete && capture.complete !== true) throw new Error('discovery-capture-incomplete');
   const queues = new Map();
+  let consumedRecords = 0;
   for (const record of capture.records) {
     if (!record || typeof record.requestKey !== 'string' || record.requestKey !== requestKey({ method: record.method, url: record.url })) {
       throw new Error('discovery-capture-record-invalid');
@@ -147,6 +147,7 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     const queue = queues.get(key);
     if (!queue?.length) throw new Error('discovery-replay-unmatched-request:' + request.method + ':' + request.url);
     const record = queue.shift();
+    consumedRecords += 1;
     if (!record.replayable) throw new Error('discovery-replay-response-not-captured:' + (record.omissionReason || 'unknown'));
     if (record.error) {
       const error = new Error(record.error.message);
@@ -159,6 +160,13 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     }
     return responseAdapter(record, bytes);
   };
+  replayFetch.replayReport = () => ({
+    totalRecords: capture.records.length,
+    consumedRecords,
+    remainingRecords: [...queues.values()].reduce((sum, queue) => sum + queue.length, 0),
+    complete: capture.complete === true
+  });
+  return replayFetch;
 }
 
 module.exports = { SCHEMA_VERSION, createRecordingFetch, createReplayFetch };
