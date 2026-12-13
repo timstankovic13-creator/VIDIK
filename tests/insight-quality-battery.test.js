@@ -402,7 +402,10 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     const fixture = JSON.parse(await fs.readFile(replayPath, 'utf8'));
     fetchImpl = createReplayFetch(fixture);
   } else if (capturePath) {
-    capture = createRecordingFetch();
+    // The full 100-problem run exceeds the module's conservative 25 MiB default.
+    // Keep bounded capture, but size it for this certification fixture; unit tests
+    // continue to verify that the recorder fails closed at configured limits.
+    capture = createRecordingFetch({ maxBodyBytes: 16 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 });
     fetchImpl = capture.fetchImpl;
   }
   const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => {
@@ -553,8 +556,14 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       commit: process.env.GITHUB_SHA || null,
       nodeVersion: process.version
     });
-    await fs.writeFile(destination, JSON.stringify(fixture, null, 2), { mode: 0o600 });
-    console.log(JSON.stringify({ discoveryCapture: destination, complete: fixture.complete, records: fixture.records.length, storedBodyBytes: fixture.storedBodyBytes, droppedRecords: fixture.droppedRecords }));
+    const omissionCounts = fixture.records.reduce((counts, record) => {
+      if (!record.replayable) counts[record.omissionReason || 'unknown'] = (counts[record.omissionReason || 'unknown'] || 0) + 1;
+      return counts;
+    }, {});
+    assert.equal(fixture.complete, true, 'live discovery capture must be complete before replay');
+    assert.equal(fixture.droppedRecords, 0, 'live discovery capture must not drop records');
+    await fs.writeFile(destination, JSON.stringify(fixture), { mode: 0o600 });
+    console.log(JSON.stringify({ discoveryCapture: destination, complete: fixture.complete, records: fixture.records.length, storedBodyBytes: fixture.storedBodyBytes, droppedRecords: fixture.droppedRecords, omissionCounts }));
   }
   if (replayPath) {
     const report = fetchImpl.replayReport();
