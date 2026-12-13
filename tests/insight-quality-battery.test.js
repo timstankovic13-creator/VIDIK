@@ -139,6 +139,49 @@ function candidateRelevant(problem, candidate, workspace) {
   return interventionMatchesProblem(problem, candidate, workspace);
 }
 
+function summarizeProviderFailures(sourceSearches = []) {
+  const summary = {};
+  for (const search of sourceSearches) {
+    const provider = String(search.sourceId || 'unknown');
+    for (const attempt of search.attempts || []) {
+      if (attempt.status !== 'search-failed') continue;
+      const entry = summary[provider] || (summary[provider] = {
+        failures: 0, statusCounts: {}, reasonCounts: {},
+        retryAfterCount: 0, maxRetryAfterMs: 0
+      });
+      entry.failures += 1;
+      const status = String(attempt.failureStatus ?? 'unknown');
+      entry.statusCounts[status] = (entry.statusCounts[status] || 0) + 1;
+      const reason = String(attempt.providerReason || attempt.failureReason || 'unknown').slice(0, 160);
+      entry.reasonCounts[reason] = (entry.reasonCounts[reason] || 0) + 1;
+      if (Number.isFinite(attempt.retryAfterMs)) {
+        entry.retryAfterCount += 1;
+        entry.maxRetryAfterMs = Math.max(entry.maxRetryAfterMs, attempt.retryAfterMs);
+      }
+    }
+  }
+  return summary;
+}
+
+test('provider failure diagnostics preserve source, HTTP status, reason, and retry-after without retaining request URLs', () => {
+  const summary = summarizeProviderFailures([
+    { sourceId: 'openalex-works', attempts: [
+      { status: 'search-failed', failureStatus: 429, providerReason: 'daily budget exceeded', retryAfterMs: 3600000, url: 'https://secret.example/?token=hidden' },
+      { status: 'search-failed', failureStatus: 503, failureReason: 'upstream-http:503' }
+    ] },
+    { sourceId: 'crossref-works', attempts: [
+      { status: 'search-failed', failureStatus: 429, providerReason: 'rate limit' }
+    ] }
+  ]);
+  assert.equal(summary['openalex-works'].failures, 2);
+  assert.equal(summary['openalex-works'].statusCounts['429'], 1);
+  assert.equal(summary['openalex-works'].reasonCounts['daily budget exceeded'], 1);
+  assert.equal(summary['openalex-works'].retryAfterCount, 1);
+  assert.equal(summary['openalex-works'].maxRetryAfterMs, 3600000);
+  assert.equal(summary['crossref-works'].failures, 1);
+  assert.equal(JSON.stringify(summary).includes('secret.example'), false);
+});
+
 test('unified discovery planner preserves historical recall, family, class, taxonomy, and mechanism lanes within one source budget', () => {
   const discoveryModule = require('../js/source-driven-intervention-discovery');
   const plan = discoveryModule.buildDiscoveryQueryPlan('reduce violent crime', 'municipal');
@@ -407,6 +450,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       retrievalFailures: sourceAttempts.filter(attempt => attempt.status === 'search-failed').length,
       failedSources: discovery.sourceSearches.filter(search => search.status === 'search-failed').map(search => search.sourceId),
       sourceFailureClasses,
+      providerFailureDiagnostics: summarizeProviderFailures(discovery.sourceSearches),
       successfulQueriesWithNoRecords: sourceAttempts.filter(attempt => attempt.status !== 'search-failed' && attempt.recordsConsidered === 0).length,
       catalogQueries: catalogAttempts.length,
       catalogRecordsConsidered: catalogAttempts.reduce((sum, attempt) => sum + (attempt.recordsConsidered || 0), 0),
@@ -483,8 +527,16 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     for (const [failureClass, count] of Object.entries(result.discoveryStages.sourceFailureClasses)) {
       total.sourceFailureClasses[failureClass] = (total.sourceFailureClasses[failureClass] || 0) + count;
     }
+    for (const [provider, diagnostics] of Object.entries(result.discoveryStages.providerFailureDiagnostics)) {
+      const aggregate = total.providerFailureDiagnostics[provider] || (total.providerFailureDiagnostics[provider] = { failures: 0, statusCounts: {}, reasonCounts: {}, retryAfterCount: 0, maxRetryAfterMs: 0 });
+      aggregate.failures += diagnostics.failures;
+      aggregate.retryAfterCount += diagnostics.retryAfterCount;
+      aggregate.maxRetryAfterMs = Math.max(aggregate.maxRetryAfterMs, diagnostics.maxRetryAfterMs);
+      for (const [status, count] of Object.entries(diagnostics.statusCounts)) aggregate.statusCounts[status] = (aggregate.statusCounts[status] || 0) + count;
+      for (const [reason, count] of Object.entries(diagnostics.reasonCounts)) aggregate.reasonCounts[reason] = (aggregate.reasonCounts[reason] || 0) + count;
+    }
     return total;
-  }, { sourceCount: 0, queryAttempts: 0, retrievalFailures: 0, successfulQueriesWithNoRecords: 0, catalogQueries: 0, catalogRecordsConsidered: 0, catalogRecordsWithCandidates: 0, catalogExtractedCandidates: 0, catalogRejectedByRelevance: 0, extractionRejections: {}, sourceFailureClasses: {} });
+  }, { sourceCount: 0, queryAttempts: 0, retrievalFailures: 0, successfulQueriesWithNoRecords: 0, catalogQueries: 0, catalogRecordsConsidered: 0, catalogRecordsWithCandidates: 0, catalogExtractedCandidates: 0, catalogRejectedByRelevance: 0, extractionRejections: {}, sourceFailureClasses: {}, providerFailureDiagnostics: {} });
   stageTotals.averageQueriesPerProblem = Number((stageTotals.queryAttempts / results.length).toFixed(2));
   stageTotals.casesWithAllQueriesFailed = results.filter(result => result.discoveryStages.queryAttempts > 0 && result.discoveryStages.retrievalFailures === result.discoveryStages.queryAttempts).length;
   stageTotals.casesWithCatalogRecordsButNoExtraction = results.filter(result => result.discoveryStages.catalogRecordsConsidered > 0 && result.discoveryStages.catalogExtractedCandidates === 0).length;
