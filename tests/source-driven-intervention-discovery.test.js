@@ -520,6 +520,16 @@ test('legacy intervention classes are a coverage guard, not synthetic candidates
 });
 
 
+test('production actionability accepts description-supported interventions without hiding title-only weakness', () => {
+  const title = 'Waste';
+  const description = 'A household food waste prevention program that provides compost bins and collection service.';
+  assert.equal(isActionableInterventionTitle(title, description), false, 'title-only diagnostic should remain strict');
+  assert.equal(isActionableInterventionTitle(title, description, { allowDescriptionSignals: true }), true, 'production gate should accept concrete description-supported action');
+  assert.equal(isActionableInterventionTitle('Household compost collection service', 'Weekly collection of food scraps'), true, 'concrete title should pass title-only');
+  assert.equal(isActionableInterventionTitle('Waste', 'General information about household waste and recycling trends.', { allowDescriptionSignals: true }), false, 'generic description must not create an intervention');
+  assert.equal(isActionableInterventionTitle('Waste statistics report', 'A household food waste prevention program that provides compost bins.', { allowDescriptionSignals: true }), false, 'artifact rejection must take precedence over description signals');
+});
+
 test('concrete traffic-management options pass the actionable-intervention gate', () => {
   const { isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
   for (const title of ['Traffic signal timing', 'Adaptive signal control', 'Signal timing', 'Congestion pricing']) {
