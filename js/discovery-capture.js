@@ -141,7 +141,7 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     queues.get(record.requestKey).push(record);
   }
 
-  return async function replayFetch(input, init = {}) {
+  const replayFetch = async function replayFetch(input, init = {}) {
     const request = requestDetails(input, init);
     const key = requestKey(request);
     const queue = queues.get(key);
