@@ -24,15 +24,16 @@ test('recorded discovery responses replay byte-for-byte without contacting the p
     now: () => '2026-12-13T00:00:00.000Z'
   });
   const live = await capture.fetchImpl('https://catalogue.example/search?q=heat');
-  assert.equal(await live.text(), '{"results":[{"title":"Cooling centre program"}]');
+  assert.equal(await live.text(), '{"results":[{"title":"Cooling centre program"}]}');
   const fixture = capture.exportCapture({ benchmark: '100-problem', commit: 'abc123' });
   assert.equal(fixture.schemaVersion, SCHEMA_VERSION);
+  assert.equal(fixture.complete, true);
   assert.equal(fixture.records.length, 1);
   assert.equal(fixture.records[0].replayable, true);
 
   const replay = createReplayFetch(fixture);
   const saved = await replay('https://catalogue.example/search?q=heat');
-  assert.equal(await saved.text(), '{"results":[{"title":"Cooling centre program"}]');
+  assert.equal(await saved.text(), '{"results":[{"title":"Cooling centre program"}]}');
   assert.equal(liveCalls, 1, 'replay must not call the live provider');
   await assert.rejects(replay('https://catalogue.example/search?q=heat'), /unmatched-request/);
 });
@@ -51,17 +52,20 @@ test('capture redacts credential-like query parameters and preserves retry metad
   assert.equal(saved.headers.get('retry-after'), '60');
 });
 
-test('capture enforces per-response and total byte budgets without pretending omissions are replayable', async () => {
+test('capture enforces byte budgets without changing the live response or claiming replayability', async () => {
   const capture = createRecordingFetch({
     fetchImpl: async () => response(200, '12345'),
     maxBodyBytes: 4,
     maxTotalBytes: 4
   });
-  await capture.fetchImpl('https://catalogue.example/large');
+  const live = await capture.fetchImpl('https://catalogue.example/large');
+  assert.equal(await live.text(), '12345', 'capture limits must not alter live discovery responses');
   const fixture = capture.exportCapture();
+  assert.equal(fixture.complete, false);
   assert.equal(fixture.records[0].replayable, false);
   assert.equal(fixture.records[0].omissionReason, 'response-body-limit-exceeded');
-  await assert.rejects(createReplayFetch(fixture)('https://catalogue.example/large'), /response-not-captured/);
+  await assert.rejects(createReplayFetch(fixture), /capture-incomplete/);
+  await assert.rejects(createReplayFetch(fixture, { allowIncomplete: true })('https://catalogue.example/large'), /response-not-captured/);
 });
 
 test('replay rejects modified or corrupted response bytes', async () => {
@@ -77,4 +81,18 @@ test('recorded transport failures are replayed as failures', async () => {
   await assert.rejects(capture.fetchImpl('https://catalogue.example/search'), /socket reset/);
   const replay = createReplayFetch(capture.exportCapture());
   await assert.rejects(replay('https://catalogue.example/search'), /socket reset/);
+});
+
+test('relative redirect locations are retained safely and capture sequence stays unique', async () => {
+  const capture = createRecordingFetch({
+    fetchImpl: async () => response(302, '', { location: '/next?token=private' })
+  });
+  await Promise.all([
+    capture.fetchImpl('https://catalogue.example/a'),
+    capture.fetchImpl('https://catalogue.example/b')
+  ]);
+  const fixture = capture.exportCapture();
+  assert.equal(fixture.records.length, 2);
+  assert.equal(new Set(fixture.records.map(record => record.sequence)).size, 2);
+  assert.ok(fixture.records.every(record => record.headers.location === 'https://catalogue.example/next?token=%5BREDACTED%5D'));
 });
