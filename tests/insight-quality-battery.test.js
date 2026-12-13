@@ -560,6 +560,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       if (!record.replayable) counts[record.omissionReason || 'unknown'] = (counts[record.omissionReason || 'unknown'] || 0) + 1;
       return counts;
     }, {});
+    console.log(JSON.stringify({ discoveryCaptureDiagnostic: true, complete: fixture.complete, records: fixture.records.length, limits: fixture.limits, storedBodyBytes: fixture.storedBodyBytes, droppedRecords: fixture.droppedRecords, omissionCounts, omittedExamples: fixture.records.filter(record => !record.replayable).slice(0, 5).map(record => ({ sequence: record.sequence, bodyByteLength: record.bodyByteLength, omissionReason: record.omissionReason, host: (() => { try { return new URL(record.url).host; } catch { return 'invalid-url'; } })() })) }));
     assert.equal(fixture.complete, true, 'live discovery capture must be complete before replay');
     assert.equal(fixture.droppedRecords, 0, 'live discovery capture must not drop records');
     await fs.writeFile(destination, JSON.stringify(fixture), { mode: 0o600 });
