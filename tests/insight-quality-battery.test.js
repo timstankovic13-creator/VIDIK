@@ -497,6 +497,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     await fs.mkdir(path.dirname(destination), { recursive: true });
     const fixture = capture.exportCapture({
       benchmark: 'VIDIK Insight Quality Battery v2 — 100-problem generalization',
+      baseline: 'Data.gov v4 and provider-paced acquisition baseline',
       commit: process.env.GITHUB_SHA || null,
       nodeVersion: process.version
     });
