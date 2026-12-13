@@ -1,0 +1,41 @@
+# Reproducible discovery capture
+
+The 100-problem Insight Quality Battery can optionally record the HTTP responses used by
+intervention and evidence discovery, then replay those responses without contacting providers.
+
+## Capture a fixture
+
+Run the existing battery with a capture destination:
+
+\`\`\`sh
+VIDIK_DISCOVERY_CAPTURE_PATH=artifacts/discovery-100.json npm run test:insight-quality-battery
+\`\`\`
+
+Capture is opt-in. Normal tests continue to use live providers and do not write fixtures.
+The capture records request method and sanitized URL, response status, selected response
+headers, retrieval order, response byte length, and SHA-256. Response bytes are stored as
+base64 only while within the configured bounds (5 MiB per response, 25 MiB total, 10,000
+requests by default). The fixture is written with owner-only file permissions.
+
+Credential-like URL query parameters are redacted. Authorization/request headers are never
+stored. Raw response bodies can still contain public-source content or sensitive material;
+treat fixtures as controlled test data, do not commit them, and do not publish them blindly.
+
+If any body exceeds a capture limit or the request limit is exceeded, the fixture is marked
+incomplete. Incomplete fixtures are deliberately rejected by strict replay.
+
+## Replay a fixture
+
+\`\`\`sh
+VIDIK_DISCOVERY_REPLAY_PATH=artifacts/discovery-100.json npm run test:insight-quality-battery
+\`\`\`
+
+Replay fails closed on an unmatched request, corrupted body hash, omitted response body,
+or unused captured response. A successful replay therefore means the benchmark consumed
+the same captured HTTP responses rather than silently falling back to live sources.
+
+## Scope and limitations
+
+This is a deterministic HTTP-boundary fixture, not yet a durable multi-tenant source archive.
+It does not implement encrypted object storage, retention policy, tenant authorization, or
+PostgreSQL source-catalogue persistence. Those require a separate storage design and migration.
