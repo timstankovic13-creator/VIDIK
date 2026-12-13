@@ -10,7 +10,9 @@ function response(status, body, headers = {}) {
     status,
     statusText: status === 200 ? 'OK' : 'Too Many Requests',
     headers: { get: name => headers[String(name).toLowerCase()] ?? null },
-    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    text: async () => bytes.toString('utf8'),
+    json: async () => JSON.parse(bytes.toString('utf8'))
   };
 }
 
@@ -64,7 +66,7 @@ test('capture enforces byte budgets without changing the live response or claimi
   assert.equal(fixture.complete, false);
   assert.equal(fixture.records[0].replayable, false);
   assert.equal(fixture.records[0].omissionReason, 'response-body-limit-exceeded');
-  await assert.rejects(createReplayFetch(fixture), /capture-incomplete/);
+  assert.throws(() => createReplayFetch(fixture), /capture-incomplete/);
   await assert.rejects(createReplayFetch(fixture, { allowIncomplete: true })('https://catalogue.example/large'), /response-not-captured/);
 });
 
