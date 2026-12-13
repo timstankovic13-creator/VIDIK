@@ -69,13 +69,25 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(timedOutSignal.aborted, true);
   let delayedQueueReleaseCalled = false;
   let queuedFetchCalled = false;
+  await Acquisition.retrieve(source, {
+    requestTimeoutMs: 10,
+    providerQueueTimeoutMs: 100,
+    providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { delayedQueueReleaseCalled = true; }), 30)),
+    fetchImpl: async () => { queuedFetchCalled = true; return fakeFetch(); }
+  });
+  assert.strictEqual(queuedFetchCalled, true, 'queue wait must not inherit the much shorter upstream request timeout');
+  assert.strictEqual(delayedQueueReleaseCalled, true, 'a successfully acquired provider slot must be released');
+
+  delayedQueueReleaseCalled = false;
+  queuedFetchCalled = false;
   await assert.rejects(Acquisition.retrieve(source, {
     requestTimeoutMs: 10,
+    providerQueueTimeoutMs: 10,
     providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { delayedQueueReleaseCalled = true; }), 30)),
     fetchImpl: async () => { queuedFetchCalled = true; return fakeFetch(); }
   }), /provider-request-queue-timeout/);
   await new Promise(resolve => setTimeout(resolve, 40));
-  assert.strictEqual(queuedFetchCalled, false, 'a request must not start after its provider queue deadline');
+  assert.strictEqual(queuedFetchCalled, false, 'a request must not start after its explicit provider queue deadline');
   assert.strictEqual(delayedQueueReleaseCalled, true, 'a timed-out queued slot must release when its predecessor clears');
   const providerClock = { value: 0 };
   const providerWaits = [];
