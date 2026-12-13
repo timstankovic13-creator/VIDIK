@@ -103,5 +103,26 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   releaseSecondOpenAlex();
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
+  const cooldownState = new Map();
+  let rateLimitedFetchCalls = 0;
+  const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
+  const rateLimitedFetch = async () => {
+    rateLimitedFetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: key => key.toLowerCase() === 'retry-after' ? '120' : null }, text: async () => JSON.stringify({ error: { message: 'daily budget exhausted' } }), arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, 120000);
+    assert.equal(error.providerReason, 'daily budget exhausted');
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.equal(error.status, 429);
+    assert.ok(error.retryAfterMs > 0);
+    assert.equal(error.providerReason, 'daily budget exhausted');
+    return true;
+  });
+  assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
