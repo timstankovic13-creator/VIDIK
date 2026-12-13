@@ -141,7 +141,9 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     queues.get(record.requestKey).push(record);
   }
 
-  for (const queue of queues.values()) queue.sort((a, b) => a.sequence - b.sequence);\n\n  const replayFetch = async function replayFetch(input, init = {}) {
+  for (const queue of queues.values()) queue.sort((a, b) => a.sequence - b.sequence);
+
+  const replayFetch = async function replayFetch(input, init = {}) {
     const request = requestDetails(input, init);
     const key = requestKey(request);
     const queue = queues.get(key);
