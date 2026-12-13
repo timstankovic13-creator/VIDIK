@@ -442,8 +442,6 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       relevanceRatio: Number(relevanceRatio.toFixed(2)),
       productionRelevantCount: productionRelevant.length,
       productionRelevanceRatio: Number((candidates.length ? productionRelevant.length / candidates.length : 0).toFixed(2)),
-      titleOnlyActionableCount: titleOnlyActionable.length,
-      descriptionSupportedActionableCount: descriptionSupportedActionable.length,
       candidateQualityDefects: candidates.length - actionable.length,
       interventionFamilies: [...families],
       topCandidates: candidates.slice(0, 5).map(c => c.name),
