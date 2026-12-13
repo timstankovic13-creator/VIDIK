@@ -1,0 +1,98 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { SCHEMA_VERSION, createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
+
+function response(status, body, headers = {}) {
+  const bytes = Buffer.from(body);
+  return {
+    status,
+    statusText: status === 200 ? 'OK' : 'Too Many Requests',
+    headers: { get: name => headers[String(name).toLowerCase()] ?? null },
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  };
+}
+
+test('recorded discovery responses replay byte-for-byte without contacting the provider', async () => {
+  let liveCalls = 0;
+  const capture = createRecordingFetch({
+    fetchImpl: async () => {
+      liveCalls += 1;
+      return response(200, '{"results":[{"title":"Cooling centre program"}]}', { 'content-type': 'application/json', etag: 'v1' });
+    },
+    now: () => '2026-12-13T00:00:00.000Z'
+  });
+  const live = await capture.fetchImpl('https://catalogue.example/search?q=heat');
+  assert.equal(await live.text(), '{"results":[{"title":"Cooling centre program"}]}');
+  const fixture = capture.exportCapture({ benchmark: '100-problem', commit: 'abc123' });
+  assert.equal(fixture.schemaVersion, SCHEMA_VERSION);
+  assert.equal(fixture.complete, true);
+  assert.equal(fixture.records.length, 1);
+  assert.equal(fixture.records[0].replayable, true);
+
+  const replay = createReplayFetch(fixture);
+  const saved = await replay('https://catalogue.example/search?q=heat');
+  assert.equal(await saved.text(), '{"results":[{"title":"Cooling centre program"}]}');
+  assert.equal(liveCalls, 1, 'replay must not call the live provider');
+  await assert.rejects(replay('https://catalogue.example/search?q=heat'), /unmatched-request/);
+});
+
+test('capture redacts credential-like query parameters and preserves retry metadata', async () => {
+  const capture = createRecordingFetch({
+    fetchImpl: async () => response(429, '{"error":"quota"}', { 'content-type': 'application/json', 'retry-after': '60' })
+  });
+  await capture.fetchImpl('https://api.example/search?api_key=secret&q=heat');
+  const fixture = capture.exportCapture();
+  assert.equal(fixture.records[0].url.includes('secret'), false);
+  assert.equal(fixture.records[0].headers['retry-after'], '60');
+  const replay = createReplayFetch(fixture);
+  const saved = await replay('https://api.example/search?api_key=another-secret&q=heat');
+  assert.equal(saved.status, 429);
+  assert.equal(saved.headers.get('retry-after'), '60');
+});
+
+test('capture enforces byte budgets without changing the live response or claiming replayability', async () => {
+  const capture = createRecordingFetch({
+    fetchImpl: async () => response(200, '12345'),
+    maxBodyBytes: 4,
+    maxTotalBytes: 4
+  });
+  const live = await capture.fetchImpl('https://catalogue.example/large');
+  assert.equal(await live.text(), '12345', 'capture limits must not alter live discovery responses');
+  const fixture = capture.exportCapture();
+  assert.equal(fixture.complete, false);
+  assert.equal(fixture.records[0].replayable, false);
+  assert.equal(fixture.records[0].omissionReason, 'response-body-limit-exceeded');
+  await assert.rejects(createReplayFetch(fixture), /capture-incomplete/);
+  await assert.rejects(createReplayFetch(fixture, { allowIncomplete: true })('https://catalogue.example/large'), /response-not-captured/);
+});
+
+test('replay rejects modified or corrupted response bytes', async () => {
+  const capture = createRecordingFetch({ fetchImpl: async () => response(200, 'original') });
+  await capture.fetchImpl('https://catalogue.example/item');
+  const fixture = capture.exportCapture();
+  fixture.records[0].bodyBase64 = Buffer.from('tampered').toString('base64');
+  await assert.rejects(createReplayFetch(fixture)('https://catalogue.example/item'), /integrity-check-failed/);
+});
+
+test('recorded transport failures are replayed as failures', async () => {
+  const capture = createRecordingFetch({ fetchImpl: async () => { throw new Error('socket reset'); } });
+  await assert.rejects(capture.fetchImpl('https://catalogue.example/search'), /socket reset/);
+  const replay = createReplayFetch(capture.exportCapture());
+  await assert.rejects(replay('https://catalogue.example/search'), /socket reset/);
+});
+
+test('relative redirect locations are retained safely and capture sequence stays unique', async () => {
+  const capture = createRecordingFetch({
+    fetchImpl: async () => response(302, '', { location: '/next?token=private' })
+  });
+  await Promise.all([
+    capture.fetchImpl('https://catalogue.example/a'),
+    capture.fetchImpl('https://catalogue.example/b')
+  ]);
+  const fixture = capture.exportCapture();
+  assert.equal(fixture.records.length, 2);
+  assert.equal(new Set(fixture.records.map(record => record.sequence)).size, 2);
+  assert.ok(fixture.records.every(record => record.headers.location === 'https://catalogue.example/next?token=%5BREDACTED%5D'));
+});
