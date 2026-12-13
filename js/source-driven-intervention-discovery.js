@@ -980,24 +980,24 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     }
   }
 
-  // The mechanism/admin lane is an independent intervention-discovery channel.
-  // Reserve one slot for it whenever it has a unique query; if all of its
-  // capped queries collided with earlier lanes, recover the first uncapped
-  // mechanism query by replacing the lowest-priority non-original expansion.
-  const mechanismQueries = lanes.get('mechanism/admin') || [];
-  const hasMechanism = selected.some(item => item.queryLayer === 'mechanism/admin');
-  if (mechanismQueries.length && !hasMechanism && selected.length >= maxQueries) {
-    const fallback = mechanismQueries.find(query => {
+  // Taxonomy and mechanism/admin are independent discovery channels. Reserve
+  // one slot for each whenever it has a unique query. Earlier recall/family
+  // lanes can otherwise consume the full source budget, especially when most
+  // taxonomy anchors deduplicate against those earlier lanes.
+  for (const reservedLane of ['workspace-taxonomy', 'mechanism/admin']) {
+    const laneQueries = lanes.get(reservedLane) || [];
+    const represented = selected.some(item => item.queryLayer === reservedLane);
+    if (!laneQueries.length || represented || selected.length < maxQueries) continue;
+    const fallback = laneQueries.find(query => {
       const q = normalizeText(query);
       return q && !seen.has(q);
     });
-    if (fallback) {
-      const replaceAt = [...selected.keys()].reverse().find(index =>
-        !['original', 'mechanism/admin'].includes(selected[index].queryLayer)
-      );
-      if (replaceAt !== undefined) {
-        selected[replaceAt] = { query: normalizeText(fallback), queryLayer: 'mechanism/admin' };
-      }
+    if (!fallback) continue;
+    const replaceAt = [...selected.keys()].reverse().find(index =>
+      !['original', 'workspace-taxonomy', 'mechanism/admin'].includes(selected[index].queryLayer)
+    );
+    if (replaceAt !== undefined) {
+      selected[replaceAt] = { query: normalizeText(fallback), queryLayer: reservedLane };
     }
   }
   return selected.slice(0, maxQueries);
