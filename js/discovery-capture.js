@@ -68,12 +68,12 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
   }
   const records = [];
   let storedBytes = 0;
-  let droppedRecords = 0;
+  let droppedRecords = 0;\n  let nextSequence = 0;
 
   async function recordingFetch(input, init = {}) {
     const request = requestDetails(input, init);
     const record = {
-      sequence: records.length + droppedRecords + 1,
+      sequence: ++nextSequence,
       capturedAt: now(),
       method: request.method,
       url: request.url,
@@ -124,13 +124,13 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
   };
 }
 
-function createReplayFetch(capture) {
+function createReplayFetch(capture, { allowIncomplete = false } = {}) {
   if (!capture || capture.schemaVersion !== SCHEMA_VERSION || !Array.isArray(capture.records)) {
     throw new Error('discovery-capture-schema-invalid');
   }
   const queues = new Map();
   for (const record of capture.records) {
-    if (!record || typeof record.requestKey !== 'string') throw new Error('discovery-capture-record-invalid');
+    if (!record || typeof record.requestKey !== 'string' || record.requestKey !== requestKey({ method: record.method, url: record.url })) throw new Error('discovery-capture-record-invalid');
     if (!queues.has(record.requestKey)) queues.set(record.requestKey, []);
     queues.get(record.requestKey).push(record);
   }
