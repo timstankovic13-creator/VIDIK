@@ -13,27 +13,31 @@ function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-function requestDetails(input, init = {}) {
-  const rawUrl = typeof input === 'string' || input instanceof URL ? String(input) : String(input?.url || input);
-  const url = new URL(rawUrl);
+function sanitizeUrl(rawUrl, baseUrl = undefined) {
+  const url = new URL(String(rawUrl), baseUrl);
   for (const [key] of url.searchParams) {
     if (SECRET_QUERY_KEYS.test(key)) url.searchParams.set(key, '[REDACTED]');
   }
   url.hash = '';
+  return url.toString();
+}
+
+function requestDetails(input, init = {}) {
+  const rawUrl = typeof input === 'string' || input instanceof URL ? String(input) : String(input?.url || input);
   const method = String(init.method || input?.method || 'GET').toUpperCase();
-  return { method, url: url.toString() };
+  return { method, url: sanitizeUrl(rawUrl) };
 }
 
 function requestKey(request) {
   return sha256(Buffer.from(request.method + '\n' + request.url));
 }
 
-function safeHeaders(headers) {
+function safeHeaders(headers, baseUrl) {
   const result = {};
   for (const name of SAFE_RESPONSE_HEADERS) {
     const value = headers?.get?.(name);
     if (value !== null && value !== undefined) {
-      result[name] = name === 'location' ? requestDetails(value).url : String(value);
+      result[name] = name === 'location' ? sanitizeUrl(value, baseUrl) : String(value);
     }
   }
   return result;
@@ -77,14 +81,14 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
     };
     if (records.length >= maxRecords) {
       droppedRecords += 1;
-      throw new Error('discovery-capture-record-limit-exceeded');
+      return fetchImpl(input, init);
     }
     try {
       const response = await fetchImpl(input, init);
       const bytes = Buffer.from(await response.arrayBuffer());
       record.status = Number(response.status);
       record.statusText = String(response.statusText || '');
-      record.headers = safeHeaders(response.headers);
+      record.headers = safeHeaders(response.headers, request.url);
       record.bodyByteLength = bytes.length;
       record.bodySha256 = sha256(bytes);
       const withinLimits = bytes.length <= maxBodyBytes && storedBytes + bytes.length <= maxTotalBytes;
@@ -96,7 +100,7 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
         record.omissionReason = bytes.length > maxBodyBytes ? 'response-body-limit-exceeded' : 'capture-total-byte-budget-exceeded';
       }
       records.push(record);
-      return responseAdapter(record);
+      return responseAdapter(record, bytes);
     } catch (error) {
       record.error = { name: String(error?.name || 'Error'), message: String(error?.message || error) };
       record.replayable = true;
