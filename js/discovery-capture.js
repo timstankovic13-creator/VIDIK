@@ -120,7 +120,7 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
         storedBodyBytes: storedBytes,
         droppedRecords,
         complete: droppedRecords === 0 && records.every(record => record.replayable),
-        records: records.map(record => ({ ...record }))
+        records: records.slice().sort((a, b) => a.sequence - b.sequence).map(record => ({ ...record }))
       };
     }
   };
@@ -141,7 +141,7 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     queues.get(record.requestKey).push(record);
   }
 
-  const replayFetch = async function replayFetch(input, init = {}) {
+  for (const queue of queues.values()) queue.sort((a, b) => a.sequence - b.sequence);\n\n  const replayFetch = async function replayFetch(input, init = {}) {
     const request = requestDetails(input, init);
     const key = requestKey(request);
     const queue = queues.get(key);
