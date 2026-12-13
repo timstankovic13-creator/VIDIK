@@ -1,0 +1,154 @@
+'use strict';
+
+const crypto = require('node:crypto');
+
+const SCHEMA_VERSION = 'vidik.discovery-capture.v1';
+const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+const DEFAULT_MAX_RECORDS = 10000;
+const SAFE_RESPONSE_HEADERS = ['content-type', 'retry-after', 'etag', 'last-modified', 'content-length', 'location'];
+const SECRET_QUERY_KEYS = /^(?:api[_-]?key|key|token|access[_-]?token|client[_-]?secret|signature|sig)$/i;
+
+function sha256(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function requestDetails(input, init = {}) {
+  const rawUrl = typeof input === 'string' || input instanceof URL ? String(input) : String(input?.url || input);
+  const url = new URL(rawUrl);
+  for (const [key] of url.searchParams) {
+    if (SECRET_QUERY_KEYS.test(key)) url.searchParams.set(key, '[REDACTED]');
+  }
+  url.hash = '';
+  const method = String(init.method || input?.method || 'GET').toUpperCase();
+  return { method, url: url.toString() };
+}
+
+function requestKey(request) {
+  return sha256(Buffer.from(request.method + '\n' + request.url));
+}
+
+function safeHeaders(headers) {
+  const result = {};
+  for (const name of SAFE_RESPONSE_HEADERS) {
+    const value = headers?.get?.(name);
+    if (value !== null && value !== undefined) {
+      result[name] = name === 'location' ? requestDetails(value).url : String(value);
+    }
+  }
+  return result;
+}
+
+function responseAdapter(record) {
+  const bytes = Buffer.from(record.bodyBase64 || '', 'base64');
+  const headers = {
+    get(name) {
+      return record.headers?.[String(name).toLowerCase()] ?? null;
+    }
+  };
+  return {
+    ok: record.status >= 200 && record.status < 300,
+    status: record.status,
+    statusText: record.statusText || '',
+    headers,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    text: async () => bytes.toString('utf8'),
+    json: async () => JSON.parse(bytes.toString('utf8'))
+  };
+}
+
+function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES, maxRecords = DEFAULT_MAX_RECORDS, now = () => new Date().toISOString() } = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('discovery-capture-fetch-required');
+  for (const [name, value] of Object.entries({ maxBodyBytes, maxTotalBytes, maxRecords })) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('discovery-capture-limit-invalid:' + name);
+  }
+  const records = [];
+  let storedBytes = 0;
+  let droppedRecords = 0;
+
+  async function recordingFetch(input, init = {}) {
+    const request = requestDetails(input, init);
+    const record = {
+      sequence: records.length + droppedRecords + 1,
+      capturedAt: now(),
+      method: request.method,
+      url: request.url,
+      requestKey: requestKey(request)
+    };
+    if (records.length >= maxRecords) {
+      droppedRecords += 1;
+      throw new Error('discovery-capture-record-limit-exceeded');
+    }
+    try {
+      const response = await fetchImpl(input, init);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      record.status = Number(response.status);
+      record.statusText = String(response.statusText || '');
+      record.headers = safeHeaders(response.headers);
+      record.bodyByteLength = bytes.length;
+      record.bodySha256 = sha256(bytes);
+      const withinLimits = bytes.length <= maxBodyBytes && storedBytes + bytes.length <= maxTotalBytes;
+      record.replayable = withinLimits;
+      if (withinLimits) {
+        record.bodyBase64 = bytes.toString('base64');
+        storedBytes += bytes.length;
+      } else {
+        record.omissionReason = bytes.length > maxBodyBytes ? 'response-body-limit-exceeded' : 'capture-total-byte-budget-exceeded';
+      }
+      records.push(record);
+      return responseAdapter(record);
+    } catch (error) {
+      record.error = { name: String(error?.name || 'Error'), message: String(error?.message || error) };
+      record.replayable = true;
+      records.push(record);
+      throw error;
+    }
+  }
+
+  return {
+    fetchImpl: recordingFetch,
+    exportCapture(metadata = {}) {
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        metadata: { ...metadata },
+        limits: { maxBodyBytes, maxTotalBytes, maxRecords },
+        storedBodyBytes: storedBytes,
+        droppedRecords,
+        records: records.map(record => ({ ...record }))
+      };
+    }
+  };
+}
+
+function createReplayFetch(capture) {
+  if (!capture || capture.schemaVersion !== SCHEMA_VERSION || !Array.isArray(capture.records)) {
+    throw new Error('discovery-capture-schema-invalid');
+  }
+  const queues = new Map();
+  for (const record of capture.records) {
+    if (!record || typeof record.requestKey !== 'string') throw new Error('discovery-capture-record-invalid');
+    if (!queues.has(record.requestKey)) queues.set(record.requestKey, []);
+    queues.get(record.requestKey).push(record);
+  }
+
+  return async function replayFetch(input, init = {}) {
+    const request = requestDetails(input, init);
+    const key = requestKey(request);
+    const queue = queues.get(key);
+    if (!queue?.length) throw new Error('discovery-replay-unmatched-request:' + request.method + ':' + request.url);
+    const record = queue.shift();
+    if (!record.replayable) throw new Error('discovery-replay-response-not-captured:' + (record.omissionReason || 'unknown'));
+    if (record.error) {
+      const error = new Error(record.error.message);
+      error.name = record.error.name;
+      throw error;
+    }
+    const bytes = Buffer.from(record.bodyBase64 || '', 'base64');
+    if (bytes.length !== record.bodyByteLength || sha256(bytes) !== record.bodySha256) {
+      throw new Error('discovery-replay-integrity-check-failed');
+    }
+    return responseAdapter(record);
+  };
+}
+
+module.exports = { SCHEMA_VERSION, createRecordingFetch, createReplayFetch };
