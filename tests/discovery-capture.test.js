@@ -96,3 +96,59 @@ test('relative redirect locations are retained safely and capture sequence stays
   assert.equal(new Set(fixture.records.map(record => record.sequence)).size, 2);
   assert.ok(fixture.records.every(record => record.headers.location === 'https://catalogue.example/next?token=%5BREDACTED%5D'));
 });
+
+
+test('total capture budget and record-count limits fail closed without changing live requests', async () => {
+  const budgeted = createRecordingFetch({
+    fetchImpl: async () => response(200, '123'),
+    maxBodyBytes: 10,
+    maxTotalBytes: 4
+  });
+  const first = await budgeted.fetchImpl('https://catalogue.example/first');
+  const second = await budgeted.fetchImpl('https://catalogue.example/second');
+  assert.equal(await first.text(), '123');
+  assert.equal(await second.text(), '123');
+  const budgetFixture = budgeted.exportCapture();
+  assert.equal(budgetFixture.records[0].replayable, true);
+  assert.equal(budgetFixture.records[1].replayable, false);
+  assert.equal(budgetFixture.records[1].omissionReason, 'capture-total-byte-budget-exceeded');
+
+  const bounded = createRecordingFetch({
+    fetchImpl: async () => response(200, 'still-live'),
+    maxRecords: 1
+  });
+  await bounded.fetchImpl('https://catalogue.example/one');
+  const unrecorded = await bounded.fetchImpl('https://catalogue.example/two');
+  assert.equal(await unrecorded.text(), 'still-live');
+  const boundedFixture = bounded.exportCapture();
+  assert.equal(boundedFixture.droppedRecords, 1);
+  assert.equal(boundedFixture.complete, false);
+});
+
+test('concurrent identical requests replay in invocation order, not response completion order', async () => {
+  let invocation = 0;
+  const capture = createRecordingFetch({
+    fetchImpl: async () => {
+      const current = ++invocation;
+      await new Promise(resolve => setTimeout(resolve, current === 1 ? 10 : 0));
+      return response(200, String(current));
+    }
+  });
+  const [first, second] = await Promise.all([
+    capture.fetchImpl('https://catalogue.example/same'),
+    capture.fetchImpl('https://catalogue.example/same')
+  ]);
+  assert.equal(await first.text(), '1');
+  assert.equal(await second.text(), '2');
+
+  const fixture = capture.exportCapture();
+  assert.deepEqual(fixture.records.map(record => record.sequence), [1, 2]);
+  const replay = createReplayFetch(fixture);
+  const [savedFirst, savedSecond] = await Promise.all([
+    replay('https://catalogue.example/same'),
+    replay('https://catalogue.example/same')
+  ]);
+  assert.equal(await savedFirst.text(), '1');
+  assert.equal(await savedSecond.text(), '2');
+  assert.equal(replay.replayReport().remainingRecords, 0);
+});
