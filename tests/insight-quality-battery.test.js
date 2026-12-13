@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
 
@@ -347,8 +350,20 @@ async function mapWithConcurrency(items, limit, worker) {
 }
 
 test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce inspectable, governed decision intelligence', async () => {
+  const capturePath = process.env.VIDIK_DISCOVERY_CAPTURE_PATH;
+  const replayPath = process.env.VIDIK_DISCOVERY_REPLAY_PATH;
+  assert.ok(!(capturePath && replayPath), 'capture and replay modes cannot be enabled together');
+  let capture = null;
+  let fetchImpl;
+  if (replayPath) {
+    const fixture = JSON.parse(await fs.readFile(replayPath, 'utf8'));
+    fetchImpl = createReplayFetch(fixture);
+  } else if (capturePath) {
+    capture = createRecordingFetch();
+    fetchImpl = capture.fetchImpl;
+  }
   const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => {
-    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5 });
+    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
     assert.ok(discovery.sourceSearches.length > 0, workspace + ': no source searches for ' + problem);
@@ -408,7 +423,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 
     let evidence = null;
     if (candidates[0]) {
-      evidence = await discoverCandidateUniverseEvidence({ problem, candidates, rows: 3, maxCandidates: 2 });
+      evidence = await discoverCandidateUniverseEvidence({ problem, candidates, rows: 3, maxCandidates: 2, fetchImpl });
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
       assert.ok(evidence.candidateEvidence.every(result => result.sourceSearches.length >= 2));
@@ -477,6 +492,22 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 
   assert.equal(results.length, CASES.length);
   assert.ok(results.every(r => r.grade !== undefined));
+  if (capture) {
+    const destination = path.resolve(capturePath);
+    await fs.mkdir(path.dirname(destination), { recursive: true });
+    const fixture = capture.exportCapture({
+      benchmark: 'VIDIK Insight Quality Battery v2 — 100-problem generalization',
+      commit: process.env.GITHUB_SHA || null,
+      nodeVersion: process.version
+    });
+    await fs.writeFile(destination, JSON.stringify(fixture, null, 2), { mode: 0o600 });
+    console.log(JSON.stringify({ discoveryCapture: destination, complete: fixture.complete, records: fixture.records.length, storedBodyBytes: fixture.storedBodyBytes, droppedRecords: fixture.droppedRecords }));
+  }
+  if (replayPath) {
+    const report = fetchImpl.replayReport();
+    assert.equal(report.remainingRecords, 0, 'replay fixture contains responses not consumed by this benchmark');
+    console.log(JSON.stringify({ discoveryReplay: report }));
+  }
   // Quality grades are findings, not pass/fail assertions. A zero-STRONG result is intentionally reportable evidence that the insight layer needs work.
   console.log(JSON.stringify({
     battery: 'VIDIK Insight Quality Battery v2 — 100-problem generalization',
