@@ -986,18 +986,37 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
   // taxonomy anchors deduplicate against those earlier lanes.
   for (const reservedLane of ['workspace-taxonomy', 'mechanism/admin']) {
     const laneQueries = lanes.get(reservedLane) || [];
-    const represented = selected.some(item => item.queryLayer === reservedLane);
-    if (!laneQueries.length || represented || selected.length < maxQueries) continue;
+    if (!laneQueries.length || selected.some(item => item.queryLayer === reservedLane)) continue;
+
     const fallback = laneQueries.find(query => {
       const q = normalizeText(query);
       return q && !seen.has(q);
     });
-    if (!fallback) continue;
     const replaceAt = [...selected.keys()].reverse().find(index =>
       !['original', 'workspace-taxonomy', 'mechanism/admin'].includes(selected[index].queryLayer)
     );
-    if (replaceAt !== undefined) {
+
+    if (fallback && selected.length >= maxQueries && replaceAt !== undefined) {
       selected[replaceAt] = { query: normalizeText(fallback), queryLayer: reservedLane };
+      continue;
+    }
+    if (fallback && selected.length < maxQueries) {
+      selected.push({ query: normalizeText(fallback), queryLayer: reservedLane });
+      seen.add(normalizeText(fallback));
+      continue;
+    }
+
+    // If every taxonomy anchor deduplicates against an earlier lane, retain the
+    // already-selected query but attribute it to both lanes. The public
+    // queryLayer remains the reserved lane so coverage checks cannot report it
+    // as starved; originalQueryLayer preserves the query's first provenance.
+    const overlappingQuery = laneQueries.map(normalizeText).find(q =>
+      q && selected.some(item => item.query === q && item.queryLayer !== 'original')
+    );
+    if (overlappingQuery) {
+      const item = selected.find(candidate => candidate.query === overlappingQuery);
+      item.originalQueryLayer = item.queryLayer;
+      item.queryLayer = reservedLane;
     }
   }
   return selected.slice(0, maxQueries);
