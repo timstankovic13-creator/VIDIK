@@ -1,0 +1,30 @@
+name: VIDIK 100-Problem Live Capture and Replay
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-capture-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install runtime dependencies
+        run: npm install
+      - name: Validate capture/replay contracts
+        run: node --test tests/discovery-capture.test.js
+      - name: Live 100-problem capture and deterministic replay
+        run: |
+          VIDIK_DISCOVERY_CAPTURE_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
+          VIDIK_DISCOVERY_REPLAY_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
+          rm -f /tmp/vidik-discovery-capture.json
