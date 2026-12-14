@@ -154,3 +154,42 @@ test('concurrent identical requests replay in invocation order, not response com
   assert.equal(await savedSecond.text(), '2');
   assert.equal(replay.replayReport().remainingRecords, 0);
 });
+
+
+test('large repetitive response bodies are gzip-compressed and replay byte-for-byte', async () => {
+  const original = Buffer.from(JSON.stringify({ results: Array.from({ length: 12000 }, (_, index) => ({
+    id: index + 1,
+    title: 'Community energy assistance program',
+    description: 'A municipal service providing household energy support and home efficiency improvements.'
+  })) }));
+  const capture = createRecordingFetch({
+    fetchImpl: async () => response(200, original),
+    maxBodyBytes: original.length + 1,
+    maxTotalBytes: original.length
+  });
+  const live = await capture.fetchImpl('https://catalogue.example/large-json');
+  assert.deepEqual(Buffer.from(await live.arrayBuffer()), original);
+  const fixture = capture.exportCapture();
+  assert.equal(fixture.complete, true);
+  assert.equal(fixture.records[0].bodyEncoding, 'gzip');
+  assert.ok(fixture.storedBodyBytes < original.length / 10, 'fixture payload should be substantially smaller');
+  const replay = createReplayFetch(fixture);
+  const saved = await replay('https://catalogue.example/large-json');
+  assert.deepEqual(Buffer.from(await saved.arrayBuffer()), original);
+  assert.equal(replay.replayReport().remainingRecords, 0);
+});
+
+test('gzip corruption and unsupported capture encodings fail closed', async () => {
+  const capture = createRecordingFetch({
+    fetchImpl: async () => response(200, 'x'.repeat(5000))
+  });
+  await capture.fetchImpl('https://catalogue.example/compressed');
+  const fixture = capture.exportCapture();
+  assert.equal(fixture.records[0].bodyEncoding, 'gzip');
+  fixture.records[0].bodyBase64 = Buffer.from('not-a-gzip-stream').toString('base64');
+  await assert.rejects(createReplayFetch(fixture)('https://catalogue.example/compressed'), /integrity-check-failed/);
+
+  const unsupported = capture.exportCapture();
+  unsupported.records[0].bodyEncoding = 'br';
+  await assert.rejects(createReplayFetch(unsupported)('https://catalogue.example/compressed'), /integrity-check-failed/);
+});
