@@ -124,5 +124,14 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     return true;
   });
   assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
+
+  let wrappedFetchCalls = 0;
+  const wrappedFetch = async () => {
+    wrappedFetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: key => key.toLowerCase() === 'retry-after' ? '120' : null }, text: async () => JSON.stringify({ error: { message: 'wrapped client rate limited' } }), arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: wrappedFetch }), error => error.status === 429);
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: wrappedFetch }), error => error.message === 'provider-cooldown-active');
+  assert.equal(wrappedFetchCalls, 1, 'wrapped fetch clients must retain Retry-After cooldowns across discovery requests');
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
