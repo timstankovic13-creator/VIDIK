@@ -9,7 +9,7 @@ const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = r
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
 
-const { benchmarkResultEntries, benchmarkResultDifferences, benchmarkResultDigest } = require('../js/benchmark-result-digest');
+const { benchmarkResultProjection, benchmarkResultEntries, benchmarkResultDifferences, benchmarkResultDigest } = require('../js/benchmark-result-digest');
 
 const CASES = [
   // Municipal / public sector
@@ -560,7 +560,8 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       commit: process.env.GITHUB_SHA || null,
       nodeVersion: process.version,
       benchmarkResultSha256: benchmarkResultDigest(results),
-      benchmarkCaseDigests: benchmarkResultEntries(results)
+      benchmarkCaseDigests: benchmarkResultEntries(results),
+      benchmarkResultProjections: results.map(benchmarkResultProjection)
     });
     const omissionCounts = fixture.records.reduce((counts, record) => {
       if (!record.replayable) counts[record.omissionReason || 'unknown'] = (counts[record.omissionReason || 'unknown'] || 0) + 1;
@@ -586,7 +587,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
         .filter(key => expectedByKey.get(key) !== actualByKey.get(key))
         .map(key => ({ key, expected: expectedByKey.get(key) || null, actual: actualByKey.get(key) || null }));
       const fieldDifferences = benchmarkResultDifferences(
-        replayFixture.metadata?.benchmarkResults || [],
+        replayFixture.metadata?.benchmarkResultProjections || [],
         results
       );
       console.error(JSON.stringify({ replayDigestMismatch: true, expectedDigest, actualDigest, differingCaseCount: differingCases.length, differingCases: differingCases.slice(0, 25), fieldDifferences: fieldDifferences.slice(0, 25) }));
