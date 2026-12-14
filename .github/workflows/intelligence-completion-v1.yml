@@ -33,6 +33,7 @@ jobs:
       - name: Insight Quality fast capture/replay contracts
         run: |
           node --check tests/insight-quality-battery.test.js
+          node --test tests/benchmark-result-digest.test.js
           node --test tests/discovery-capture.test.js
           node --test tests/open-world-discovery-expansion.test.js
       - name: Evidence sufficiency hardening
