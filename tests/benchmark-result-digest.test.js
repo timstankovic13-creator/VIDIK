@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { benchmarkResultEntries, benchmarkResultDigest } = require('../js/benchmark-result-digest');
+const { benchmarkResultEntries, benchmarkResultDifferences, benchmarkResultDigest } = require('../js/benchmark-result-digest');
 
 function result(problem, candidateCount = 2) {
   return {
@@ -59,5 +59,6 @@ test('per-problem fingerprints isolate a changed benchmark case', () => {
   const actual = new Map(benchmarkResultEntries(replayed).map(entry => [entry.key, entry.sha256]));
   const differences = [...expected.keys()].filter(key => expected.get(key) !== actual.get(key));
   assert.deepEqual(differences, ['municipal|CA|reduce pedestrian injuries']);
+  assert.deepEqual(benchmarkResultDifferences(captured, replayed), [{ key: 'municipal|CA|reduce pedestrian injuries', differingFields: ['candidateCount'] }]);
   assert.notEqual(benchmarkResultDigest(captured), benchmarkResultDigest(replayed));
 });
