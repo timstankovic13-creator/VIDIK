@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 const SCHEMA_VERSION = 'vidik.discovery-capture.v1';
 const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -92,11 +93,19 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
       record.headers = safeHeaders(response.headers, request.url);
       record.bodyByteLength = bytes.length;
       record.bodySha256 = sha256(bytes);
-      const withinLimits = bytes.length <= maxBodyBytes && storedBytes + bytes.length <= maxTotalBytes;
+      // Store the smaller of the original bytes and a gzip representation. The
+      // per-response limit remains a raw-byte safety bound; the aggregate budget
+      // applies to the actual persisted payload, not the uncompressed response.
+      const compressed = zlib.gzipSync(bytes);
+      const useGzip = compressed.length < bytes.length;
+      const storedBody = useGzip ? compressed : bytes;
+      const withinLimits = bytes.length <= maxBodyBytes && storedBytes + storedBody.length <= maxTotalBytes;
       record.replayable = withinLimits;
       if (withinLimits) {
-        record.bodyBase64 = bytes.toString('base64');
-        storedBytes += bytes.length;
+        record.bodyEncoding = useGzip ? 'gzip' : 'identity';
+        record.bodyBase64 = storedBody.toString('base64');
+        record.storedBodyByteLength = storedBody.length;
+        storedBytes += storedBody.length;
       } else {
         record.omissionReason = bytes.length > maxBodyBytes ? 'response-body-limit-exceeded' : 'capture-total-byte-budget-exceeded';
       }
@@ -156,7 +165,19 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
       error.name = record.error.name;
       throw error;
     }
-    const bytes = Buffer.from(record.bodyBase64 || '', 'base64');
+    let storedBody;
+    let bytes;
+    try {
+      storedBody = Buffer.from(record.bodyBase64 || '', 'base64');
+      if (record.storedBodyByteLength !== undefined && storedBody.length !== record.storedBodyByteLength) {
+        throw new Error('stored-length-mismatch');
+      }
+      if (record.bodyEncoding === 'gzip') bytes = zlib.gunzipSync(storedBody);
+      else if (record.bodyEncoding === undefined || record.bodyEncoding === 'identity') bytes = storedBody;
+      else throw new Error('unsupported-body-encoding');
+    } catch {
+      throw new Error('discovery-replay-integrity-check-failed');
+    }
     if (bytes.length !== record.bodyByteLength || sha256(bytes) !== record.bodySha256) {
       throw new Error('discovery-replay-integrity-check-failed');
     }
