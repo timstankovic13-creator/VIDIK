@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { SCHEMA_VERSION, createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
+const { SCHEMA_VERSION, createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 
 function response(status, body, headers = {}) {
   const bytes = Buffer.from(body);
@@ -155,6 +155,26 @@ test('concurrent identical requests replay in invocation order, not response com
   assert.equal(replay.replayReport().remainingRecords, 0);
 });
 
+
+test('scoped concurrent requests replay to their originating problem despite changed scheduling', async () => {
+  const capture = createRecordingFetch({
+    fetchImpl: async input => response(200, new URL(input).searchParams.get('answer'))
+  });
+  await Promise.all([
+    withDiscoveryCaptureScope('problem-a', () => capture.fetchImpl('https://catalogue.example/shared?answer=A')),
+    withDiscoveryCaptureScope('problem-b', () => capture.fetchImpl('https://catalogue.example/shared?answer=B'))
+  ]);
+  const fixture = capture.exportCapture();
+  const replay = createReplayFetch(fixture);
+  // Deliberately reverse the cross-problem invocation order from capture.
+  const [forB, forA] = await Promise.all([
+    withDiscoveryCaptureScope('problem-b', () => replay('https://catalogue.example/shared?answer=B')),
+    withDiscoveryCaptureScope('problem-a', () => replay('https://catalogue.example/shared?answer=A'))
+  ]);
+  assert.equal(await forB.text(), 'B');
+  assert.equal(await forA.text(), 'A');
+  assert.equal(replay.replayReport().remainingRecords, 0);
+});
 
 test('large repetitive response bodies are gzip-compressed and replay byte-for-byte', async () => {
   const original = Buffer.from(JSON.stringify({ results: Array.from({ length: 12000 }, (_, index) => ({
