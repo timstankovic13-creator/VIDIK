@@ -25,15 +25,19 @@ test('PR CI trigger architecture has one canonical test gate plus orchestrator',
 });
 
 
-test('Insight Quality gates run before expensive downstream certification', () => {
+test('Insight Quality fast contracts gate PR checks while live 100-problem capture remains manual', () => {
   const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
+  const manualWorkflow = fs.readFileSync(path.join(workflowDir, 'insight-quality-100-problem-manual.yml'), 'utf8');
   const stepNames = [...workflow.matchAll(/^\s*- name: (.+)$/gm)].map(match => match[1].trim());
   const position = name => stepNames.indexOf(name);
   const fast = position('Insight Quality fast preflight');
   const universe = position('Intervention universe hardening');
   const relevance = position('Intervention relevance scenario battery');
-  const battery = position('Insight Quality Battery — live 100-problem capture and deterministic replay');
+  const contracts = position('Insight Quality fast capture/replay contracts');
   const evidence = position('Evidence sufficiency hardening');
-  assert.ok(fast >= 0 && universe >= 0 && relevance >= 0 && battery >= 0 && evidence >= 0);
-  assert.ok(fast < universe && universe < relevance && relevance < battery && battery < evidence);
+  assert.ok(fast >= 0 && universe >= 0 && relevance >= 0 && contracts >= 0 && evidence >= 0);
+  assert.ok(fast < universe && universe < relevance && relevance < contracts && contracts < evidence);
+  assert.doesNotMatch(workflow, /VIDIK_DISCOVERY_CAPTURE_PATH=.*insight-quality-battery/);
+  assert.match(manualWorkflow, /workflow_dispatch:/);
+  assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_PATH=.*insight-quality-battery/);
 });
