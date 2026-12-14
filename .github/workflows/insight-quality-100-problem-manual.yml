@@ -27,4 +27,11 @@ jobs:
         run: |
           VIDIK_DISCOVERY_CAPTURE_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
           VIDIK_DISCOVERY_REPLAY_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
-          rm -f /tmp/vidik-discovery-capture.json
+      - name: Preserve capture fixture for diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-100-problem-capture-${{ github.run_id }}
+          path: /tmp/vidik-discovery-capture.json
+          if-no-files-found: ignore
+          retention-days: 2
