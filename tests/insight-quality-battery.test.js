@@ -402,9 +402,9 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     const fixture = JSON.parse(await fs.readFile(replayPath, 'utf8'));
     fetchImpl = createReplayFetch(fixture);
   } else if (capturePath) {
-    // The full 100-problem run exceeds the module's conservative 25 MiB default.
-    // Keep bounded capture, but size it for this certification fixture; unit tests
-    // continue to verify that the recorder fails closed at configured limits.
+    // The full 100-problem run is captured with per-response gzip compression.
+    // The aggregate budget applies to persisted bytes; oversized or incompressible
+    // responses still fail closed and cannot be represented as a complete fixture.
     capture = createRecordingFetch({ maxBodyBytes: 16 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 });
     fetchImpl = capture.fetchImpl;
   }
