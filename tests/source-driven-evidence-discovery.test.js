@@ -58,7 +58,12 @@ test('OpenAlex rate limits preserve provider reason and honor Retry-After', asyn
   const run = await EvidenceDriven.retrieveEvidenceWithRetry(source, {
     retryAttempts: 1,
     retryBaseDelayMs: 25,
-    sleep: async ms => delays.push(ms),
+    sleep: async ms => {
+      delays.push(ms);
+      // The retrieval layer enforces Retry-After against the real cooldown clock.
+      // Advance wall time here so the retry test models the provider's actual wait.
+      await new Promise(resolve => setTimeout(resolve, ms));
+    },
     fetchImpl: async () => {
       attempts += 1;
       if (attempts === 1) return {
