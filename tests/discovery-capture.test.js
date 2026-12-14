@@ -156,20 +156,21 @@ test('concurrent identical requests replay in invocation order, not response com
 });
 
 
-test('scoped concurrent requests replay to their originating problem despite changed scheduling', async () => {
+test('scoped concurrent identical requests replay to their originating problem despite changed scheduling', async () => {
+  let invocation = 0;
   const capture = createRecordingFetch({
-    fetchImpl: async input => response(200, new URL(input).searchParams.get('answer'))
+    fetchImpl: async () => response(200, String.fromCharCode(65 + invocation++))
   });
   await Promise.all([
-    withDiscoveryCaptureScope('problem-a', () => capture.fetchImpl('https://catalogue.example/shared?answer=A')),
-    withDiscoveryCaptureScope('problem-b', () => capture.fetchImpl('https://catalogue.example/shared?answer=B'))
+    withDiscoveryCaptureScope('problem-a', () => capture.fetchImpl('https://catalogue.example/shared')),
+    withDiscoveryCaptureScope('problem-b', () => capture.fetchImpl('https://catalogue.example/shared'))
   ]);
   const fixture = capture.exportCapture();
   const replay = createReplayFetch(fixture);
   // Deliberately reverse the cross-problem invocation order from capture.
   const [forB, forA] = await Promise.all([
-    withDiscoveryCaptureScope('problem-b', () => replay('https://catalogue.example/shared?answer=B')),
-    withDiscoveryCaptureScope('problem-a', () => replay('https://catalogue.example/shared?answer=A'))
+    withDiscoveryCaptureScope('problem-b', () => replay('https://catalogue.example/shared')),
+    withDiscoveryCaptureScope('problem-a', () => replay('https://catalogue.example/shared'))
   ]);
   assert.equal(await forB.text(), 'B');
   assert.equal(await forA.text(), 'A');
