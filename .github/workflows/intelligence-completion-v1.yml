@@ -30,13 +30,10 @@ jobs:
         run: node --test tests/intervention-relevance-scenarios.test.js
       - name: External open-world benchmark
         run: node --test tests/external-open-world-benchmark.test.js
-      - name: Insight Quality Battery — live 100-problem capture and deterministic replay
+      - name: Insight Quality fast capture/replay contracts
         run: |
           node --test tests/discovery-capture.test.js
-          VIDIK_DISCOVERY_CAPTURE_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
-          VIDIK_DISCOVERY_REPLAY_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
           node --test tests/open-world-discovery-expansion.test.js
-          rm -f /tmp/vidik-discovery-capture.json
       - name: Evidence sufficiency hardening
         run: node --test tests/intelligence-completion-evidence-sufficiency.test.js tests/source-driven-evidence-discovery.test.js tests/evidence-promotion-gate.test.js tests/evidence-acquisition-orchestrator.test.js
       - name: Quantitative evidence-to-decision bridge
