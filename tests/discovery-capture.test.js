@@ -177,6 +177,41 @@ test('scoped concurrent identical requests replay to their originating problem d
   assert.equal(replay.replayReport().remainingRecords, 0);
 });
 
+test('candidate-scoped replay preserves distinct rate-limit and success responses across scheduling changes', async () => {
+  const statuses = [429, 200];
+  let invocation = 0;
+  const capture = createRecordingFetch({
+    fetchImpl: async () => {
+      const status = statuses[invocation++];
+      return response(status, status === 429 ? '{"error":"rate limited"}' : '{"results":[{"id":"candidate-evidence"}]}', {
+        'content-type': 'application/json',
+        ...(status === 429 ? { 'retry-after': '120' } : {})
+      });
+    }
+  });
+
+  await withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-a', () =>
+    capture.fetchImpl('https://catalogue.example/search?q=shared'));
+  await withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-b', () =>
+    capture.fetchImpl('https://catalogue.example/search?q=shared'));
+
+  const fixture = capture.exportCapture();
+  const replay = createReplayFetch(fixture);
+  const [candidateB, candidateA] = await Promise.all([
+    withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-b', () =>
+      replay('https://catalogue.example/search?q=shared')),
+    withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-a', () =>
+      replay('https://catalogue.example/search?q=shared'))
+  ]);
+
+  assert.equal(candidateA.status, 429);
+  assert.equal(candidateA.headers.get('retry-after'), '120');
+  assert.equal(await candidateA.text(), '{"error":"rate limited"}');
+  assert.equal(candidateB.status, 200);
+  assert.equal(await candidateB.text(), '{"results":[{"id":"candidate-evidence"}]}');
+  assert.equal(replay.replayReport().remainingRecords, 0);
+});
+
 test('large repetitive response bodies are gzip-compressed and replay byte-for-byte', async () => {
   const original = Buffer.from(JSON.stringify({ results: Array.from({ length: 12000 }, (_, index) => ({
     id: index + 1,
