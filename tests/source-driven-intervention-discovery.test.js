@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions, isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -78,6 +78,17 @@ test('customer accessibility relevance does not promote a broad accessibility ac
     interventionMatchesProblem('improve accessibility for customers with disabilities', candidate, 'business'),
     false
   );
+});
+
+test('slow jurisdiction catalogues receive bounded provider-specific request timeouts', () => {
+  assert.deepEqual(SOURCE_REQUEST_TIMEOUT_MS, {
+    'us-open-data-program-discovery': 15000,
+    'au-open-data-program-discovery': 20000
+  });
+  assert.equal(sourceRequestOptions({ sourceId: 'us-open-data-program-discovery' }).requestTimeoutMs, 15000);
+  assert.equal(sourceRequestOptions({ sourceId: 'au-open-data-program-discovery' }).requestTimeoutMs, 20000);
+  assert.equal(sourceRequestOptions({ sourceId: 'ca-ontario-program-discovery' }).requestTimeoutMs, 8000);
+  assert.equal(sourceRequestOptions({ sourceId: 'uk-open-data-program-discovery' }).requestTimeoutMs, 8000);
 });
 
 test('source failure classification distinguishes terminal API failures from retryable transport failures', () => {
