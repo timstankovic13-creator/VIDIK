@@ -46,7 +46,15 @@ function benchmarkResultEntries(results) {
       extractionRejections: result.discoveryStages.extractionRejections
     }
   }));
-  return canonical.map((entry, index) => ({\n    key: [entry.workspace, entry.jurisdiction, entry.problem].join('|'),\n    sha256: crypto.createHash('sha256').update(JSON.stringify(entry)).digest('hex')\n  }));\n}\n\nfunction benchmarkResultDigest(results) {\n  return crypto.createHash('sha256').update(JSON.stringify(benchmarkResultEntries(results))).digest('hex');\n}
+  return canonical.map(entry => ({
+    key: [entry.workspace, entry.jurisdiction, entry.problem].join('|'),
+    sha256: crypto.createHash('sha256').update(JSON.stringify(entry)).digest('hex')
+  }));
+}
+
+function benchmarkResultDigest(results) {
+  return crypto.createHash('sha256').update(JSON.stringify(benchmarkResultEntries(results))).digest('hex');
+}
 
 const CASES = [
   // Municipal / public sector
