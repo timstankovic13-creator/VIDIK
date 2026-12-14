@@ -2,8 +2,8 @@
 
 const crypto = require('node:crypto');
 
-function benchmarkResultEntries(results) {
-  const canonical = results.map(result => ({
+function benchmarkResultProjection(result) {
+  return {
     workspace: result.workspace,
     jurisdiction: result.jurisdiction,
     problem: result.problem,
@@ -38,16 +38,51 @@ function benchmarkResultEntries(results) {
       catalogRejectedByRelevance: result.discoveryStages.catalogRejectedByRelevance,
       extractionRejections: result.discoveryStages.extractionRejections
     }
+  };
+}
+
+function benchmarkResultEntries(results) {
+  return results.map(result => {
+    const projection = benchmarkResultProjection(result);
+    return {
+      key: [projection.workspace, projection.jurisdiction, projection.problem].join('|'),
+      sha256: crypto.createHash('sha256').update(JSON.stringify(projection)).digest('hex')
+    };
+  });
+}
+
+function benchmarkResultDifferences(expectedResults, actualResults) {
+  const expected = new Map(expectedResults.map(result => {
+    const projection = benchmarkResultProjection(result);
+    return [[projection.workspace, projection.jurisdiction, projection.problem].join('|'), projection];
   }));
-  return canonical.map(entry => ({
-    key: [entry.workspace, entry.jurisdiction, entry.problem].join('|'),
-    sha256: crypto.createHash('sha256').update(JSON.stringify(entry)).digest('hex')
+  const actual = new Map(actualResults.map(result => {
+    const projection = benchmarkResultProjection(result);
+    return [[projection.workspace, projection.jurisdiction, projection.problem].join('|'), projection];
   }));
+  const keys = [...new Set([...expected.keys(), ...actual.keys()])];
+  return keys.flatMap(key => {
+    const before = expected.get(key);
+    const after = actual.get(key);
+    if (!before || !after) return [{ key, missingFrom: before ? 'actual' : 'expected', differingFields: ['<case>'] }];
+    const differingFields = [];
+    for (const field of Object.keys(before)) {
+      if (field === 'discoveryStages') {
+        for (const stage of Object.keys(before.discoveryStages)) {
+          if (JSON.stringify(before.discoveryStages[stage]) !== JSON.stringify(after.discoveryStages[stage])) {
+            differingFields.push('discoveryStages.' + stage);
+          }
+        }
+      } else if (JSON.stringify(before[field]) !== JSON.stringify(after[field])) {
+        differingFields.push(field);
+      }
+    }
+    return differingFields.length ? [{ key, differingFields }] : [];
+  });
 }
 
 function benchmarkResultDigest(results) {
   return crypto.createHash('sha256').update(JSON.stringify(benchmarkResultEntries(results))).digest('hex');
 }
 
-
-module.exports = { benchmarkResultEntries, benchmarkResultDigest };
+module.exports = { benchmarkResultProjection, benchmarkResultEntries, benchmarkResultDifferences, benchmarkResultDigest };
