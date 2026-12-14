@@ -9,7 +9,7 @@ const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = r
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
 
-const { benchmarkResultEntries, benchmarkResultDigest } = require('../js/benchmark-result-digest');
+const { benchmarkResultEntries, benchmarkResultDifferences, benchmarkResultDigest } = require('../js/benchmark-result-digest');
 
 const CASES = [
   // Municipal / public sector
@@ -585,7 +585,11 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       const differingCases = [...new Set([...expectedByKey.keys(), ...actualByKey.keys()])]
         .filter(key => expectedByKey.get(key) !== actualByKey.get(key))
         .map(key => ({ key, expected: expectedByKey.get(key) || null, actual: actualByKey.get(key) || null }));
-      console.error(JSON.stringify({ replayDigestMismatch: true, expectedDigest, actualDigest, differingCaseCount: differingCases.length, differingCases: differingCases.slice(0, 25) }));
+      const fieldDifferences = benchmarkResultDifferences(
+        replayFixture.metadata?.benchmarkResults || [],
+        results
+      );
+      console.error(JSON.stringify({ replayDigestMismatch: true, expectedDigest, actualDigest, differingCaseCount: differingCases.length, differingCases: differingCases.slice(0, 25), fieldDifferences: fieldDifferences.slice(0, 25) }));
     }
     assert.equal(actualDigest, expectedDigest, 'deterministic replay benchmark output differs from the captured run');
     // Some providers expose optional/retry branches that may not be traversed on
