@@ -4,9 +4,37 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
+
+function benchmarkResultDigest(results) {
+  const canonical = results.map(result => ({
+    workspace: result.workspace,
+    jurisdiction: result.jurisdiction,
+    problem: result.problem,
+    candidateCount: result.candidateCount,
+    actionableCount: result.actionableCount,
+    titleOnlyActionableCount: result.titleOnlyActionableCount,
+    descriptionSupportedActionableCount: result.descriptionSupportedActionableCount,
+    expectedClassHits: result.expectedClassHits,
+    expectedFamilyHits: result.expectedFamilyHits,
+    expectedFamilyCoverage: result.expectedFamilyCoverage,
+    relevantCount: result.relevantCount,
+    productionRelevantCount: result.productionRelevantCount,
+    candidateQualityDefects: result.candidateQualityDefects,
+    interventionFamilies: result.interventionFamilies,
+    topCandidates: result.topCandidates,
+    evidenceLeads: result.evidenceLeads,
+    independentEvidenceSources: result.independentEvidenceSources,
+    evidenceComplete: result.evidenceComplete,
+    grade: result.grade,
+    discoveryState: result.discoveryState,
+    discoveryStages: result.discoveryStages
+  }));
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
 
 const CASES = [
   // Municipal / public sector
@@ -397,10 +425,11 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
   const replayPath = process.env.VIDIK_DISCOVERY_REPLAY_PATH;
   assert.ok(!(capturePath && replayPath), 'capture and replay modes cannot be enabled together');
   let capture = null;
+  let replayFixture = null;
   let fetchImpl;
   if (replayPath) {
-    const fixture = JSON.parse(await fs.readFile(replayPath, 'utf8'));
-    fetchImpl = createReplayFetch(fixture);
+    replayFixture = JSON.parse(await fs.readFile(replayPath, 'utf8'));
+    fetchImpl = createReplayFetch(replayFixture);
   } else if (capturePath) {
     // The full 100-problem run is captured with per-response gzip compression.
     // The aggregate budget applies to persisted bytes; oversized or incompressible
@@ -554,7 +583,8 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       benchmark: 'VIDIK Insight Quality Battery v2 — 100-problem generalization',
       baseline: 'Data.gov v4 and provider-paced acquisition baseline',
       commit: process.env.GITHUB_SHA || null,
-      nodeVersion: process.version
+      nodeVersion: process.version,
+      benchmarkResultSha256: benchmarkResultDigest(results)
     });
     const omissionCounts = fixture.records.reduce((counts, record) => {
       if (!record.replayable) counts[record.omissionReason || 'unknown'] = (counts[record.omissionReason || 'unknown'] || 0) + 1;
@@ -568,8 +598,13 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
   }
   if (replayPath) {
     const report = fetchImpl.replayReport();
-    assert.equal(report.remainingRecords, 0, 'replay fixture contains responses not consumed by this benchmark');
-    console.log(JSON.stringify({ discoveryReplay: report }));
+    const expectedDigest = replayFixture.metadata?.benchmarkResultSha256;
+    assert.match(String(expectedDigest || ''), /^[a-f0-9]{64}$/, 'capture fixture is missing its benchmark result digest');
+    assert.equal(benchmarkResultDigest(results), expectedDigest, 'deterministic replay benchmark output differs from the captured run');
+    // Some providers expose optional/retry branches that may not be traversed on
+    // replay. Every request actually made must still match a captured response;
+    // the result digest is the strict determinism contract, not unused queue count.
+    console.log(JSON.stringify({ discoveryReplay: report, benchmarkResultSha256: expectedDigest }));
   }
   // Quality grades are findings, not pass/fail assertions. A zero-STRONG result is intentionally reportable evidence that the insight layer needs work.
   console.log(JSON.stringify({
