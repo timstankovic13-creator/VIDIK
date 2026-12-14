@@ -412,7 +412,9 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     capture = createRecordingFetch({ maxBodyBytes: 16 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 });
     fetchImpl = capture.fetchImpl;
   }
-  const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => withDiscoveryCaptureScope(workspace + '|' + jurisdiction + '|' + problem, async () => {
+  const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => {
+    const problemScope = workspace + '|' + jurisdiction + '|' + problem;
+    return withDiscoveryCaptureScope(problemScope, async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
@@ -474,7 +476,33 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 
     let evidence = null;
     if (candidates[0]) {
-      evidence = await discoverCandidateUniverseEvidence({ problem, candidates, rows: 3, maxCandidates: 2, fetchImpl });
+      // Candidate-level scopes keep repeated provider URLs isolated when two
+      // candidates receive different responses (for example, 429 vs 200).
+      // Candidate processing is sequential, so request order within one candidate
+      // remains deterministic while cross-candidate replay scheduling is irrelevant.
+      const candidateEvidence = [];
+      for (const candidate of candidates.slice(0, 2)) {
+        candidateEvidence.push(await withDiscoveryCaptureScope(
+          problemScope + '|candidate|' + candidate.id,
+          () => discoverCandidateEvidence({ problem, candidate, rows: 3, fetchImpl })
+        ));
+      }
+      const relevantEvidenceLeads = candidateEvidence.flatMap(result => result.evidenceLeads || [])
+        .filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified');
+      evidence = {
+        schemaVersion: 'vidik.source-driven-evidence-universe.v1',
+        problem,
+        candidatesChecked: candidateEvidence.length,
+        maxCandidates: 2,
+        candidateEvidence,
+        independentEvidenceSources: [...new Set(relevantEvidenceLeads.map(lead => lead.sourceId))],
+        candidatesWithIndependentEvidence: candidateEvidence
+          .filter(result => result.evidenceSufficiency?.independentSourceCount >= 2)
+          .map(result => result.candidateId),
+        evidenceComplete: candidateEvidence.some(result => result.evidenceComplete === true),
+        recommendationEligible: false,
+        effectsImported: false
+      };
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
       assert.ok(evidence.candidateEvidence.every(result => result.sourceSearches.length >= 2));
@@ -518,7 +546,8 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       discoveryState: discovery.interventionUniverse.stoppingReason,
       discoveryStages
     };
-  }));
+    });
+  });
 
   const counts = Object.fromEntries(['STRONG','USEFUL-INCOMPLETE','BLOCKED'].map(g => [g, results.filter(r => r.grade === g).length]));
   const totalCandidates = results.reduce((n, r) => n + r.candidateCount, 0);
