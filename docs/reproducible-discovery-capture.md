@@ -41,8 +41,13 @@ VIDIK_DISCOVERY_REPLAY_PATH=artifacts/discovery-100.json npm run test:insight-qu
 \`\`\`
 
 Replay fails closed on an unmatched request, corrupted body hash, omitted response body,
-or unused captured response. A successful replay therefore means the benchmark consumed
-the same captured HTTP responses rather than silently falling back to live sources.
+or a mismatch in the canonical benchmark-result SHA-256 recorded during capture. Captured
+responses that belong to optional or retry branches may remain unused when replay takes a
+different provider-control path; those are reported as diagnostics. The result digest covers
+each problem's candidate counts, actionability, relevance, intervention families, evidence
+sufficiency, grade, stopping state, and discovery-stage diagnostics. A successful replay
+therefore proves the same governed benchmark output was reproduced using only captured
+responses, without silently falling back to live sources.
 
 ## Scope and limitations
 
