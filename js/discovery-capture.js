@@ -2,6 +2,9 @@
 
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const { AsyncLocalStorage } = require('node:async_hooks');
+
+const captureScope = new AsyncLocalStorage();
 
 const SCHEMA_VERSION = 'vidik.discovery-capture.v1';
 const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -29,8 +32,15 @@ function requestDetails(input, init = {}) {
   return { method, url: sanitizeUrl(rawUrl) };
 }
 
-function requestKey(request) {
-  return sha256(Buffer.from(request.method + '\n' + request.url));
+function requestKey(request, scope = captureScope.getStore()) {
+  return sha256(Buffer.from((scope == null ? '' : String(scope) + '\n') + request.method + '\n' + request.url));
+}
+
+function withDiscoveryCaptureScope(scope, callback) {
+  if (typeof callback !== 'function' || scope == null || String(scope).length === 0) {
+    throw new Error('discovery-capture-scope-invalid');
+  }
+  return captureScope.run(String(scope), callback);
 }
 
 function safeHeaders(headers, baseUrl) {
@@ -79,7 +89,8 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
       capturedAt: now(),
       method: request.method,
       url: request.url,
-      requestKey: requestKey(request)
+      requestKey: requestKey(request),
+      ...(captureScope.getStore() == null ? {} : { scope: String(captureScope.getStore()) })
     };
     if (records.length >= maxRecords) {
       droppedRecords += 1;
@@ -144,7 +155,7 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
   const queues = new Map();
   let consumedRecords = 0;
   for (const record of capture.records) {
-    if (!record || typeof record.requestKey !== 'string' || record.requestKey !== requestKey({ method: record.method, url: record.url })) {
+    if (!record || typeof record.requestKey !== 'string' || record.requestKey !== requestKey({ method: record.method, url: record.url }, record.scope ?? null)) {
       throw new Error('discovery-capture-record-invalid');
     }
     if (!queues.has(record.requestKey)) queues.set(record.requestKey, []);
@@ -155,7 +166,7 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
 
   const replayFetch = async function replayFetch(input, init = {}) {
     const request = requestDetails(input, init);
-    const key = requestKey(request);
+    const key = requestKey(request, captureScope.getStore());
     const queue = queues.get(key);
     if (!queue?.length) throw new Error('discovery-replay-unmatched-request:' + request.method + ':' + request.url);
     const record = queue.shift();
@@ -199,4 +210,4 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
   return replayFetch;
 }
 
-module.exports = { SCHEMA_VERSION, createRecordingFetch, createReplayFetch };
+module.exports = { SCHEMA_VERSION, createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope };
