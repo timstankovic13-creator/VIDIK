@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
+const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
 
@@ -450,7 +450,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     capture = createRecordingFetch({ maxBodyBytes: 16 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 });
     fetchImpl = capture.fetchImpl;
   }
-  const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => {
+  const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => withDiscoveryCaptureScope(workspace + '|' + jurisdiction + '|' + problem, async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
@@ -556,7 +556,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       discoveryState: discovery.interventionUniverse.stoppingReason,
       discoveryStages
     };
-  });
+  }));
 
   const counts = Object.fromEntries(['STRONG','USEFUL-INCOMPLETE','BLOCKED'].map(g => [g, results.filter(r => r.grade === g).length]));
   const totalCandidates = results.reduce((n, r) => n + r.candidateCount, 0);
