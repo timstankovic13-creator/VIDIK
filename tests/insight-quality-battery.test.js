@@ -31,7 +31,20 @@ function benchmarkResultDigest(results) {
     evidenceComplete: result.evidenceComplete,
     grade: result.grade,
     discoveryState: result.discoveryState,
-    discoveryStages: result.discoveryStages
+    discoveryStages: {
+      sourceCount: result.discoveryStages.sourceCount,
+      queryAttempts: result.discoveryStages.queryAttempts,
+      retrievalFailures: result.discoveryStages.retrievalFailures,
+      failedSources: result.discoveryStages.failedSources,
+      sourceFailureClasses: result.discoveryStages.sourceFailureClasses,
+      successfulQueriesWithNoRecords: result.discoveryStages.successfulQueriesWithNoRecords,
+      catalogQueries: result.discoveryStages.catalogQueries,
+      catalogRecordsConsidered: result.discoveryStages.catalogRecordsConsidered,
+      catalogRecordsWithCandidates: result.discoveryStages.catalogRecordsWithCandidates,
+      catalogExtractedCandidates: result.discoveryStages.catalogExtractedCandidates,
+      catalogRejectedByRelevance: result.discoveryStages.catalogRejectedByRelevance,
+      extractionRejections: result.discoveryStages.extractionRejections
+    }
   }));
   return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
