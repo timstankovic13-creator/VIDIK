@@ -360,7 +360,14 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     const candidates = discovery.candidates || [];
     const relevant = candidates.filter(candidate => candidateRelevant(problem, candidate, workspace));
     const productionRelevant = candidates.filter(candidate => interventionMatchesProblem(problem, candidate, workspace));
-    const actionable = candidates.filter(candidate => isActionableInterventionTitle(candidate.name, candidate.discoveryText));
+    // Match the production relevance gate: descriptions may support an otherwise weak title.
+    // Keep title-only counts separately so weakly named records remain visible diagnostically.
+    const titleOnlyActionable = candidates.filter(candidate => isActionableInterventionTitle(candidate.name, candidate.discoveryText));
+    const actionable = candidates.filter(candidate => isActionableInterventionTitle(candidate.name, candidate.discoveryText, { allowDescriptionSignals: true }));
+    const descriptionSupportedActionable = candidates.filter(candidate =>
+      !isActionableInterventionTitle(candidate.name, candidate.discoveryText) &&
+      isActionableInterventionTitle(candidate.name, candidate.discoveryText, { allowDescriptionSignals: true })
+    );
     const expectedTerms = taxonomyTerms(problem, workspace).map(term => term.toLowerCase());
     const expectedClassHits = candidates.filter(candidate => expectedTerms.some(term => String(candidate.name + ' ' + candidate.discoveryText).toLowerCase().includes(term))).length;
     const families = new Set(candidates.flatMap(candidate => candidate.interventionFamily || []));
@@ -426,6 +433,8 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       workspace, jurisdiction, problem,
       candidateCount: candidates.length,
       actionableCount: actionable.length,
+      titleOnlyActionableCount: titleOnlyActionable.length,
+      descriptionSupportedActionableCount: descriptionSupportedActionable.length,
       expectedClassHits,
       expectedFamilyHits: expectedFamilyHits.length,
       expectedFamilyCoverage: expectedFamilies.length ? Number((expectedFamilyHits.length / expectedFamilies.length).toFixed(2)) : 1,
@@ -433,7 +442,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       relevanceRatio: Number(relevanceRatio.toFixed(2)),
       productionRelevantCount: productionRelevant.length,
       productionRelevanceRatio: Number((candidates.length ? productionRelevant.length / candidates.length : 0).toFixed(2)),
-      candidateQualityDefects: candidates.filter(candidate => !isActionableInterventionTitle(candidate.name, candidate.discoveryText)).length,
+      candidateQualityDefects: candidates.length - actionable.length,
       interventionFamilies: [...families],
       topCandidates: candidates.slice(0, 5).map(c => c.name),
       evidenceLeads,
@@ -497,7 +506,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 test('literature query-backed intervention leads retain auditable source provenance', async () => {
   const { extractOpenAlexInterventionLeads } = require('../js/source-driven-intervention-discovery');
   const source = { sourceId: 'openalex-works', jurisdiction: 'international', domain: 'causal-evidence' };
-  const leads = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W1', display_name: 'Digital divide policy evaluation' }] }, source, 'reduce digital access gaps', 'research', 'reduce digital access gaps broadband subsidy');
+  const leads = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W1', display_name: 'Digital divide policy evaluation of broadband subsidy to improve digital access' }] }, source, 'reduce digital access gaps', 'research', 'reduce digital access gaps broadband subsidy');
   assert.ok(leads.length > 0);
   assert.equal(leads[0].name, 'broadband subsidy');
   const unrelated = extractOpenAlexInterventionLeads(
@@ -516,7 +525,7 @@ test('literature query-backed intervention leads retain auditable source provena
     'reduce digital access gaps broadband subsidy'
   );
   assert.equal(candidateOnly.length, 0, 'candidate term plus generic economic relevance must not satisfy problem relevance');
-  const municipalLiterature = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W3', display_name: 'Digital divide policy evaluation' }] }, source, 'reduce digital access gaps', 'municipal', 'reduce digital access gaps broadband subsidy');
+  const municipalLiterature = extractOpenAlexInterventionLeads({ results: [{ id: 'https://openalex.org/W3', display_name: 'Digital divide policy evaluation of broadband subsidy to improve digital access' }] }, source, 'reduce digital access gaps', 'municipal', 'reduce digital access gaps broadband subsidy');
   assert.equal(municipalLiterature[0]?.name, 'broadband subsidy');
   assert.notEqual(municipalLiterature[0]?.name, 'Digital divide policy evaluation', 'paper titles must never become intervention candidate names');
   assert.equal(leads[0].discovery.leadOnly, true);

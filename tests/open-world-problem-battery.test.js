@@ -34,7 +34,7 @@ function mockResponse(problem) {
     candidates[0].title = 'Traffic safety enforcement program';
     candidates[1].title = 'Traffic calming project';
   } else if (normalized.includes('flood')) {
-    candidates[0].title = 'Urban flood resilience program';
+    candidates[0].title = 'Urban flood mitigation program';
     candidates[1].title = 'Stormwater infrastructure project';
   } else if (normalized.includes('food')) {
     candidates[0].title = 'Food voucher program';

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const EvidenceDriven = require('../js/source-driven-evidence-discovery');
 const SourceDriven = require('../js/source-driven-intervention-discovery');
+const Acquisition = require('../js/data-acquisition');
 
 function response(value) { const bytes = Buffer.from(JSON.stringify(value)); return { ok: true, status: 200, headers: { get: name => name === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes }; }
 
@@ -40,7 +41,112 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
   });
   assert.equal(run.retrieval.status, 200);
   assert.equal(attempts, 3);
-  assert.deepEqual(delays, [20, 40]);
+  assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
+});
+
+test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  let attempts = 0;
+  const delays = [];
+  const run = await EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 1,
+    retryBaseDelayMs: 25,
+    sleep: async ms => delays.push(ms),
+    fetchImpl: async () => {
+      attempts += 1;
+      if (attempts === 1) return {
+        ok: false,
+        status: 429,
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '2' : null },
+        text: async () => JSON.stringify({ error: { message: 'API key daily limit exceeded' } })
+      };
+      return response({ results: [] });
+    }
+  });
+  assert.equal(run.retrieval.status, 200);
+  assert.equal(attempts, 2);
+  assert.deepEqual(delays, [2000], 'Retry-After must override the shorter exponential fallback');
+});
+
+test('OpenAlex 429 diagnostics retain provider reason and retry delay when retries are exhausted', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 0,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: name => name.toLowerCase() === 'retry-after' ? '3' : null },
+      text: async () => JSON.stringify({ error: { message: 'API key daily limit exceeded' } })
+    })
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.providerReason, 'API key daily limit exceeded');
+    assert.equal(error.retryAfterMs, 3000);
+    return true;
+  });
+});
+
+test('OpenAlex does not retry early when Retry-After exceeds the bounded wait window', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  let attempts = 0;
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 2,
+    sleep: async () => assert.fail('must not retry before a long Retry-After expires'),
+    fetchImpl: async () => {
+      attempts += 1;
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '60' : null },
+        text: async () => JSON.stringify({ error: { message: 'daily limit' } })
+      };
+    }
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, 60000);
+    return true;
+  });
+  assert.equal(attempts, 1);
+});
+
+test('candidate evidence stops querying OpenAlex during an extended provider cooldown', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openalex-works' });
+  const run = await EvidenceDriven.discoverCandidateEvidence({
+    problem: 'reduce violent crime',
+    candidate: { id: 'candidate:cooldown', name: 'community violence interruption', interventionFamily: ['public-safety'] },
+    sources: [source],
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: name => name.toLowerCase() === 'retry-after' ? '60' : null },
+      text: async () => JSON.stringify({ error: { message: 'daily limit' } })
+    }),
+    sleep: async () => assert.fail('extended provider cooldown must not be retried early')
+  });
+  assert.equal(run.sourceSearches.length, 1);
+  assert.equal(run.sourceSearches[0].retryAfterMs, 60000);
+  assert.equal(run.sourceSearches[0].providerReason, 'daily limit');
 });
 
 test('evidence retrieval does not retry permanent client errors', async () => {
@@ -64,10 +170,86 @@ test('evidence retrieval does not retry permanent client errors', async () => {
   assert.equal(attempts, 1);
 });
 
+test('two independent candidate-matched evidence providers remain sufficient when a third provider is unavailable', () => {
+  const leads = [
+    { id: 'oa-1', sourceId: 'openalex-works', sourceFamily: 'open-literature-index', relevanceStatus: 'candidate-match' },
+    { id: 'cr-1', sourceId: 'crossref-works', sourceFamily: 'bibliographic-metadata-index', relevanceStatus: 'candidate-match' }
+  ];
+  const result = EvidenceDriven.assessEvidenceSufficiency({ sourceSearches: [
+    { sourceId: 'openalex-works', status: 'searched-with-leads' },
+    { sourceId: 'crossref-works', status: 'searched-with-leads' },
+    { sourceId: 'pubmed-eutils', status: 'search-failed' }
+  ], evidenceLeads: leads });
+  assert.equal(result.evidenceComplete, true);
+  assert.equal(result.failedSourceCount, 1, 'provider outage must remain visible in diagnostics');
+  assert.equal(result.independentSourceCount, 2);
+  assert.equal(result.causalSourceCount, 1);
+});
+
 test('arbitrary unmatched problems use broad intervention catalogue fallback and audit it', () => {
   const audit = SourceDriven.buildApplicabilityAudit({ problem: 'reduce asteroid impact risk', jurisdiction: 'CA' });
   assert.equal(audit.fallbackUsed, true);
   assert.equal(audit.decision, 'broad-fallback');
   assert.ok(audit.consideredCount > 0);
   assert.ok(SourceDriven.selectInterventionSources({ problem: 'reduce asteroid impact risk', jurisdiction: 'CA' }).length > 0);
+});
+
+
+test('OpenAlex API key is sent as an authorization header, never as a logged URL parameter', async () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.openalex.org/works' };
+  const previous = process.env.OPENALEX_API_KEY;
+  process.env.OPENALEX_API_KEY = 'vidik-test-key';
+  let observed;
+  try {
+    await EvidenceDriven.retrieveEvidenceWithRetry(source, { retryAttempts: 0, fetchImpl: async (url, init) => { observed = { url, headers: init.headers }; return response({ results: [] }); } });
+  } finally {
+    if (previous === undefined) delete process.env.OPENALEX_API_KEY; else process.env.OPENALEX_API_KEY = previous;
+  }
+  assert.equal(observed.headers.authorization, 'Bearer vidik-test-key');
+  assert.equal(observed.url.includes('vidik-test-key'), false);
+});
+
+test('Crossref evidence queries support the documented polite-pool mailto parameter', () => {
+  const source = { sourceId: 'crossref-works', url: 'https://api.crossref.org/v1/works' };
+  const previous = process.env.CROSSREF_MAILTO;
+  process.env.CROSSREF_MAILTO = 'vidik-tests@example.org';
+  try {
+    const url = new URL(EvidenceDriven.buildEvidenceSearchUrl(source, 'flood mitigation program evaluation'));
+    assert.equal(url.searchParams.get('mailto'), 'vidik-tests@example.org');
+  } finally {
+    if (previous === undefined) delete process.env.CROSSREF_MAILTO; else process.env.CROSSREF_MAILTO = previous;
+  }
+});
+
+
+test('Crossref requests are serialized and paced across concurrent problem workers', async () => {
+  const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works' };
+  const previous = process.env.CROSSREF_MAILTO;
+  delete process.env.CROSSREF_MAILTO;
+  const starts = [];
+  try {
+    await Promise.all([1, 2, 3].map(() => Acquisition.retrieve(source, {
+      fetchImpl: async () => {
+        starts.push(Date.now());
+        return response({ message: { items: [] } });
+      }
+    })));
+  } finally {
+    if (previous === undefined) delete process.env.CROSSREF_MAILTO; else process.env.CROSSREF_MAILTO = previous;
+  }
+  assert.equal(starts.length, 3);
+  assert.ok(starts[1] - starts[0] >= 1000, 'second concurrent Crossref request must wait for the public-pool interval');
+  assert.ok(starts[2] - starts[1] >= 1000, 'third concurrent Crossref request must wait for the public-pool interval');
+});
+
+
+test('OpenAlex live retrieval fails fast without a verified API key', async () => {
+  const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.openalex.org/works' };
+  const previous = process.env.OPENALEX_API_KEY;
+  delete process.env.OPENALEX_API_KEY;
+  try {
+    await assert.rejects(Acquisition.retrieve(source, { fetchImpl: globalThis.fetch }), /openalex-api-key-required/);
+  } finally {
+    if (previous !== undefined) process.env.OPENALEX_API_KEY = previous;
+  }
 });

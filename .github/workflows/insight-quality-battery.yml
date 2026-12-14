@@ -20,6 +20,10 @@ jobs:
   insight-quality-battery:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
