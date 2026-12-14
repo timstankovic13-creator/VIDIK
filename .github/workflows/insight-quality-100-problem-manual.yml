@@ -1,6 +1,9 @@
 name: VIDIK 100-Problem Live Capture and Replay
 
 on:
+  push:
+    branches:
+      - diagnostic/replay-field-diff-2026-12-14
   workflow_dispatch:
 
 permissions:
