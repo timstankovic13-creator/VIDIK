@@ -193,3 +193,20 @@ test('gzip corruption and unsupported capture encodings fail closed', async () =
   unsupported.records[0].bodyEncoding = 'br';
   await assert.rejects(createReplayFetch(unsupported)('https://catalogue.example/compressed'), /integrity-check-failed/);
 });
+
+
+test('legacy identity fixtures remain replayable and gzip expansion is bounded by declared limits', async () => {
+  const capture = createRecordingFetch({ fetchImpl: async () => response(200, 'legacy-compatible') });
+  await capture.fetchImpl('https://catalogue.example/legacy');
+  const legacy = capture.exportCapture();
+  delete legacy.records[0].bodyEncoding;
+  delete legacy.records[0].storedBodyByteLength;
+  const replay = createReplayFetch(legacy);
+  assert.equal(await (await replay('https://catalogue.example/legacy')).text(), 'legacy-compatible');
+
+  const compressedCapture = createRecordingFetch({ fetchImpl: async () => response(200, 'z'.repeat(8000)), maxBodyBytes: 9000 });
+  await compressedCapture.fetchImpl('https://catalogue.example/bomb');
+  const bounded = compressedCapture.exportCapture();
+  bounded.records[0].bodyByteLength = 8000000;
+  await assert.rejects(createReplayFetch(bounded)('https://catalogue.example/bomb'), /integrity-check-failed/);
+});
