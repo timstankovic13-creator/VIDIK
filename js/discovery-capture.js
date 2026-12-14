@@ -96,10 +96,11 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
       // Store the smaller of the original bytes and a gzip representation. The
       // per-response limit remains a raw-byte safety bound; the aggregate budget
       // applies to the actual persisted payload, not the uncompressed response.
-      const compressed = zlib.gzipSync(bytes);
-      const useGzip = compressed.length < bytes.length;
+      const withinRawLimit = bytes.length <= maxBodyBytes;
+      const compressed = withinRawLimit ? zlib.gzipSync(bytes) : null;
+      const useGzip = Boolean(compressed && compressed.length < bytes.length);
       const storedBody = useGzip ? compressed : bytes;
-      const withinLimits = bytes.length <= maxBodyBytes && storedBytes + storedBody.length <= maxTotalBytes;
+      const withinLimits = withinRawLimit && storedBytes + storedBody.length <= maxTotalBytes;
       record.replayable = withinLimits;
       if (withinLimits) {
         record.bodyEncoding = useGzip ? 'gzip' : 'identity';
@@ -168,11 +169,17 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     let storedBody;
     let bytes;
     try {
+      const maxReplayBodyBytes = Number.isSafeInteger(capture.limits?.maxBodyBytes)
+        ? capture.limits.maxBodyBytes
+        : DEFAULT_MAX_BODY_BYTES;
+      if (!Number.isSafeInteger(record.bodyByteLength) || record.bodyByteLength < 0 || record.bodyByteLength > maxReplayBodyBytes) {
+        throw new Error('replay-body-limit-exceeded');
+      }
       storedBody = Buffer.from(record.bodyBase64 || '', 'base64');
       if (record.storedBodyByteLength !== undefined && storedBody.length !== record.storedBodyByteLength) {
         throw new Error('stored-length-mismatch');
       }
-      if (record.bodyEncoding === 'gzip') bytes = zlib.gunzipSync(storedBody);
+      if (record.bodyEncoding === 'gzip') bytes = zlib.gunzipSync(storedBody, { maxOutputLength: record.bodyByteLength + 1 });
       else if (record.bodyEncoding === undefined || record.bodyEncoding === 'identity') bytes = storedBody;
       else throw new Error('unsupported-body-encoding');
     } catch {
