@@ -2,8 +2,52 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
+
+function benchmarkResultDigest(results) {
+  const canonical = results.map(result => ({
+    workspace: result.workspace,
+    jurisdiction: result.jurisdiction,
+    problem: result.problem,
+    candidateCount: result.candidateCount,
+    actionableCount: result.actionableCount,
+    titleOnlyActionableCount: result.titleOnlyActionableCount,
+    descriptionSupportedActionableCount: result.descriptionSupportedActionableCount,
+    expectedClassHits: result.expectedClassHits,
+    expectedFamilyHits: result.expectedFamilyHits,
+    expectedFamilyCoverage: result.expectedFamilyCoverage,
+    relevantCount: result.relevantCount,
+    productionRelevantCount: result.productionRelevantCount,
+    candidateQualityDefects: result.candidateQualityDefects,
+    interventionFamilies: result.interventionFamilies,
+    topCandidates: result.topCandidates,
+    evidenceLeads: result.evidenceLeads,
+    independentEvidenceSources: result.independentEvidenceSources,
+    evidenceComplete: result.evidenceComplete,
+    grade: result.grade,
+    discoveryState: result.discoveryState,
+    discoveryStages: {
+      sourceCount: result.discoveryStages.sourceCount,
+      queryAttempts: result.discoveryStages.queryAttempts,
+      retrievalFailures: result.discoveryStages.retrievalFailures,
+      failedSources: result.discoveryStages.failedSources,
+      sourceFailureClasses: result.discoveryStages.sourceFailureClasses,
+      successfulQueriesWithNoRecords: result.discoveryStages.successfulQueriesWithNoRecords,
+      catalogQueries: result.discoveryStages.catalogQueries,
+      catalogRecordsConsidered: result.discoveryStages.catalogRecordsConsidered,
+      catalogRecordsWithCandidates: result.discoveryStages.catalogRecordsWithCandidates,
+      catalogExtractedCandidates: result.discoveryStages.catalogExtractedCandidates,
+      catalogRejectedByRelevance: result.discoveryStages.catalogRejectedByRelevance,
+      extractionRejections: result.discoveryStages.extractionRejections
+    }
+  }));
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
 
 const CASES = [
   // Municipal / public sector
@@ -135,6 +179,49 @@ function termsFor(problem) {
 function candidateRelevant(problem, candidate, workspace) {
   return interventionMatchesProblem(problem, candidate, workspace);
 }
+
+function summarizeProviderFailures(sourceSearches = []) {
+  const summary = {};
+  for (const search of sourceSearches) {
+    const provider = String(search.sourceId || 'unknown');
+    for (const attempt of search.attempts || []) {
+      if (attempt.status !== 'search-failed') continue;
+      const entry = summary[provider] || (summary[provider] = {
+        failures: 0, statusCounts: {}, reasonCounts: {},
+        retryAfterCount: 0, maxRetryAfterMs: 0
+      });
+      entry.failures += 1;
+      const status = String(attempt.failureStatus ?? 'unknown');
+      entry.statusCounts[status] = (entry.statusCounts[status] || 0) + 1;
+      const reason = String(attempt.providerReason || attempt.failureReason || 'unknown').slice(0, 160);
+      entry.reasonCounts[reason] = (entry.reasonCounts[reason] || 0) + 1;
+      if (Number.isFinite(attempt.retryAfterMs)) {
+        entry.retryAfterCount += 1;
+        entry.maxRetryAfterMs = Math.max(entry.maxRetryAfterMs, attempt.retryAfterMs);
+      }
+    }
+  }
+  return summary;
+}
+
+test('provider failure diagnostics preserve source, HTTP status, reason, and retry-after without retaining request URLs', () => {
+  const summary = summarizeProviderFailures([
+    { sourceId: 'openalex-works', attempts: [
+      { status: 'search-failed', failureStatus: 429, providerReason: 'daily budget exceeded', retryAfterMs: 3600000, url: 'https://secret.example/?token=hidden' },
+      { status: 'search-failed', failureStatus: 503, failureReason: 'upstream-http:503' }
+    ] },
+    { sourceId: 'crossref-works', attempts: [
+      { status: 'search-failed', failureStatus: 429, providerReason: 'rate limit' }
+    ] }
+  ]);
+  assert.equal(summary['openalex-works'].failures, 2);
+  assert.equal(summary['openalex-works'].statusCounts['429'], 1);
+  assert.equal(summary['openalex-works'].reasonCounts['daily budget exceeded'], 1);
+  assert.equal(summary['openalex-works'].retryAfterCount, 1);
+  assert.equal(summary['openalex-works'].maxRetryAfterMs, 3600000);
+  assert.equal(summary['crossref-works'].failures, 1);
+  assert.equal(JSON.stringify(summary).includes('secret.example'), false);
+});
 
 test('unified discovery planner preserves historical recall, family, class, taxonomy, and mechanism lanes within one source budget', () => {
   const discoveryModule = require('../js/source-driven-intervention-discovery');
@@ -347,8 +434,24 @@ async function mapWithConcurrency(items, limit, worker) {
 }
 
 test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce inspectable, governed decision intelligence', async () => {
+  const capturePath = process.env.VIDIK_DISCOVERY_CAPTURE_PATH;
+  const replayPath = process.env.VIDIK_DISCOVERY_REPLAY_PATH;
+  assert.ok(!(capturePath && replayPath), 'capture and replay modes cannot be enabled together');
+  let capture = null;
+  let replayFixture = null;
+  let fetchImpl;
+  if (replayPath) {
+    replayFixture = JSON.parse(await fs.readFile(replayPath, 'utf8'));
+    fetchImpl = createReplayFetch(replayFixture);
+  } else if (capturePath) {
+    // The full 100-problem run is captured with per-response gzip compression.
+    // The aggregate budget applies to persisted bytes; oversized or incompressible
+    // responses still fail closed and cannot be represented as a complete fixture.
+    capture = createRecordingFetch({ maxBodyBytes: 16 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 });
+    fetchImpl = capture.fetchImpl;
+  }
   const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => {
-    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5 });
+    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
     assert.ok(discovery.sourceSearches.length > 0, workspace + ': no source searches for ' + problem);
@@ -392,6 +495,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       retrievalFailures: sourceAttempts.filter(attempt => attempt.status === 'search-failed').length,
       failedSources: discovery.sourceSearches.filter(search => search.status === 'search-failed').map(search => search.sourceId),
       sourceFailureClasses,
+      providerFailureDiagnostics: summarizeProviderFailures(discovery.sourceSearches),
       successfulQueriesWithNoRecords: sourceAttempts.filter(attempt => attempt.status !== 'search-failed' && attempt.recordsConsidered === 0).length,
       catalogQueries: catalogAttempts.length,
       catalogRecordsConsidered: catalogAttempts.reduce((sum, attempt) => sum + (attempt.recordsConsidered || 0), 0),
@@ -408,7 +512,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 
     let evidence = null;
     if (candidates[0]) {
-      evidence = await discoverCandidateUniverseEvidence({ problem, candidates, rows: 3, maxCandidates: 2 });
+      evidence = await discoverCandidateUniverseEvidence({ problem, candidates, rows: 3, maxCandidates: 2, fetchImpl });
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
       assert.ok(evidence.candidateEvidence.every(result => result.sourceSearches.length >= 2));
@@ -468,8 +572,16 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     for (const [failureClass, count] of Object.entries(result.discoveryStages.sourceFailureClasses)) {
       total.sourceFailureClasses[failureClass] = (total.sourceFailureClasses[failureClass] || 0) + count;
     }
+    for (const [provider, diagnostics] of Object.entries(result.discoveryStages.providerFailureDiagnostics)) {
+      const aggregate = total.providerFailureDiagnostics[provider] || (total.providerFailureDiagnostics[provider] = { failures: 0, statusCounts: {}, reasonCounts: {}, retryAfterCount: 0, maxRetryAfterMs: 0 });
+      aggregate.failures += diagnostics.failures;
+      aggregate.retryAfterCount += diagnostics.retryAfterCount;
+      aggregate.maxRetryAfterMs = Math.max(aggregate.maxRetryAfterMs, diagnostics.maxRetryAfterMs);
+      for (const [status, count] of Object.entries(diagnostics.statusCounts)) aggregate.statusCounts[status] = (aggregate.statusCounts[status] || 0) + count;
+      for (const [reason, count] of Object.entries(diagnostics.reasonCounts)) aggregate.reasonCounts[reason] = (aggregate.reasonCounts[reason] || 0) + count;
+    }
     return total;
-  }, { sourceCount: 0, queryAttempts: 0, retrievalFailures: 0, successfulQueriesWithNoRecords: 0, catalogQueries: 0, catalogRecordsConsidered: 0, catalogRecordsWithCandidates: 0, catalogExtractedCandidates: 0, catalogRejectedByRelevance: 0, extractionRejections: {}, sourceFailureClasses: {} });
+  }, { sourceCount: 0, queryAttempts: 0, retrievalFailures: 0, successfulQueriesWithNoRecords: 0, catalogQueries: 0, catalogRecordsConsidered: 0, catalogRecordsWithCandidates: 0, catalogExtractedCandidates: 0, catalogRejectedByRelevance: 0, extractionRejections: {}, sourceFailureClasses: {}, providerFailureDiagnostics: {} });
   stageTotals.averageQueriesPerProblem = Number((stageTotals.queryAttempts / results.length).toFixed(2));
   stageTotals.casesWithAllQueriesFailed = results.filter(result => result.discoveryStages.queryAttempts > 0 && result.discoveryStages.retrievalFailures === result.discoveryStages.queryAttempts).length;
   stageTotals.casesWithCatalogRecordsButNoExtraction = results.filter(result => result.discoveryStages.catalogRecordsConsidered > 0 && result.discoveryStages.catalogExtractedCandidates === 0).length;
@@ -477,6 +589,36 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 
   assert.equal(results.length, CASES.length);
   assert.ok(results.every(r => r.grade !== undefined));
+  if (capture) {
+    const destination = path.resolve(capturePath);
+    await fs.mkdir(path.dirname(destination), { recursive: true });
+    const fixture = capture.exportCapture({
+      benchmark: 'VIDIK Insight Quality Battery v2 — 100-problem generalization',
+      baseline: 'Data.gov v4 and provider-paced acquisition baseline',
+      commit: process.env.GITHUB_SHA || null,
+      nodeVersion: process.version,
+      benchmarkResultSha256: benchmarkResultDigest(results)
+    });
+    const omissionCounts = fixture.records.reduce((counts, record) => {
+      if (!record.replayable) counts[record.omissionReason || 'unknown'] = (counts[record.omissionReason || 'unknown'] || 0) + 1;
+      return counts;
+    }, {});
+    console.log(JSON.stringify({ discoveryCaptureDiagnostic: true, complete: fixture.complete, records: fixture.records.length, limits: fixture.limits, storedBodyBytes: fixture.storedBodyBytes, droppedRecords: fixture.droppedRecords, omissionCounts, omittedExamples: fixture.records.filter(record => !record.replayable).slice(0, 5).map(record => ({ sequence: record.sequence, bodyByteLength: record.bodyByteLength, omissionReason: record.omissionReason, host: (() => { try { return new URL(record.url).host; } catch { return 'invalid-url'; } })() })) }));
+    assert.equal(fixture.complete, true, 'live discovery capture must be complete before replay');
+    assert.equal(fixture.droppedRecords, 0, 'live discovery capture must not drop records');
+    await fs.writeFile(destination, JSON.stringify(fixture), { mode: 0o600 });
+    console.log(JSON.stringify({ discoveryCapture: destination, complete: fixture.complete, records: fixture.records.length, storedBodyBytes: fixture.storedBodyBytes, droppedRecords: fixture.droppedRecords, omissionCounts }));
+  }
+  if (replayPath) {
+    const report = fetchImpl.replayReport();
+    const expectedDigest = replayFixture.metadata?.benchmarkResultSha256;
+    assert.match(String(expectedDigest || ''), /^[a-f0-9]{64}$/, 'capture fixture is missing its benchmark result digest');
+    assert.equal(benchmarkResultDigest(results), expectedDigest, 'deterministic replay benchmark output differs from the captured run');
+    // Some providers expose optional/retry branches that may not be traversed on
+    // replay. Every request actually made must still match a captured response;
+    // the result digest is the strict determinism contract, not unused queue count.
+    console.log(JSON.stringify({ discoveryReplay: report, benchmarkResultSha256: expectedDigest }));
+  }
   // Quality grades are findings, not pass/fail assertions. A zero-STRONG result is intentionally reportable evidence that the insight layer needs work.
   console.log(JSON.stringify({
     battery: 'VIDIK Insight Quality Battery v2 — 100-problem generalization',

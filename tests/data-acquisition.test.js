@@ -69,13 +69,25 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(timedOutSignal.aborted, true);
   let delayedQueueReleaseCalled = false;
   let queuedFetchCalled = false;
+  await Acquisition.retrieve(source, {
+    requestTimeoutMs: 10,
+    providerQueueTimeoutMs: 100,
+    providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { delayedQueueReleaseCalled = true; }), 30)),
+    fetchImpl: async () => { queuedFetchCalled = true; return fakeFetch(); }
+  });
+  assert.strictEqual(queuedFetchCalled, true, 'queue wait must not inherit the much shorter upstream request timeout');
+  assert.strictEqual(delayedQueueReleaseCalled, true, 'a successfully acquired provider slot must be released');
+
+  delayedQueueReleaseCalled = false;
+  queuedFetchCalled = false;
   await assert.rejects(Acquisition.retrieve(source, {
     requestTimeoutMs: 10,
+    providerQueueTimeoutMs: 10,
     providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { delayedQueueReleaseCalled = true; }), 30)),
     fetchImpl: async () => { queuedFetchCalled = true; return fakeFetch(); }
   }), /provider-request-queue-timeout/);
   await new Promise(resolve => setTimeout(resolve, 40));
-  assert.strictEqual(queuedFetchCalled, false, 'a request must not start after its provider queue deadline');
+  assert.strictEqual(queuedFetchCalled, false, 'a request must not start after its explicit provider queue deadline');
   assert.strictEqual(delayedQueueReleaseCalled, true, 'a timed-out queued slot must release when its predecessor clears');
   const providerClock = { value: 0 };
   const providerWaits = [];
@@ -91,5 +103,26 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   releaseSecondOpenAlex();
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
+  const cooldownState = new Map();
+  let rateLimitedFetchCalls = 0;
+  const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
+  const rateLimitedFetch = async () => {
+    rateLimitedFetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: key => key.toLowerCase() === 'retry-after' ? '120' : null }, text: async () => JSON.stringify({ error: { message: 'daily budget exhausted' } }), arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, 120000);
+    assert.equal(error.providerReason, 'daily budget exhausted');
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.equal(error.status, 429);
+    assert.ok(error.retryAfterMs > 0);
+    assert.equal(error.providerReason, 'daily budget exhausted');
+    return true;
+  });
+  assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

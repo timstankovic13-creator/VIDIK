@@ -32,7 +32,7 @@ test('Insight Quality gates run before expensive downstream certification', () =
   const fast = position('Insight Quality fast preflight');
   const universe = position('Intervention universe hardening');
   const relevance = position('Intervention relevance scenario battery');
-  const battery = position('Insight Quality Battery (60 real-world decision problems)');
+  const battery = position('Insight Quality Battery — live 100-problem capture and deterministic replay');
   const evidence = position('Evidence sufficiency hardening');
   assert.ok(fast >= 0 && universe >= 0 && relevance >= 0 && battery >= 0 && evidence >= 0);
   assert.ok(fast < universe && universe < relevance && relevance < battery && battery < evidence);
