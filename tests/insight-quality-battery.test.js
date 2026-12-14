@@ -9,7 +9,7 @@ const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = r
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
 
-function benchmarkResultDigest(results) {
+function benchmarkResultEntries(results) {
   const canonical = results.map(result => ({
     workspace: result.workspace,
     jurisdiction: result.jurisdiction,
@@ -46,8 +46,7 @@ function benchmarkResultDigest(results) {
       extractionRejections: result.discoveryStages.extractionRejections
     }
   }));
-  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
-}
+  return canonical.map((entry, index) => ({\n    key: [entry.workspace, entry.jurisdiction, entry.problem].join('|'),\n    sha256: crypto.createHash('sha256').update(JSON.stringify(entry)).digest('hex')\n  }));\n}\n\nfunction benchmarkResultDigest(results) {\n  return crypto.createHash('sha256').update(JSON.stringify(benchmarkResultEntries(results))).digest('hex');\n}
 
 const CASES = [
   // Municipal / public sector
@@ -597,7 +596,8 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       baseline: 'Data.gov v4 and provider-paced acquisition baseline',
       commit: process.env.GITHUB_SHA || null,
       nodeVersion: process.version,
-      benchmarkResultSha256: benchmarkResultDigest(results)
+      benchmarkResultSha256: benchmarkResultDigest(results),
+      benchmarkCaseDigests: benchmarkResultEntries(results)
     });
     const omissionCounts = fixture.records.reduce((counts, record) => {
       if (!record.replayable) counts[record.omissionReason || 'unknown'] = (counts[record.omissionReason || 'unknown'] || 0) + 1;
@@ -613,7 +613,18 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     const report = fetchImpl.replayReport();
     const expectedDigest = replayFixture.metadata?.benchmarkResultSha256;
     assert.match(String(expectedDigest || ''), /^[a-f0-9]{64}$/, 'capture fixture is missing its benchmark result digest');
-    assert.equal(benchmarkResultDigest(results), expectedDigest, 'deterministic replay benchmark output differs from the captured run');
+    const actualDigest = benchmarkResultDigest(results);
+    if (actualDigest !== expectedDigest) {
+      const expectedCases = replayFixture.metadata?.benchmarkCaseDigests || [];
+      const actualCases = benchmarkResultEntries(results);
+      const expectedByKey = new Map(expectedCases.map(item => [item.key, item.sha256]));
+      const actualByKey = new Map(actualCases.map(item => [item.key, item.sha256]));
+      const differingCases = [...new Set([...expectedByKey.keys(), ...actualByKey.keys()])]
+        .filter(key => expectedByKey.get(key) !== actualByKey.get(key))
+        .map(key => ({ key, expected: expectedByKey.get(key) || null, actual: actualByKey.get(key) || null }));
+      console.error(JSON.stringify({ replayDigestMismatch: true, expectedDigest, actualDigest, differingCaseCount: differingCases.length, differingCases: differingCases.slice(0, 25) }));
+    }
+    assert.equal(actualDigest, expectedDigest, 'deterministic replay benchmark output differs from the captured run');
     // Some providers expose optional/retry branches that may not be traversed on
     // replay. Every request actually made must still match a captured response;
     // the result digest is the strict determinism contract, not unused queue count.
