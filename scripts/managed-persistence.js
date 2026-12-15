@@ -55,7 +55,7 @@ function createManagedPersistence(options = {}) {
   return {
     identity,
 
-    async verifySourceCatalogue({ sources = SOURCE_REGISTRY } = {}) {
+    async verifySourceCatalogue({ sources = SOURCE_REGISTRY.filter(source => source.enabled !== false) } = {})
       return withTenantTransaction(pool, identityInput, async client => {
         const result = await client.query(
           `SELECT source_id, provider, jurisdiction, domain, access_method, endpoint_origin, license

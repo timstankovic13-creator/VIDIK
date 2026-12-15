@@ -62,6 +62,7 @@ const SOURCE_REGISTRY = Object.freeze([
     sourceId: 'au-open-data-program-discovery', provider: 'Australian Government Data Catalogue', jurisdiction: 'AU',
     domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'ckan-action-api',
     url: 'https://data.gov.au/data/api/3/action/package_search?q=',
+    enabled: false, disabledReason: 'HTTP 503 for all 51 requests in the last certified 100-problem capture; re-enable only after live health validation.',
     discoveryTags: ['municipal','state','programs','services','health','safety','transport','housing','environment','crime','employment','education','business']
   },
   {
@@ -163,7 +164,7 @@ function sourceRegistry({domains = DATA_DOMAINS, tags = [], jurisdiction = null}
   const wanted = new Set(domains);
   const tagSet = new Set(tags.map(tag => String(tag).toLowerCase()));
   return rankSources(SOURCE_REGISTRY.filter(source =>
-    wanted.has(source.domain) &&
+    source.enabled !== false && wanted.has(source.domain) &&
     (!jurisdiction || source.jurisdiction === jurisdiction || source.jurisdiction === 'international' ||
       (jurisdiction === 'AU' && ['ACT','NSW','NT','QLD','SA','TAS','VIC','WA'].includes(source.jurisdiction))) &&
     (!tagSet.size || source.discoveryTags.some(tag => tagSet.has(tag.toLowerCase())))
