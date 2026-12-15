@@ -201,6 +201,9 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     }
     return responseAdapter(record, bytes);
   };
+  // The replay fixture is authoritative for each request outcome. Do not let
+  // live provider cooldown state suppress another captured scoped response.
+  Object.defineProperty(replayFetch, 'isDiscoveryReplay', { value: true });
   replayFetch.replayReport = () => ({
     totalRecords: capture.records.length,
     consumedRecords,
