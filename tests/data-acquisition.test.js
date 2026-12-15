@@ -185,7 +185,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.deepStrictEqual(replayFetch.replayReport(), { totalRecords: 2, consumedRecords: 2, remainingRecords: 0, complete: true });
   let replaySlotCalls = 0;
   const pacingCapture = createRecordingFetch({
-    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => Buffer.from('replay-pacing').buffer })
+    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => { const bytes = Buffer.from('replay-pacing'); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } })
   });
   await pacingCapture.fetchImpl('https://catalogue.example/replay-pacing');
   const pacingReplay = createReplayFetch(pacingCapture.exportCapture());
