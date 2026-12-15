@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { SOURCE_REGISTRY } = require('../js/source-registry');
-const { selectInterventionSources, buildCkanSearchUrl, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { selectInterventionSources, buildCkanSearchUrl, discoverSourceDrivenInterventions, sourceMatchesJurisdiction } = require('../js/source-driven-intervention-discovery');
 
 test('Australian state catalogues are selected only for Australia and use CKAN URLs', () => {
   const au = selectInterventionSources({ problem: 'improve rural healthcare access', jurisdiction: 'AU' });
@@ -16,6 +16,12 @@ test('Australian state catalogues are selected only for Australia and use CKAN U
   assert.ok(buildCkanSearchUrl(vic, 'rural healthcare').includes('discover.data.vic.gov.au'));
   const ca = selectInterventionSources({ problem: 'improve rural healthcare access', jurisdiction: 'CA' });
   assert.equal(ca.some(source => ['sa-open-data-program-discovery','vic-open-data-program-discovery'].includes(source.sourceId)), false);
+});
+
+test('disabled federal catalogue cannot be reintroduced through explicit source lists', () => {
+  const disabled = SOURCE_REGISTRY.find(source => source.sourceId === 'au-open-data-program-discovery');
+  assert.ok(disabled && disabled.enabled === false);
+  assert.equal(sourceMatchesJurisdiction(disabled, 'AU'), false);
 });
 
 test('Australian catalogue discovery is capped and rejects uncleared package licences before extraction', async () => {
