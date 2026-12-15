@@ -2,9 +2,6 @@ name: VIDIK 100-Problem Live Capture and Replay
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - fix/provider-cooldown-recording-fetch-2026-12-14
 permissions:
   contents: read
 
