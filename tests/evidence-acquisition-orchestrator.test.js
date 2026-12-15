@@ -2,6 +2,7 @@
 const assert = require('assert');
 const { acquireDecisionEvidence, buildEvidenceAcquisitionTasks, buildQuantitativeAcquisitionTasks, buildGovernedDiscoveryPlan, buildInterventionUniverseSources, buildDiscoveryQueries, CORE_REQUIRED_DOMAINS } = require('../js/evidence-acquisition-orchestrator');
 const { CANDIDATE_REGISTRY } = require('../js/intervention-discovery');
+const { buildAusTenderDateSource } = require('../js/austender-ocds');
 
 function response(body, contentType='text/html') { const bytes=Buffer.from(body); return {status:200,ok:true,headers:{get(name){return name.toLowerCase()==='content-type'?contentType:String(bytes.length);}},arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)}; }
 
@@ -29,9 +30,14 @@ function response(body, contentType='text/html') { const bytes=Buffer.from(body)
 
   const localSource={url:'https://city.example/local',provider:'Test City',jurisdiction:'Ottawa',domain:'local-baseline',tier:'official_publication',observation:{value:123,unit:'people',period:'2026-01-01',asOf:'2026-01-01',aggregation:'point-in-time',extractionMethod:'test'}};
   const causalSource={url:'https://research.example/effect',provider:'Independent Research',jurisdiction:'Canada',domain:'causal-evidence',tier:'independent_causal_research',evidence:{id:'test-effect',estimate:0.25,unit:'absolute risk difference',asOf:'2026-01-01',uncertainty:{low:0.1,high:0.4},provenance:'test causal record'}};
-  const fakeFetch=async url=>{if(url.includes('package_search'))return response(JSON.stringify({result:{results:[{id:'external-violence-program',title:'Community violence prevention',type:'program',tags:['violent-crime'],category:'public-safety'},{id:'external-unmatched-program',title:'Coastal flood barrier initiative',type:'program',tags:['flooding'],category:'environment'}]}}),'application/json'); return response(url.includes('effect')?'causal evidence snapshot':'local baseline snapshot');};
-  const result=await acquireDecisionEvidence({objective:'reduce harm',problem:'reduce violent crime',geography:'Ottawa',localSource,causalSources:[causalSource],candidateRegistry:CANDIDATE_REGISTRY,evidenceIndex:{},fetchImpl:fakeFetch,now:new Date('2026-09-12T00:00:00Z')});
+  const fakeFetch=async url=>{if(url.includes('api.tenders.gov.au'))return response(JSON.stringify({releases:[{id:'CN-TEST',date:'2026-09-01T12:00:00Z',buyer:{name:'Test Agency'},tender:{title:'Street lighting upgrade'},awards:[{value:{amount:125000,currency:'AUD'},suppliers:[{id:'ABN-1',name:'Test Supplier'}]}]}]}),'application/json'); if(url.includes('package_search'))return response(JSON.stringify({result:{results:[{id:'external-violence-program',title:'Community violence prevention',type:'program',tags:['violent-crime'],category:'public-safety'},{id:'external-unmatched-program',title:'Coastal flood barrier initiative',type:'program',tags:['flooding'],category:'environment'}]}}),'application/json'); return response(url.includes('effect')?'causal evidence snapshot':'local baseline snapshot');};
+  const result=await acquireDecisionEvidence({objective:'reduce harm',problem:'reduce violent crime',geography:'Ottawa',localSource,causalSources:[causalSource],candidateRegistry:CANDIDATE_REGISTRY,evidenceIndex:{},procurementSources:[buildAusTenderDateSource({from:'2026-09-01T00:00:00Z',to:'2026-09-02T00:00:00Z'})],fetchImpl:fakeFetch,now:new Date('2026-09-12T00:00:00Z')});
   assert.strictEqual(result.records.length,2);
+  assert.equal(result.procurementRecords.length, 1);
+  assert.equal(result.procurementRecords[0].valueAmount, 125000);
+  assert.equal(result.procurementRecords[0].suppliers[0].name, 'Test Supplier');
+  assert.equal(result.procurementRecords[0].evidenceRole, 'procurement-context');
+  assert.equal(result.procurementRecords[0].outcomeEvidence, false);
   assert(result.interventionUniverse.some(x=>x.id==='violence-interruption'));
   assert(result.interventionUniverse.some(x=>x.id==='external-violence-program'));
   assert(result.governedInterventionSources.length>=2); assert(result.governedInterventionSources.every(source=>source.discoveryQuery));
