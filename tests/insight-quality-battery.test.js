@@ -398,6 +398,7 @@ async function mapWithConcurrency(items, limit, worker) {
 test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce inspectable, governed decision intelligence', async () => {
   const capturePath = process.env.VIDIK_DISCOVERY_CAPTURE_PATH;
   const replayPath = process.env.VIDIK_DISCOVERY_REPLAY_PATH;
+  const captureJournalPath = process.env.VIDIK_DISCOVERY_CAPTURE_JOURNAL_PATH;
   assert.ok(!(capturePath && replayPath), 'capture and replay modes cannot be enabled together');
   let capture = null;
   let replayFixture = null;
@@ -409,7 +410,19 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     // The full 100-problem run is captured with per-response gzip compression.
     // The aggregate budget applies to persisted bytes; oversized or incompressible
     // responses still fail closed and cannot be represented as a complete fixture.
-    capture = createRecordingFetch({ maxBodyBytes: 16 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 });
+    if (captureJournalPath) {
+      await fs.mkdir(path.dirname(captureJournalPath), { recursive: true });
+      await fs.rm(captureJournalPath, { force: true });
+    }
+    let journalWrites = Promise.resolve();
+    capture = createRecordingFetch({
+      maxBodyBytes: 16 * 1024 * 1024,
+      maxTotalBytes: 128 * 1024 * 1024,
+      onRecord: captureJournalPath ? record => {
+        journalWrites = journalWrites.then(() => fs.appendFile(captureJournalPath, JSON.stringify(record) + '\\n', { mode: 0o600 }));
+        return journalWrites;
+      } : null
+    });
     fetchImpl = capture.fetchImpl;
   }
   const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => {
