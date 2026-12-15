@@ -43,6 +43,9 @@ test('Insight Quality fast contracts gate PR checks while live 100-problem captu
   assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_PATH=.*insight-quality-battery/);
   assert.match(manualWorkflow, /actions\/upload-artifact@v4/);
   assert.match(manualWorkflow, /if:\s*always\(\)/);
-  assert.match(manualWorkflow, /path:\s*\/tmp\/vidik-discovery-capture\.json/);
-  assert.match(manualWorkflow, /retention-days:\s*2/);
+  assert.match(manualWorkflow, /\/tmp\/vidik-discovery-capture\.json/);
+  assert.match(manualWorkflow, /retention-days:\s*7/);
+  assert.match(manualWorkflow, /capture:\n[\s\S]*?replay:\n\s+needs: capture/);
+  assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_JOURNAL_PATH=/);
+  assert.match(manualWorkflow, /finalize-discovery-capture-journal\.js/);
 });
