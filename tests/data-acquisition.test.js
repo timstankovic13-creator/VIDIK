@@ -172,12 +172,21 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     jurisdiction: 'international', domain: 'causal-evidence',
     tier: 'independent_causal_research', sourceId: 'crossref-works'
   };
-  await assert.rejects(withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl })), error => error.message === 'upstream-http:429');
-  await assert.rejects(withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl })), error => error.message === 'provider-cooldown-active');
+  const liveReplaySlot = Acquisition.createProviderRequestSlot({ intervalMs: 1 });
+  const liveCooldownResults = await Promise.allSettled([
+    withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl, providerRequestSlot: liveReplaySlot })),
+    withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl, providerRequestSlot: liveReplaySlot }))
+  ]);
+  assert.equal(liveCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
+  assert.equal(liveCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
   assert.equal(replayNetworkCalls, 1, 'live capture must suppress later requests during a provider cooldown');
   const replayFetch = createReplayFetch(replayCapture.exportCapture());
-  await assert.rejects(withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayFetch })), error => error.message === 'upstream-http:429');
-  await assert.rejects(withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayFetch })), error => error.message === 'provider-cooldown-active');
+  const replayCooldownResults = await Promise.allSettled([
+    withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayFetch })),
+    withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayFetch }))
+  ]);
+  assert.equal(replayCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
+  assert.equal(replayCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
   assert.deepStrictEqual(replayFetch.replayReport(), { totalRecords: 1, consumedRecords: 1, remainingRecords: 0, complete: true });
   let replaySlotCalls = 0;
   const pacingCapture = createRecordingFetch({
