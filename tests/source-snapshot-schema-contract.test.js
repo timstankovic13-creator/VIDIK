@@ -29,7 +29,7 @@ assert.ok(sql.includes("'https://api.tenders.gov.au'"), 'AusTender endpoint orig
 assert.ok(sql.includes("'CC BY 3.0 AU (Approach to Market materials excluded)'"), 'AusTender licence scope must preserve the ATM exclusion');
 assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian catalogue must be seeded');
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
-assert.match(sql, /'openalex-works'[\\s\\S]*'env:OPENALEX_API_KEY'/);
-assert.match(sql, /'us-open-data-program-discovery'[\\s\\S]*'env:DATAGOV_API_KEY'/);
+assert.ok(sql.includes("'openalex-works'") && sql.includes("'env:OPENALEX_API_KEY'"), 'OpenAlex secret reference must be seeded without storing the secret');
+assert.ok(sql.includes("'us-open-data-program-discovery'") && sql.includes("'env:DATAGOV_API_KEY'"), 'Data.gov secret reference must be seeded without storing the secret');
 
 console.log('source-snapshot-schema-contract.test.js: PASS');
