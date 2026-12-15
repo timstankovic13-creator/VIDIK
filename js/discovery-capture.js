@@ -72,7 +72,7 @@ function responseAdapter(record, suppliedBytes = null) {
   };
 }
 
-function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES, maxRecords = DEFAULT_MAX_RECORDS, now = () => new Date().toISOString() } = {}) {
+function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES, maxRecords = DEFAULT_MAX_RECORDS, now = () => new Date().toISOString(), onRecord = null } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('discovery-capture-fetch-required');
   for (const [name, value] of Object.entries({ maxBodyBytes, maxTotalBytes, maxRecords })) {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error('discovery-capture-limit-invalid:' + name);
@@ -80,7 +80,16 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
   const records = [];
   let storedBytes = 0;
   let droppedRecords = 0;
+  let persistenceFailures = 0;
   let nextSequence = 0;
+  async function persistRecord(record) {
+    if (typeof onRecord !== 'function') return;
+    try { await onRecord({ ...record }); }
+    catch (error) {
+      persistenceFailures += 1;
+      record.persistenceError = String(error?.message || error).slice(0, 500);
+    }
+  }
 
   async function recordingFetch(input, init = {}) {
     const request = requestDetails(input, init);
@@ -122,11 +131,13 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
         record.omissionReason = bytes.length > maxBodyBytes ? 'response-body-limit-exceeded' : 'capture-total-byte-budget-exceeded';
       }
       records.push(record);
+      await persistRecord(record);
       return responseAdapter(record, bytes);
     } catch (error) {
       record.error = { name: String(error?.name || 'Error'), message: String(error?.message || error) };
       record.replayable = true;
       records.push(record);
+      await persistRecord(record);
       throw error;
     }
   }
@@ -140,7 +151,8 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
         limits: { maxBodyBytes, maxTotalBytes, maxRecords },
         storedBodyBytes: storedBytes,
         droppedRecords,
-        complete: droppedRecords === 0 && records.every(record => record.replayable),
+        persistenceFailures,
+        complete: droppedRecords === 0 && persistenceFailures === 0 && records.every(record => record.replayable),
         records: records.slice().sort((a, b) => a.sequence - b.sequence).map(record => ({ ...record }))
       };
     }
