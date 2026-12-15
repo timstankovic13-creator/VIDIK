@@ -38,9 +38,9 @@ test('Insight Quality fast contracts gate PR checks while live 100-problem captu
   const evidence = position('Evidence sufficiency hardening');
   assert.ok(fast >= 0 && universe >= 0 && relevance >= 0 && contracts >= 0 && evidence >= 0);
   assert.ok(fast < universe && universe < relevance && relevance < contracts && contracts < evidence);
-  assert.doesNotMatch(workflow, /VIDIK_DISCOVERY_CAPTURE_PATH=.*insight-quality-battery/);
+  assert.doesNotMatch(workflow, /VIDIK_DISCOVERY_CAPTURE_PATH=[\\s\\S]*?node --test tests\\/insight-quality-battery\\.test\\.js/);
   assert.match(manualWorkflow, /workflow_dispatch:/);
-  assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_PATH=.*insight-quality-battery/);
+  assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_PATH=[\\s\\S]*?node --test tests\\/insight-quality-battery\\.test\\.js/);
   assert.match(manualWorkflow, /actions\/upload-artifact@v4/);
   assert.match(manualWorkflow, /if:\s*always\(\)/);
   assert.match(manualWorkflow, /\/tmp\/vidik-discovery-capture\.json/);
