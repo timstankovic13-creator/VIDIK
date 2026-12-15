@@ -142,11 +142,11 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     return { ok: false, status: 429, headers: { get: key => key.toLowerCase() === 'retry-after' ? '120' : null }, text: async () => JSON.stringify({ error: { message: 'concurrent rate limit' } }), arrayBuffer: async () => Buffer.alloc(0) };
   };
   const concurrentCooldowns = new Map();
-  const concurrentSource = { ...rateLimitedSource, url: 'https://api.openalex.org/concurrent-works' };
+  const concurrentSource = { ...rateLimitedSource, url: 'https://api.crossref.org/concurrent-works' };
   const concurrentSlot = Acquisition.createProviderRequestSlot({ intervalMs: 1 });
   const concurrentResults = await Promise.allSettled([
-    Acquisition.retrieve(concurrentSource, { fetchImpl: concurrentFetch, providerCooldowns: concurrentCooldowns, providerRequestSlot: concurrentSlot }),
-    Acquisition.retrieve(concurrentSource, { fetchImpl: concurrentFetch, providerCooldowns: concurrentCooldowns, providerRequestSlot: concurrentSlot })
+    Acquisition.retrieve(concurrentSource, { fetchImpl: concurrentFetch, providerRequestSlot: concurrentSlot }),
+    Acquisition.retrieve(concurrentSource, { fetchImpl: concurrentFetch, providerRequestSlot: concurrentSlot })
   ]);
   assert.equal(concurrentFetchCalls, 1, 'queued requests must not hit a provider after a preceding 429');
   assert.equal(concurrentResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
