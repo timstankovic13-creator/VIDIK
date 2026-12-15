@@ -69,11 +69,11 @@ CREATE TABLE IF NOT EXISTS public.vidik_source_snapshots (
   CHECK (evidence_state <> 'rejected' OR rejection_reason IS NOT NULL)
 );
 
-CREATE INDEX IF NOT EXISTS idx_public.vidik_source_snapshots_tenant_time
+CREATE INDEX IF NOT EXISTS idx_vidik_source_snapshots_tenant_time
   ON public.vidik_source_snapshots(tenant_id, retrieved_at DESC);
-CREATE INDEX IF NOT EXISTS idx_public.vidik_source_snapshots_tenant_source
+CREATE INDEX IF NOT EXISTS idx_vidik_source_snapshots_tenant_source
   ON public.vidik_source_snapshots(tenant_id, source_id, retrieved_at DESC);
-CREATE INDEX IF NOT EXISTS idx_public.vidik_source_snapshots_expiry
+CREATE INDEX IF NOT EXISTS idx_vidik_source_snapshots_expiry
   ON public.vidik_source_snapshots(expires_at) WHERE expires_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.vidik_source_snapshot_payloads (
@@ -101,7 +101,7 @@ CREATE POLICY vidik_snapshot_usage_tenant_isolation ON public.vidik_tenant_snaps
   USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
   WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
 
-DROP POLICY IF EXISTS public.vidik_source_snapshots_tenant_isolation ON public.vidik_source_snapshots;
+DROP POLICY IF EXISTS vidik_source_snapshots_tenant_isolation ON public.vidik_source_snapshots;
 CREATE POLICY vidik_source_snapshots_tenant_isolation ON public.vidik_source_snapshots
   USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
   WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
@@ -121,7 +121,7 @@ CREATE OR REPLACE FUNCTION vidik_store_source_snapshot_payload(
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_tenant_id uuid;
   v_size bigint;
@@ -178,7 +178,7 @@ $$;
 
 -- Keep quota accounting correct when retention deletes payloads.
 CREATE OR REPLACE FUNCTION vidik_release_source_snapshot_payload_quota()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
   UPDATE public.vidik_tenant_snapshot_usage
      SET used_bytes = GREATEST(0, used_bytes - OLD.compressed_bytes),

@@ -18,7 +18,7 @@ section('payload is independently bounded', /CHECK \(octet_length\(compressed_pa
 section('payload uses tenant-composite foreign key', /FOREIGN KEY \(tenant_id, snapshot_id\)[\s\S]*REFERENCES vidik_source_snapshots\(tenant_id, id\)/);
 section('all tenant tables force RLS', /ALTER TABLE vidik_tenant_snapshot_usage FORCE ROW LEVEL SECURITY[\s\S]*ALTER TABLE vidik_source_snapshots FORCE ROW LEVEL SECURITY[\s\S]*ALTER TABLE vidik_source_snapshot_payloads FORCE ROW LEVEL SECURITY/);
 section('quota function is explicit and idempotent', /FUNCTION vidik_store_source_snapshot_payload[\s\S]*vidik-snapshot-payload-hash-mismatch[\s\S]*vidik-snapshot-idempotency-conflict[\s\S]*RETURN false/);
-section('quota exhaustion preserves metadata', /SET payload_state = 'metadata-only'[\s\S]*RETURN false/);
+section('quota writes are privileged and search-path pinned', /FUNCTION vidik_store_source_snapshot_payload[\\s\\S]*SECURITY DEFINER[\\s\\S]*SET search_path = pg_catalog, public/);\nassert.match(sql, /REVOKE ALL ON FUNCTION public\\.vidik_store_source_snapshot_payload\\(uuid, bytea, text\\) FROM PUBLIC/);\nassert.match(sql, /REVOKE ALL ON FUNCTION public\\.vidik_release_source_snapshot_payload_quota\\(\\) FROM PUBLIC/);\nsection('quota exhaustion preserves metadata', /SET payload_state = 'metadata-only'[\s\S]*RETURN false/);
 section('retention releases quota', /FUNCTION vidik_release_source_snapshot_payload_quota[\s\S]*OLD\.compressed_bytes[\s\S]*CREATE TRIGGER vidik_snapshot_payload_quota_release/);
 
 console.log('source-snapshot-schema-contract.test.js: PASS');
