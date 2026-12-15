@@ -30,6 +30,8 @@ assert.ok(sql.includes('"maxWindowDays":1'), 'AusTender query windows must remai
 assert.ok(sql.includes("'CC BY 3.0 AU (Approach to Market materials excluded)'"), 'AusTender licence scope must preserve the ATM exclusion');
 assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian catalogue must be seeded');
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
+const disabledAuRow = sql.split('\\n').find(line => line.includes("'au-open-data-program-discovery'"));
+assert.ok(disabledAuRow && disabledAuRow.includes("'au-data-gov', 'respect', false)"), 'unavailable Australian federal catalogue must be disabled');
 assert.ok(sql.includes("'openalex-works'") && sql.includes("'env:OPENALEX_API_KEY'"), 'OpenAlex secret reference must be seeded without storing the secret');
 assert.ok(sql.includes("'us-open-data-program-discovery'") && sql.includes("'env:DATAGOV_API_KEY'"), 'Data.gov secret reference must be seeded without storing the secret');
 

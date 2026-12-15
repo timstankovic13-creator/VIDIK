@@ -196,7 +196,7 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     const snapshotStore = createManagedPersistence({ pool, identity: IDENTITY_A });
     const catalogueCheck = await snapshotStore.verifySourceCatalogue();
     assert.equal(catalogueCheck.consistent, true, JSON.stringify(catalogueCheck));
-    assert.equal(catalogueCheck.expectedCount, 24);
+    assert.equal(catalogueCheck.expectedCount, 23);
     const persistedSnapshot = await snapshotStore.storeSourceSnapshot({
       sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
       queryFingerprint: 'c'.repeat(64), requestFingerprint: 'd'.repeat(64),

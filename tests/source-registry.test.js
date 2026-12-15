@@ -23,6 +23,7 @@ assert(procurement.some(source => source.sourceId === 'au-austender-ocds'), 'Aus
 const australianPrograms = sourceRegistry({ domains: ['intervention-universe'], jurisdiction: 'AU' });
 assert(australianPrograms.some(source => source.sourceId === 'sa-open-data-program-discovery'), 'South Australian program catalogue missing');
 assert(australianPrograms.some(source => source.sourceId === 'vic-open-data-program-discovery'), 'Victorian program catalogue missing');
+assert.equal(australianPrograms.some(source => source.sourceId === 'au-open-data-program-discovery'), false, 'the repeatedly failing Australian federal catalogue must remain disabled until revalidated');
 assert.equal(SOURCE_REGISTRY.find(source => source.sourceId === 'sa-open-data-program-discovery').licensePolicy, 'package-allowlist');
 assert.equal(SOURCE_REGISTRY.find(source => source.sourceId === 'vic-open-data-program-discovery').licensePolicy, 'package-allowlist');
 const austender = buildAusTenderDateSource({ from: '2026-10-01T00:00:00Z', to: '2026-10-02T00:00:00Z' });

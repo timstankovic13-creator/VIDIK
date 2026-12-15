@@ -11,6 +11,7 @@ test('Australian state catalogues are selected only for Australia and use CKAN U
   const vic = au.find(source => source.sourceId === 'vic-open-data-program-discovery');
   assert.ok(sa);
   assert.ok(vic);
+  assert.equal(au.some(source => source.sourceId === 'au-open-data-program-discovery'), false);
   assert.ok(buildCkanSearchUrl(sa, 'rural healthcare').includes('data.sa.gov.au'));
   assert.ok(buildCkanSearchUrl(vic, 'rural healthcare').includes('discover.data.vic.gov.au'));
   const ca = selectInterventionSources({ problem: 'improve rural healthcare access', jurisdiction: 'CA' });
