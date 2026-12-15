@@ -1,0 +1,38 @@
+name: VIDIK Saved 100-Problem Replay Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      capture_run_id:
+        description: Completed live capture workflow run ID
+        required: true
+        default: "49609822122"
+        type: string
+  push:
+    branches:
+      - validate/100-problem-replay-artifact
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install runtime dependencies
+        run: npm install
+      - name: Download preserved 100-problem capture
+        uses: actions/download-artifact@v4
+        with:
+          name: vidik-100-problem-capture-${{ inputs.capture_run_id || '49609822122' }}
+          run-id: ${{ inputs.capture_run_id || '49609822122' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp
+      - name: Deterministic replay against preserved capture
+        run: VIDIK_DISCOVERY_REPLAY_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
