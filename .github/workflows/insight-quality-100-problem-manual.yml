@@ -9,6 +9,7 @@ on:
       - .github/workflows/insight-quality-100-problem-manual.yml
       - tests/pr-ci-trigger-architecture.test.js
       - tests/discovery-capture.test.js
+      - tests/data-acquisition.test.js
       - tests/insight-quality-battery.test.js
       - js/data-acquisition.js
       - js/discovery-capture.js
@@ -33,6 +34,9 @@ jobs:
         run: npm install
       - name: Validate capture/replay contracts
         run: node --test tests/discovery-capture.test.js
+      - name: Validate provider cooldown and replay integration
+        timeout-minutes: 5
+        run: node --test tests/data-acquisition.test.js
       - name: Live 100-problem capture and deterministic replay
         run: |
           VIDIK_DISCOVERY_CAPTURE_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js
