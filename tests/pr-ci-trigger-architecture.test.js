@@ -6,8 +6,7 @@ const assert = require('node:assert/strict');
 const workflowDir = path.join(process.cwd(), '.github', 'workflows');
 const canonicalPrWorkflows = new Set([
   'intelligence-completion-v1.yml',
-  'pr-ci-orchestrator.yml',
-  'insight-quality-100-problem-manual.yml'
+  'pr-ci-orchestrator.yml'
 ]);
 
 test('PR CI trigger architecture allows only canonical gates, orchestrator, and the explicit 100-problem benchmark', () => {
@@ -29,6 +28,7 @@ test('PR CI trigger architecture allows only canonical gates, orchestrator, and 
 test('Insight Quality fast contracts gate PR checks while live 100-problem capture remains an explicit benchmark lane', () => {
   const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
   const manualWorkflow = fs.readFileSync(path.join(workflowDir, 'insight-quality-100-problem-manual.yml'), 'utf8');
+  assert.equal(/(^|\\n)\\s*pull_request\\s*:/m.test(manualWorkflow), false, 'the expensive 100-problem benchmark must remain manual-only');
   const stepNames = [...workflow.matchAll(/^\s*- name: (.+)$/gm)].map(match => match[1].trim());
   const position = name => stepNames.indexOf(name);
   const fast = position('Insight Quality fast preflight');
