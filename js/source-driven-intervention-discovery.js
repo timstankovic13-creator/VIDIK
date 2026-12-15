@@ -1597,7 +1597,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     const failureClasses=Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureClass||'other'))].map(kind=>[kind,attempts.filter(a=>a.status==='search-failed'&&a.failureClass===kind).length]));
     const failureRatio = attempts.length ? failedAttempts / attempts.length : 0;
     const routeExpansion = !(finalCandidates.length === 0 && failedAttempts >= 3 && failureRatio >= 0.5);
-    sourceSearches.push({sourceId:source.sourceId,sourceType:'intervention-library',jurisdiction:source.jurisdiction,originalProblem:problem,queriesAttempted:attempts.length,queryBudget:DISCOVERY_MAX_QUERIES_PER_SOURCE,failedQueryCount:failedAttempts,usableQueryCount:usableAttempts,skippedQueries,terminalFailure,failureRatio,routeExpansion,failureClasses,failureStages:Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureStage||'retrieval'))].map(stage=>[stage,attempts.filter(a=>a.status==='search-failed'&&a.failureStage===stage).length])),status:finalCandidates.length?(coverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),licenseRejectedRecords:attempts.reduce((sum,a)=>sum+(a.licenseRejectedRecords||0),0),attempts,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies,failureReason:finalCandidates.length?null:(failedAttempts===attempts.length?attempts[attempts.length-1]?.failureReason||null:null)});
+    sourceSearches.push({sourceId:source.sourceId,sourceType:'intervention-library',jurisdiction:source.jurisdiction,originalProblem:problem,queriesAttempted:attempts.length,queryBudget:Number.isInteger(source.queryLimit)?source.queryLimit:DISCOVERY_MAX_QUERIES_PER_SOURCE,failedQueryCount:failedAttempts,usableQueryCount:usableAttempts,skippedQueries,terminalFailure,failureRatio,routeExpansion,failureClasses,failureStages:Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureStage||'retrieval'))].map(stage=>[stage,attempts.filter(a=>a.status==='search-failed'&&a.failureStage===stage).length])),status:finalCandidates.length?(coverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),licenseRejectedRecords:attempts.reduce((sum,a)=>sum+(a.licenseRejectedRecords||0),0),attempts,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies,failureReason:finalCandidates.length?null:(failedAttempts===attempts.length?attempts[attempts.length-1]?.failureReason||null:null)});
   }
   let candidates=deduplicateInterventionLeads(rawCandidates),coverage=discoveryCoverage(problem,workspace,candidates);
   // If the first bounded search finds candidates but misses intervention families, run a
@@ -1759,7 +1759,8 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
       if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false || FEMA_SOURCE_IDS.has(source.sourceId)) continue;
-      const remainingQueryBudget = Math.max(0, DISCOVERY_MAX_QUERIES_PER_SOURCE - sourceSearch.queriesAttempted);
+      const sourceQueryLimit = Number.isInteger(source.queryLimit) ? source.queryLimit : DISCOVERY_MAX_QUERIES_PER_SOURCE;
+      const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted);
       const sourceClassQueries = classTargetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 3));
       for (const query of sourceClassQueries) {
         if (sourceSearch.terminalFailure) break;
@@ -1772,9 +1773,11 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
+          const licensed = filterCataloguePackagesByLicense(payload.value, source);
+          const extractionPayload = licensed.payload;
           const extractedLeads = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? extractGovUkInterventionLeads(payload.value, source, problem, workspace)
-            : extractCkanInterventionLeads(payload.value, source, problem, workspace);
+            ? extractGovUkInterventionLeads(extractionPayload, source, problem, workspace)
+            : extractCkanInterventionLeads(extractionPayload, source, problem, workspace);
           const leads = extractedLeads.filter(candidate => interventionMatchesProblem(problem, candidate, workspace));
           rawCandidates.push(...leads);
           candidates = deduplicateInterventionLeads(rawCandidates);
@@ -1782,6 +1785,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           sourceSearch.attempts.push({
             query, queryLayer:'missing-class-expansion',
             status:leads.length?'candidates-found':'searched-empty',
+            licenseRejectedRecords:licensed.rejections.length,
             candidatesReturned:leads.length,
             recordsConsidered:sourceRecordCount(source,payload.value),
             provenance:snapshot.retrieval, failureReason:null,
@@ -1792,6 +1796,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             missingClasses:interventionClassCoverage(problem,workspace,candidates).missingClasses
           });
           sourceSearch.queriesAttempted += 1;
+          sourceSearch.licenseRejectedRecords = (sourceSearch.licenseRejectedRecords || 0) + licensed.rejections.length;
           sourceSearch.usableQueryCount += 1;
           sourceSearch.candidatesReturned += leads.length;
         } catch(error) {
