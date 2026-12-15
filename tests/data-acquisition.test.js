@@ -172,10 +172,11 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     jurisdiction: 'international', domain: 'causal-evidence',
     tier: 'independent_causal_research', sourceId: 'crossref-works'
   };
-  const liveReplaySlot = Acquisition.createProviderRequestSlot({ intervalMs: 1 });
+  // Use the default zero-delay host slot: even unpaced providers must serialize
+  // cooldown decisions so capture and replay observe the same request boundary.
   const liveCooldownResults = await Promise.allSettled([
-    withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl, providerRequestSlot: liveReplaySlot })),
-    withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl, providerRequestSlot: liveReplaySlot }))
+    withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl })),
+    withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl }))
   ]);
   assert.equal(liveCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
   assert.equal(liveCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
