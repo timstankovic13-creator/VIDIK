@@ -168,7 +168,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     }
   });
   const replaySource = {
-    url: 'https://api.crossref.org/works?query=shared', provider: 'crossref',
+    url: 'https://catalogue.example/works?query=shared', provider: 'catalogue',
     jurisdiction: 'international', domain: 'causal-evidence',
     tier: 'independent_causal_research', sourceId: 'crossref-works'
   };
