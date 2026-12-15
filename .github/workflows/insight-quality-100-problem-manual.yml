@@ -7,6 +7,11 @@ on:
       - main
     paths:
       - .github/workflows/insight-quality-100-problem-manual.yml
+      - tests/pr-ci-trigger-architecture.test.js
+      - tests/discovery-capture.test.js
+      - tests/insight-quality-battery.test.js
+      - js/data-acquisition.js
+      - js/discovery-capture.js
 
 permissions:
   contents: read
