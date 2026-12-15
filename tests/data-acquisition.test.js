@@ -189,6 +189,46 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.equal(replayCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
   assert.equal(replayCooldownResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
   assert.deepStrictEqual(replayFetch.replayReport(), { totalRecords: 1, consumedRecords: 1, remainingRecords: 0, complete: true });
+
+  // A captured 429 must not impose its wall-clock Retry-After delay on offline
+  // replay. Requests actually sent after the live cooldown have their own
+  // recorded responses and must be replayed even when replay runs immediately.
+  const delayedCapture = createRecordingFetch({
+    fetchImpl: async url => {
+      if (String(url).endsWith('/limited')) {
+        return {
+          ok: false, status: 429, statusText: 'Too Many Requests',
+          headers: { get: name => name.toLowerCase() === 'retry-after' ? '0.01' : name.toLowerCase() === 'content-type' ? 'application/json' : null },
+          text: async () => JSON.stringify({ error: { message: 'brief provider limit' } }),
+          arrayBuffer: async () => Buffer.from('{"error":{"message":"brief provider limit"}}')
+        };
+      }
+      const bytes = Buffer.from('{"results":[{"title":"Recorded success"}]}');
+      return {
+        ok: true, status: 200, statusText: 'OK',
+        headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+      };
+    }
+  });
+  const delayedCooldowns = new Map();
+  const limitedSource = { ...replaySource, url: 'https://catalogue.example/limited' };
+  const recoveredSource = { ...replaySource, url: 'https://catalogue.example/recovered' };
+  await assert.rejects(
+    Acquisition.retrieve(limitedSource, { fetchImpl: delayedCapture.fetchImpl, providerCooldowns: delayedCooldowns }),
+    error => error.message === 'upstream-http:429'
+  );
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const liveRecovered = await Acquisition.retrieve(recoveredSource, { fetchImpl: delayedCapture.fetchImpl, providerCooldowns: delayedCooldowns });
+  assert.equal(liveRecovered.retrieval.status, 200);
+  const delayedReplay = createReplayFetch(delayedCapture.exportCapture());
+  await assert.rejects(
+    Acquisition.retrieve(limitedSource, { fetchImpl: delayedReplay }),
+    error => error.message === 'upstream-http:429'
+  );
+  const replayRecovered = await Acquisition.retrieve(recoveredSource, { fetchImpl: delayedReplay });
+  assert.equal(replayRecovered.retrieval.status, 200, 'replay must consume the captured success without waiting on wall-clock Retry-After');
+  assert.deepStrictEqual(delayedReplay.replayReport(), { totalRecords: 2, consumedRecords: 2, remainingRecords: 0, complete: true });
   let replaySlotCalls = 0;
   const pacingCapture = createRecordingFetch({
     fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => { const bytes = Buffer.from('replay-pacing'); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } })
