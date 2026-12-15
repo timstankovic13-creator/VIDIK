@@ -1,5 +1,5 @@
 -- VIDIK governed source catalogue and bounded tenant-isolated evidence snapshots.
--- Apply after 002_tenant-integrity-hardening.sql.
+-- Apply after the canonical 001_vidik_core.sql schema. That baseline already contains the tenant-integrity constraints from the historical 002 hardening migration.
 -- Application transactions MUST set app.tenant_id from verified server identity.
 
 CREATE TABLE IF NOT EXISTS vidik_source_catalogue (

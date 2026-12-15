@@ -4,6 +4,10 @@
 
 The 100-problem capture showed that discovery precision is currently stronger than recall. Of 100 cases, 74 produced candidates with perfect relevance and zero candidate-quality defects; 26 were blocked. The capture also showed an exhausted OpenAlex daily budget and a completely unavailable Australian catalogue endpoint. VIDIK must add source redundancy and domain coverage without weakening relevance gates or bypassing provider limits.
 
+## Migration baseline
+
+Migration `003_source_catalogue_snapshots.sql` applies to the canonical `001_vidik_core.sql` schema. The canonical baseline already contains the tenant-integrity constraints historically represented by migration `002`; do not replay `002` on top of that baseline.
+
 ## Catalogue contract
 
 The global `vidik_source_catalogue` records source identity, provider, jurisdiction, domain, capability classes, access method, endpoint origin, query templates, formats, licence, freshness expectation, adapter version, authentication requirement/reference, rate-limit policy, concurrency group, fallback relationships, enabled state, and catalogue version. Authentication secrets never belong in this table; `auth_reference` is only a pointer to server-managed secret configuration.

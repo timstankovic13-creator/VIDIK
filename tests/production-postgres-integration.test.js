@@ -40,10 +40,8 @@ async function adminClient() {
 
 async function setupDatabase(admin) {
   const schema = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '001_vidik_core.sql'), 'utf8');
-  const tenantHardening = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '002_tenant-integrity-hardening.sql'), 'utf8');
   const snapshots = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '003_source_catalogue_snapshots.sql'), 'utf8');
   await admin.query(schema);
-  await admin.query(tenantHardening);
   await admin.query(snapshots);
   await admin.query(`DROP ROLE IF EXISTS ${APP_ROLE}`);
   await admin.query(`CREATE ROLE ${APP_ROLE} LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
@@ -51,7 +49,8 @@ async function setupDatabase(admin) {
   await admin.query(`GRANT SELECT, INSERT ON vidik_tenants TO ${APP_ROLE}`);
   await admin.query(`GRANT SELECT ON vidik_source_catalogue TO ${APP_ROLE}`);
   await admin.query(`GRANT SELECT ON vidik_tenant_snapshot_usage TO ${APP_ROLE}`);
-  await admin.query(`GRANT SELECT, INSERT ON vidik_source_snapshots TO ${APP_ROLE}`);
+  await admin.query(`GRANT SELECT ON vidik_source_snapshots TO ${APP_ROLE}`);
+  await admin.query(`GRANT INSERT (source_id, query_template_id, query_fingerprint, request_fingerprint, retrieval_status, http_status, retrieved_at, content_sha256, content_type, uncompressed_bytes, record_count, parser_version, adapter_version, evidence_state, rejection_reason, expires_at) ON vidik_source_snapshots TO ${APP_ROLE}`);
   await admin.query(`GRANT SELECT, DELETE ON vidik_source_snapshot_payloads TO ${APP_ROLE}`);
   await admin.query(`GRANT EXECUTE ON FUNCTION vidik_store_source_snapshot_payload(uuid, bytea, text) TO ${APP_ROLE}`);
   await admin.query(`GRANT SELECT, INSERT ON vidik_decisions, vidik_outcomes TO ${APP_ROLE}`);
@@ -108,6 +107,16 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
       );
       return result.rows[0];
     });
+    await assert.rejects(
+      () => withTenantTransaction(pool, IDENTITY_A, client => client.query(
+        `INSERT INTO vidik_source_snapshots
+          (source_id, query_fingerprint, request_fingerprint, retrieval_status, retrieved_at, adapter_version, payload_state)
+         VALUES ('acceptance-source', $1, $2, 'success', now(), '1', 'compressed')`,
+        ['f'.repeat(64), 'f'.repeat(64)]
+      )),
+      /permission denied/,
+      'application role must not forge compressed payload state on metadata insert'
+    );
     const compressedPayload = gzipSync(Buffer.from('accepted evidence snapshot'));
     const compressedHash = crypto.createHash('sha256').update(compressedPayload).digest('hex');
     await assert.rejects(
