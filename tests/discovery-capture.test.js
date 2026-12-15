@@ -16,6 +16,31 @@ function response(status, body, headers = {}) {
   };
 }
 
+test('capture invokes the durable journal callback once per completed response and reports persistence failures', async () => {
+  const journal = [];
+  const capture = createRecordingFetch({
+    fetchImpl: async (_url, init = {}) => response(200, String(init.headers?.['x-sequence'] || 'ok')),
+    onRecord: async record => { journal.push(record.sequence); }
+  });
+  await Promise.all([
+    capture.fetchImpl('https://catalogue.example/a', { headers: { 'x-sequence': 'a' } }),
+    capture.fetchImpl('https://catalogue.example/b', { headers: { 'x-sequence': 'b' } })
+  ]);
+  assert.deepEqual(journal.sort(), [1, 2]);
+  assert.equal(capture.exportCapture().persistenceFailures, 0);
+  assert.equal(capture.exportCapture().complete, true);
+
+  const failedJournal = createRecordingFetch({
+    fetchImpl: async () => response(200, 'still-live'),
+    onRecord: async () => { throw new Error('disk-full'); }
+  });
+  assert.equal(await (await failedJournal.fetchImpl('https://catalogue.example/persist-failure')).text(), 'still-live');
+  const failedFixture = failedJournal.exportCapture();
+  assert.equal(failedFixture.persistenceFailures, 1);
+  assert.equal(failedFixture.complete, false);
+  assert.match(failedFixture.records[0].persistenceError, /disk-full/);
+});
+
 test('recorded discovery responses replay byte-for-byte without contacting the provider', async () => {
   let liveCalls = 0;
   const capture = createRecordingFetch({
