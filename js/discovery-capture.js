@@ -165,7 +165,31 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
   }
   if (!allowIncomplete && capture.complete !== true) throw new Error('discovery-capture-incomplete');
   const queues = new Map();
+  const rateLimitedHosts = new Map();
   let consumedRecords = 0;
+  for (const record of capture.records) {
+    if (record?.status !== 429 || !record.url) continue;
+    const retryAfter = record.headers?.['retry-after'];
+    let retryAfterMs = Number(retryAfter) * 1000;
+    if (!Number.isFinite(retryAfterMs) || retryAfterMs <= 0) {
+      const retryAt = Date.parse(String(retryAfter || ''));
+      const capturedAt = Date.parse(String(record.capturedAt || ''));
+      retryAfterMs = Number.isFinite(retryAt) && Number.isFinite(capturedAt) ? Math.max(0, retryAt - capturedAt) : 0;
+    }
+    if (retryAfterMs > 0) {
+      let providerReason = null;
+      try {
+        let body = Buffer.from(record.bodyBase64 || '', 'base64');
+        if (record.bodyEncoding === 'gzip') body = zlib.gunzipSync(body, { maxOutputLength: record.bodyByteLength + 1 });
+        const parsed = JSON.parse(body.toString('utf8'));
+        providerReason = parsed?.error?.message || parsed?.message || parsed?.error || null;
+      } catch {}
+      rateLimitedHosts.set(new URL(record.url).hostname, {
+        retryAfterMs,
+        providerReason: providerReason ? String(providerReason).slice(0, 500) : null
+      });
+    }
+  }
   for (const record of capture.records) {
     if (!record || typeof record.requestKey !== 'string' || record.requestKey !== requestKey({ method: record.method, url: record.url }, record.scope ?? null)) {
       throw new Error('discovery-capture-record-invalid');
@@ -180,7 +204,17 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     const request = requestDetails(input, init);
     const key = requestKey(request, captureScope.getStore());
     const queue = queues.get(key);
-    if (!queue?.length) throw new Error('discovery-replay-unmatched-request:' + request.method + ':' + request.url);
+    if (!queue?.length) {
+      const cooldown = rateLimitedHosts.get(new URL(request.url).hostname);
+      if (cooldown) {
+        const error = new Error('provider-cooldown-active');
+        error.status = 429;
+        error.retryAfterMs = cooldown.retryAfterMs;
+        error.providerReason = cooldown.providerReason;
+        throw error;
+      }
+      throw new Error('discovery-replay-unmatched-request:' + request.method + ':' + request.url);
+    }
     const record = queue.shift();
     consumedRecords += 1;
     if (!record.replayable) throw new Error('discovery-replay-response-not-captured:' + (record.omissionReason || 'unknown'));
