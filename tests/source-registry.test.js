@@ -20,6 +20,11 @@ for (let i = 1; i < ranked.length; i++) assert(ranked[i - 1].tierRank <= ranked[
 
 const procurement = sourceRegistry({ domains: ['cost-resource'], jurisdiction: 'AU' });
 assert(procurement.some(source => source.sourceId === 'au-austender-ocds'), 'AusTender procurement source missing');
+const australianPrograms = sourceRegistry({ domains: ['intervention-universe'], jurisdiction: 'AU' });
+assert(australianPrograms.some(source => source.sourceId === 'sa-open-data-program-discovery'), 'South Australian program catalogue missing');
+assert(australianPrograms.some(source => source.sourceId === 'vic-open-data-program-discovery'), 'Victorian program catalogue missing');
+assert.equal(SOURCE_REGISTRY.find(source => source.sourceId === 'sa-open-data-program-discovery').licensePolicy, 'package-allowlist');
+assert.equal(SOURCE_REGISTRY.find(source => source.sourceId === 'vic-open-data-program-discovery').licensePolicy, 'package-allowlist');
 const austender = buildAusTenderDateSource({ from: '2026-10-01T00:00:00Z', to: '2026-10-02T00:00:00Z' });
 assert(austender.url.includes('/findByDates/contractPublished/'), 'AusTender URL must use documented date search');
 assert.equal(austender.domain, 'cost-resource');
