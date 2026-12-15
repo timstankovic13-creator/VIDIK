@@ -4,8 +4,10 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
+const { gzipSync } = require('node:zlib');
 const { Client, Pool } = require('pg');
-const { createManagedPersistence, sha256 } = require('../scripts/managed-persistence');
+const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
 
 const DATABASE_URL = process.env.VIDIK_TEST_DATABASE_URL;
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
@@ -38,11 +40,20 @@ async function adminClient() {
 
 async function setupDatabase(admin) {
   const schema = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '001_vidik_core.sql'), 'utf8');
+  const tenantHardening = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '002_tenant-integrity-hardening.sql'), 'utf8');
+  const snapshots = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '003_source_catalogue_snapshots.sql'), 'utf8');
   await admin.query(schema);
+  await admin.query(tenantHardening);
+  await admin.query(snapshots);
   await admin.query(`DROP ROLE IF EXISTS ${APP_ROLE}`);
   await admin.query(`CREATE ROLE ${APP_ROLE} LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
   await admin.query(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
   await admin.query(`GRANT SELECT, INSERT ON vidik_tenants TO ${APP_ROLE}`);
+  await admin.query(`GRANT SELECT ON vidik_source_catalogue TO ${APP_ROLE}`);
+  await admin.query(`GRANT SELECT ON vidik_tenant_snapshot_usage TO ${APP_ROLE}`);
+  await admin.query(`GRANT SELECT, INSERT ON vidik_source_snapshots TO ${APP_ROLE}`);
+  await admin.query(`GRANT SELECT, DELETE ON vidik_source_snapshot_payloads TO ${APP_ROLE}`);
+  await admin.query(`GRANT EXECUTE ON FUNCTION vidik_store_source_snapshot_payload(uuid, bytea, text) TO ${APP_ROLE}`);
   await admin.query(`GRANT SELECT, INSERT ON vidik_decisions, vidik_outcomes TO ${APP_ROLE}`);
   // appendAudit uses SELECT ... FOR UPDATE to serialize the per-tenant hash chain.
   // UPDATE is required for that row-locking operation; the database trigger still
@@ -50,13 +61,14 @@ async function setupDatabase(admin) {
   await admin.query(`GRANT SELECT, INSERT, UPDATE ON vidik_audit_events TO ${APP_ROLE}`);
   await admin.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${APP_ROLE}`);
   await admin.query('INSERT INTO vidik_tenants (id, name) VALUES ($1, $2), ($3, $4) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name', [TENANT_A, 'Acceptance Tenant A', TENANT_B, 'Acceptance Tenant B']);
+  await admin.query(`INSERT INTO vidik_source_catalogue (source_id, provider, jurisdiction, domain, capability_classes, access_method, endpoint_origin, adapter_version, concurrency_group) VALUES ('acceptance-source', 'Acceptance Provider', 'CA', 'intervention-universe', ARRAY['intervention-inventory'], 'json-api', 'https://example.test', '1', 'acceptance-provider') ON CONFLICT (source_id) DO NOTHING`);
 }
 
 async function cleanupDatabase(admin) {
   // Teardown must remain safe even when setup aborts before all tables are created.
   // This matters because the cleanup path must report the real setup failure rather
   // than replacing it with a misleading "relation does not exist" error.
-  await admin.query('DROP TABLE IF EXISTS vidik_audit_events, vidik_outcomes, vidik_decisions, vidik_tenants CASCADE');
+  await admin.query('DROP TABLE IF EXISTS vidik_source_snapshot_payloads, vidik_source_snapshots, vidik_tenant_snapshot_usage, vidik_source_catalogue, vidik_audit_events, vidik_outcomes, vidik_decisions, vidik_tenants CASCADE');
   // Remove all privileges owned by the acceptance role before dropping it.
   // PostgreSQL otherwise refuses DROP ROLE when table/schema ACL entries remain.
   await admin.query(`DROP OWNED BY ${APP_ROLE}`);
@@ -83,6 +95,88 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
 
     const decisionB = await b.createDecision({ decisionKey: 'acceptance-lifecycle-b', payload: { recommendation: 'option-b' } });
     assert.equal(decisionB.tenant_id, TENANT_B);
+
+    const fingerprint = 'a'.repeat(64);
+    const snapshotA = await withTenantTransaction(pool, IDENTITY_A, async client => {
+      const result = await client.query(
+        `INSERT INTO vidik_source_snapshots
+          (source_id, query_fingerprint, request_fingerprint, retrieval_status, http_status,
+           retrieved_at, content_sha256, uncompressed_bytes, record_count, adapter_version)
+         VALUES ('acceptance-source', $1, $2, 'success', 200, now(), $3, 18, 1, '1')
+         RETURNING id`,
+        [fingerprint, fingerprint, fingerprint]
+      );
+      return result.rows[0];
+    });
+    const compressedPayload = gzipSync(Buffer.from('accepted evidence snapshot'));
+    const compressedHash = crypto.createHash('sha256').update(compressedPayload).digest('hex');
+    await assert.rejects(
+      () => withTenantTransaction(pool, IDENTITY_A, client => client.query(
+        'UPDATE vidik_tenant_snapshot_usage SET used_bytes = 0 WHERE tenant_id = $1', [TENANT_A]
+      )),
+      /permission denied/,
+      'application role must not be able to rewrite quota accounting'
+    );
+    await assert.rejects(
+      () => withTenantTransaction(pool, IDENTITY_A, client => client.query(
+        'INSERT INTO vidik_source_snapshot_payloads (tenant_id, snapshot_id, compressed_payload, compressed_sha256) VALUES ($1, $2, $3, $4)',
+        [TENANT_A, snapshotA.id, compressedPayload, compressedHash]
+      )),
+      /permission denied/,
+      'application role must not bypass the quota-controlled payload function'
+    );
+    const storePayload = () => withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT vidik_store_source_snapshot_payload($1, $2, $3) AS stored', [snapshotA.id, compressedPayload, compressedHash])).rows[0].stored
+    );
+    assert.equal(await storePayload(), true, 'tenant A should store a bounded, hash-verified payload');
+    assert.equal(await storePayload(), true, 'replaying the same snapshot payload must be idempotent');
+    const usageAfterStore = await withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT used_bytes FROM vidik_tenant_snapshot_usage WHERE tenant_id = $1', [TENANT_A])).rows[0].used_bytes
+    );
+    assert.equal(Number(usageAfterStore), compressedPayload.length, 'idempotent retry must not double-count quota');
+    const crossTenantSnapshots = await withTenantTransaction(pool, IDENTITY_B, async client =>
+      (await client.query('SELECT id FROM vidik_source_snapshots WHERE id = $1', [snapshotA.id])).rows
+    );
+    assert.equal(crossTenantSnapshots.length, 0, 'tenant B must not read tenant A snapshots');
+
+    await admin.query('UPDATE vidik_tenant_snapshot_usage SET max_bytes = used_bytes WHERE tenant_id = $1', [TENANT_A]);
+    const snapshotOverQuota = await withTenantTransaction(pool, IDENTITY_A, async client => {
+      const result = await client.query(
+        `INSERT INTO vidik_source_snapshots
+          (source_id, query_fingerprint, request_fingerprint, retrieval_status, http_status,
+           retrieved_at, adapter_version)
+         VALUES ('acceptance-source', $1, $2, 'success', 200, now(), '1')
+         RETURNING id`,
+        ['b'.repeat(64), 'b'.repeat(64)]
+      );
+      return result.rows[0];
+    });
+    const quotaResult = await withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT vidik_store_source_snapshot_payload($1, $2, $3) AS stored', [snapshotOverQuota.id, compressedPayload, compressedHash])).rows[0].stored
+    );
+    assert.equal(quotaResult, false, 'tenant quota exhaustion must reject only the raw payload');
+    const metadataOnly = await withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT payload_state FROM vidik_source_snapshots WHERE id = $1', [snapshotOverQuota.id])).rows[0].payload_state
+    );
+    assert.equal(metadataOnly, 'metadata-only', 'quota exhaustion must preserve provenance metadata');
+    await assert.rejects(
+      () => withTenantTransaction(pool, IDENTITY_A, async client =>
+        client.query('SELECT vidik_store_source_snapshot_payload($1, $2, $3)', [snapshotA.id, compressedPayload, '0'.repeat(64)])
+      ),
+      /vidik-snapshot-payload-hash-mismatch/,
+      'payload hash mismatch must fail closed'
+    );
+    await withTenantTransaction(pool, IDENTITY_A, async client => {
+      await client.query('DELETE FROM vidik_source_snapshot_payloads WHERE snapshot_id = $1', [snapshotA.id]);
+    });
+    const usageAfterRetention = await withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT used_bytes FROM vidik_tenant_snapshot_usage WHERE tenant_id = $1', [TENANT_A])).rows[0].used_bytes
+    );
+    assert.equal(Number(usageAfterRetention), 0, 'payload retention must release tenant quota');
+    const retainedMetadata = await withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT payload_state FROM vidik_source_snapshots WHERE id = $1', [snapshotA.id])).rows[0].payload_state
+    );
+    assert.equal(retainedMetadata, 'metadata-only', 'retention must preserve snapshot metadata and correct its payload state');
 
     const outcomeA = await a.recordOutcome({ decisionId: decisionA.id, parameterName: 'expected-effect', checkpoint: '6-month', predicted: 10, observed: 8, decisionAt: '2026-01-01T00:00:00Z', outcomeAt: '2026-07-01T00:00:00Z' });
     assert.equal(outcomeA.tenant_id, TENANT_A);
@@ -136,10 +230,10 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     const rls = await admin.query(`
       SELECT c.relname, c.relforcerowsecurity
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname IN ('vidik_decisions','vidik_outcomes','vidik_audit_events')
+      WHERE n.nspname = 'public' AND c.relname IN ('vidik_decisions','vidik_outcomes','vidik_audit_events','vidik_tenant_snapshot_usage','vidik_source_snapshots','vidik_source_snapshot_payloads')
       ORDER BY c.relname
     `);
-    assert.equal(rls.rows.length, 3);
+    assert.equal(rls.rows.length, 6);
     assert.ok(rls.rows.every(row => row.relforcerowsecurity === true));
   } finally {
     if (pool) await pool.end();

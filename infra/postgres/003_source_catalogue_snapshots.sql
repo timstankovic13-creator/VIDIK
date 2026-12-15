@@ -1,0 +1,200 @@
+-- VIDIK governed source catalogue and bounded tenant-isolated evidence snapshots.
+-- Apply after 002_tenant-integrity-hardening.sql.
+-- Application transactions MUST set app.tenant_id from verified server identity.
+
+CREATE TABLE IF NOT EXISTS vidik_source_catalogue (
+  source_id text PRIMARY KEY,
+  provider text NOT NULL,
+  jurisdiction text NOT NULL,
+  domain text NOT NULL,
+  capability_classes text[] NOT NULL DEFAULT '{}',
+  access_method text NOT NULL,
+  endpoint_origin text NOT NULL,
+  query_templates jsonb NOT NULL DEFAULT '{}'::jsonb,
+  supported_formats text[] NOT NULL DEFAULT ARRAY['json']::text[],
+  license text,
+  freshness_expectation interval,
+  adapter_version text NOT NULL,
+  auth_requirement text NOT NULL DEFAULT 'public',
+  auth_reference text,
+  rate_limit_min_interval_ms integer NOT NULL DEFAULT 0 CHECK (rate_limit_min_interval_ms >= 0),
+  concurrency_group text NOT NULL,
+  retry_after_policy text NOT NULL DEFAULT 'respect' CHECK (retry_after_policy IN ('respect','provider-default','not-applicable')),
+  fallback_source_ids text[] NOT NULL DEFAULT '{}',
+  enabled boolean NOT NULL DEFAULT true,
+  catalogue_version integer NOT NULL DEFAULT 1 CHECK (catalogue_version > 0),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (endpoint_origin ~ '^https://[^/]+$'),
+  CHECK (auth_requirement IN ('public','api-key','oauth','institutional')),
+  CHECK (auth_reference IS NULL OR auth_reference !~* '(secret|token|password|api[_-]?key)=[^&[:space:]]+')
+);
+
+CREATE TABLE IF NOT EXISTS public.vidik_tenant_snapshot_usage (
+  tenant_id uuid PRIMARY KEY REFERENCES vidik_tenants(id),
+  used_bytes bigint NOT NULL DEFAULT 0 CHECK (used_bytes >= 0),
+  max_bytes bigint NOT NULL DEFAULT 67108864 CHECK (max_bytes >= 0),
+  max_snapshot_bytes bigint NOT NULL DEFAULT 2097152 CHECK (max_snapshot_bytes >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (used_bytes <= max_bytes)
+);
+
+CREATE TABLE IF NOT EXISTS public.vidik_source_snapshots (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL DEFAULT current_setting('app.tenant_id', true)::uuid,
+  source_id text NOT NULL REFERENCES vidik_source_catalogue(source_id),
+  query_template_id text,
+  query_fingerprint text NOT NULL CHECK (query_fingerprint ~ '^[a-f0-9]{64}$'),
+  request_fingerprint text NOT NULL CHECK (request_fingerprint ~ '^[a-f0-9]{64}$'),
+  retrieval_status text NOT NULL CHECK (retrieval_status IN (
+    'success','empty','rate-limited','quota-exhausted','upstream-5xx',
+    'upstream-4xx','transport','timeout','parse-failure','response-size-limit',
+    'configuration','policy-rejected','unknown'
+  )),
+  http_status integer CHECK (http_status BETWEEN 100 AND 599),
+  retrieved_at timestamptz NOT NULL,
+  content_sha256 text CHECK (content_sha256 IS NULL OR content_sha256 ~ '^[a-f0-9]{64}$'),
+  content_type text,
+  uncompressed_bytes bigint CHECK (uncompressed_bytes IS NULL OR uncompressed_bytes >= 0),
+  record_count integer CHECK (record_count IS NULL OR record_count >= 0),
+  parser_version text,
+  adapter_version text NOT NULL,
+  evidence_state text NOT NULL DEFAULT 'unreviewed' CHECK (evidence_state IN ('unreviewed','accepted','rejected','not-applicable')),
+  rejection_reason text,
+  payload_state text NOT NULL DEFAULT 'metadata-only' CHECK (payload_state IN ('metadata-only','compressed')),
+  expires_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id),
+  FOREIGN KEY (tenant_id) REFERENCES vidik_tenants(id),
+  CHECK (retrieval_status <> 'empty' OR record_count IS NULL OR record_count = 0),
+  CHECK (evidence_state <> 'rejected' OR rejection_reason IS NOT NULL)
+);
+
+CREATE INDEX IF NOT EXISTS idx_public.vidik_source_snapshots_tenant_time
+  ON public.vidik_source_snapshots(tenant_id, retrieved_at DESC);
+CREATE INDEX IF NOT EXISTS idx_public.vidik_source_snapshots_tenant_source
+  ON public.vidik_source_snapshots(tenant_id, source_id, retrieved_at DESC);
+CREATE INDEX IF NOT EXISTS idx_public.vidik_source_snapshots_expiry
+  ON public.vidik_source_snapshots(expires_at) WHERE expires_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.vidik_source_snapshot_payloads (
+  tenant_id uuid NOT NULL,
+  snapshot_id uuid NOT NULL,
+  compressed_payload bytea NOT NULL,
+  compressed_sha256 text NOT NULL CHECK (compressed_sha256 ~ '^[a-f0-9]{64}$'),
+  compressed_bytes integer GENERATED ALWAYS AS (octet_length(compressed_payload)) STORED,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, snapshot_id),
+  FOREIGN KEY (tenant_id, snapshot_id)
+    REFERENCES public.vidik_source_snapshots(tenant_id, id) ON DELETE CASCADE,
+  CHECK (octet_length(compressed_payload) <= 2097152)
+);
+
+ALTER TABLE public.vidik_tenant_snapshot_usage ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vidik_source_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vidik_source_snapshot_payloads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vidik_tenant_snapshot_usage FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.vidik_source_snapshots FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.vidik_source_snapshot_payloads FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS vidik_snapshot_usage_tenant_isolation ON public.vidik_tenant_snapshot_usage;
+CREATE POLICY vidik_snapshot_usage_tenant_isolation ON public.vidik_tenant_snapshot_usage
+  USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
+
+DROP POLICY IF EXISTS public.vidik_source_snapshots_tenant_isolation ON public.vidik_source_snapshots;
+CREATE POLICY vidik_source_snapshots_tenant_isolation ON public.vidik_source_snapshots
+  USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
+
+DROP POLICY IF EXISTS vidik_snapshot_payloads_tenant_isolation ON public.vidik_source_snapshot_payloads;
+CREATE POLICY vidik_snapshot_payloads_tenant_isolation ON public.vidik_source_snapshot_payloads
+  USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
+  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
+
+-- Explicitly returns false when a payload exceeds per-object or tenant quota.
+-- The caller must retain the snapshot metadata and report metadata-only storage.
+CREATE OR REPLACE FUNCTION vidik_store_source_snapshot_payload(
+  p_snapshot_id uuid,
+  p_payload bytea,
+  p_compressed_sha256 text
+) RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  v_tenant_id uuid;
+  v_size bigint;
+  v_existing_hash text;
+BEGIN
+  v_tenant_id := current_setting('app.tenant_id', true)::uuid;
+  IF v_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'vidik-tenant-context-required';
+  END IF;
+  IF p_payload IS NULL OR p_compressed_sha256 IS NULL
+     OR encode(public.digest(p_payload, 'sha256'), 'hex') <> p_compressed_sha256 THEN
+    RAISE EXCEPTION 'vidik-snapshot-payload-hash-mismatch';
+  END IF;
+
+  SELECT compressed_sha256 INTO v_existing_hash
+    FROM public.vidik_source_snapshot_payloads
+   WHERE tenant_id = v_tenant_id AND snapshot_id = p_snapshot_id;
+  IF FOUND THEN
+    IF v_existing_hash <> p_compressed_sha256 THEN
+      RAISE EXCEPTION 'vidik-snapshot-idempotency-conflict';
+    END IF;
+    RETURN true;
+  END IF;
+
+  v_size := octet_length(p_payload);
+  INSERT INTO public.vidik_tenant_snapshot_usage (tenant_id)
+  VALUES (v_tenant_id) ON CONFLICT (tenant_id) DO NOTHING;
+
+  UPDATE public.vidik_tenant_snapshot_usage
+     SET used_bytes = used_bytes + v_size, updated_at = now()
+   WHERE tenant_id = v_tenant_id
+     AND v_size <= max_snapshot_bytes
+     AND used_bytes + v_size <= max_bytes;
+
+  IF NOT FOUND THEN
+    UPDATE public.vidik_source_snapshots
+       SET payload_state = 'metadata-only'
+     WHERE tenant_id = v_tenant_id AND id = p_snapshot_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'vidik-source-snapshot-not-found'; END IF;
+    RETURN false;
+  END IF;
+
+  INSERT INTO public.vidik_source_snapshot_payloads
+    (tenant_id, snapshot_id, compressed_payload, compressed_sha256)
+  VALUES (v_tenant_id, p_snapshot_id, p_payload, p_compressed_sha256);
+
+  UPDATE public.vidik_source_snapshots
+     SET payload_state = 'compressed'
+   WHERE tenant_id = v_tenant_id AND id = p_snapshot_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'vidik-source-snapshot-not-found'; END IF;
+  RETURN true;
+END;
+$$;
+
+-- Keep quota accounting correct when retention deletes payloads.
+CREATE OR REPLACE FUNCTION vidik_release_source_snapshot_payload_quota()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $
+BEGIN
+  UPDATE public.vidik_tenant_snapshot_usage
+     SET used_bytes = GREATEST(0, used_bytes - OLD.compressed_bytes),
+         updated_at = now()
+   WHERE tenant_id = OLD.tenant_id;
+  UPDATE public.vidik_source_snapshots
+     SET payload_state = 'metadata-only'
+   WHERE tenant_id = OLD.tenant_id AND id = OLD.snapshot_id;
+  RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS vidik_snapshot_payload_quota_release ON public.vidik_source_snapshot_payloads;
+CREATE TRIGGER vidik_snapshot_payload_quota_release
+AFTER DELETE ON public.vidik_source_snapshot_payloads
+FOR EACH ROW EXECUTE FUNCTION vidik_release_source_snapshot_payload_quota();
+
+REVOKE ALL ON FUNCTION public.vidik_store_source_snapshot_payload(uuid, bytea, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.vidik_release_source_snapshot_payload_quota() FROM PUBLIC;
