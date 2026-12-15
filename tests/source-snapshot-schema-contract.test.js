@@ -1,0 +1,24 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const sql = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/003_source_catalogue_snapshots.sql'), 'utf8');
+
+function section(name, pattern, message) {
+  assert.match(sql, pattern, message || name);
+}
+
+section('catalogue capabilities', /CREATE TABLE IF NOT EXISTS vidik_source_catalogue[\s\S]*capability_classes text\[\][\s\S]*query_templates jsonb[\s\S]*rate_limit_min_interval_ms[\s\S]*fallback_source_ids/);
+section('no secret material in catalogue', /auth_reference text[\s\S]*CHECK \(auth_reference IS NULL OR auth_reference !~\* '[^']*secret\|token\|password\|api/);
+section('tenant usage bounds', /max_bytes bigint[\s\S]*max_snapshot_bytes bigint[\s\S]*CHECK \(used_bytes <= max_bytes\)/);
+section('tenant-composite snapshot key', /PRIMARY KEY \(tenant_id, id\)[\s\S]*FOREIGN KEY \(tenant_id\) REFERENCES vidik_tenants/);
+section('explicit acquisition failure taxonomy', /'rate-limited','quota-exhausted','upstream-5xx'[\s\S]*'transport','timeout','parse-failure'/);
+section('payload is independently bounded', /CHECK \(octet_length\(compressed_payload\) <= 2097152\)/);
+section('payload uses tenant-composite foreign key', /FOREIGN KEY \(tenant_id, snapshot_id\)[\s\S]*REFERENCES vidik_source_snapshots\(tenant_id, id\)/);
+section('all tenant tables force RLS', /ALTER TABLE vidik_tenant_snapshot_usage FORCE ROW LEVEL SECURITY[\s\S]*ALTER TABLE vidik_source_snapshots FORCE ROW LEVEL SECURITY[\s\S]*ALTER TABLE vidik_source_snapshot_payloads FORCE ROW LEVEL SECURITY/);
+section('quota function is explicit and idempotent', /FUNCTION vidik_store_source_snapshot_payload[\s\S]*vidik-snapshot-payload-hash-mismatch[\s\S]*vidik-snapshot-idempotency-conflict[\s\S]*RETURN false/);
+section('quota exhaustion preserves metadata', /SET payload_state = 'metadata-only'[\s\S]*RETURN false/);
+section('retention releases quota', /FUNCTION vidik_release_source_snapshot_payload_quota[\s\S]*OLD\.compressed_bytes[\s\S]*CREATE TRIGGER vidik_snapshot_payload_quota_release/);
+
+console.log('source-snapshot-schema-contract.test.js: PASS');
