@@ -15,7 +15,9 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
       ? (process.env.CROSSREF_MAILTO ? 350 : 1100)
       : host === 'api.openalex.org' ? 1000 : 0;
     const waitInterval = typeof intervalMs === 'function' ? intervalMs(source, url) : intervalMs ?? defaultInterval;
-    if (!waitInterval) return () => {};
+    // Serialize host requests even when no pacing delay is configured. The lock
+    // makes Retry-After checks atomic: a queued request re-checks cooldown after
+    // the preceding response has had a chance to register it.
     const previous = queues.get(host) || Promise.resolve();
     let release;
     const current = new Promise(resolve => { release = resolve; });
