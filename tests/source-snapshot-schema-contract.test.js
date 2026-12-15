@@ -10,7 +10,7 @@ function section(name, pattern, message) {
 }
 
 section('catalogue capabilities', /CREATE TABLE IF NOT EXISTS vidik_source_catalogue[\s\S]*capability_classes text\[\][\s\S]*query_templates jsonb[\s\S]*rate_limit_min_interval_ms[\s\S]*fallback_source_ids/);
-section('no secret material in catalogue', /auth_reference text[\s\S]*CHECK \(auth_reference IS NULL OR auth_reference !~\* '[^']*secret\|token\|password\|api/);
+assert.ok(sql.includes("auth_reference IS NULL OR auth_reference !~* '(secret|token|password|api[_-]?key)="), 'authentication references must never contain secret values');
 section('tenant usage bounds', /max_bytes bigint[\s\S]*max_snapshot_bytes bigint[\s\S]*CHECK \(used_bytes <= max_bytes\)/);
 section('tenant-composite snapshot key', /PRIMARY KEY \(tenant_id, id\)[\s\S]*FOREIGN KEY \(tenant_id\) REFERENCES vidik_tenants/);
 section('explicit acquisition failure taxonomy', /'rate-limited','quota-exhausted','upstream-5xx'[\s\S]*'transport','timeout','parse-failure'/);
