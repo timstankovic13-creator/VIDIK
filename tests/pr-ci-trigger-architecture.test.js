@@ -9,7 +9,7 @@ const canonicalPrWorkflows = new Set([
   'pr-ci-orchestrator.yml'
 ]);
 
-test('PR CI trigger architecture allows only canonical gates, orchestrator, and the explicit 100-problem benchmark', () => {
+test('PR CI trigger architecture allows only canonical gates and orchestrator; expensive batteries remain manual-only', () => {
   const files = fs.readdirSync(workflowDir).filter((name) => name.endsWith('.yml'));
   const offenders = [];
 
@@ -49,5 +49,22 @@ test('Insight Quality fast contracts gate PR checks while live 100-problem captu
   assert.match(manualWorkflow, /retention-days:\s*7/);
   assert.match(manualWorkflow, /capture:\n[\s\S]*?replay:\n\s+needs: capture/);
   assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_JOURNAL_PATH=/);
-  assert.match(manualWorkflow, /finalize-discovery-capture-journal\.js/);
+  assert.match(manualWorkflow, /finalize-discovery-capture-journal\\.js/);
+});
+
+test('routine PR certification contains no broad arbitrary-problem batteries or fixed historical run references', () => {
+  const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
+  const manual = fs.readFileSync(path.join(workflowDir, 'open-world-batteries-manual.yml'), 'utf8');
+  const packageJson = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
+  for (const file of [
+    'tests/open-world-problem-battery.test.js',
+    'tests/arbitrary-problem-discovery-battery.test.js',
+    'tests/unseen-problem-discovery-certification.test.js'
+  ]) {
+    assert.equal(workflow.includes(file), false, file + ' must not run in routine PR certification');
+    assert.ok(manual.includes(file), file + ' must remain available in the explicit manual lane');
+  }
+  assert.doesNotMatch(workflow, /actions\\/runs\\/\\d+/);
+  assert.doesNotMatch(manual, /actions\\/runs\\/\\d+/);
+  assert.doesNotMatch(packageJson.scripts['test:insight-quality-battery'], /open-world-discovery-expansion/);
 });
