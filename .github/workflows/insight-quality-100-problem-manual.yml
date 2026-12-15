@@ -2,20 +2,6 @@ name: VIDIK 100-Problem Live Capture and Replay
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/insight-quality-100-problem-manual.yml
-      - tests/pr-ci-trigger-architecture.test.js
-      - tests/discovery-capture.test.js
-      - tests/discovery-capture-journal.test.js
-      - tests/data-acquisition.test.js
-      - tests/insight-quality-battery.test.js
-      - js/data-acquisition.js
-      - js/discovery-capture.js
-      - scripts/finalize-discovery-capture-journal.js
-
 permissions:
   contents: read
 
