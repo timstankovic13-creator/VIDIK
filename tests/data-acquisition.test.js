@@ -152,37 +152,33 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.equal(concurrentResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
   assert.equal(concurrentResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
 
-  // Replay must not re-apply live provider cooldown state across independent
-  // scoped requests: the capture already records each provider response.
+  // Offline replay must reproduce provider cooldown decisions as well as HTTP responses.
+  // The live capture records one 429; the following scoped request is suppressed by
+  // the shared host cooldown and therefore must be suppressed during replay too.
+  let replayNetworkCalls = 0;
   const replayCapture = createRecordingFetch({
-    fetchImpl: async (_url, init) => {
-      const status = init.headers?.['x-test-status'] || 200;
+    fetchImpl: async () => {
+      replayNetworkCalls += 1;
       return {
-        ok: status >= 200 && status < 300,
-        status,
-        statusText: status === 429 ? 'Too Many Requests' : 'OK',
-        headers: { get: name => name.toLowerCase() === 'retry-after' && status === 429 ? '120' : name.toLowerCase() === 'content-type' ? 'application/json' : null },
-        arrayBuffer: async () => Buffer.from(status === 429 ? '{"error":"rate limited"}' : '{"results":[{"id":"independent-success"}]}')
+        ok: false, status: 429, statusText: 'Too Many Requests',
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '120' : name.toLowerCase() === 'content-type' ? 'application/json' : null },
+        text: async () => JSON.stringify({ error: 'rate limited' }),
+        arrayBuffer: async () => Buffer.from('{"error":"rate limited"}')
       };
     }
   });
-  await withDiscoveryCaptureScope('problem-a|candidate-a', () =>
-    replayCapture.fetchImpl('https://api.crossref.org/works?query=shared', { headers: { 'x-test-status': 429 } }));
-  await withDiscoveryCaptureScope('problem-b|candidate-b', () =>
-    replayCapture.fetchImpl('https://api.crossref.org/works?query=shared'));
-  const replayFixture = replayCapture.exportCapture();
-  const replayFetch = createReplayFetch(replayFixture);
-  const replaySource = { ...source, sourceId: 'crossref-works', url: 'https://api.crossref.org/works?query=shared' };
-  await assert.rejects(
-    withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, {
-      fetchImpl: replayFetch, providerRequestSlot: async () => () => {}
-    })),
-    error => error.status === 429
-  );
-  const replayedSuccess = await withDiscoveryCaptureScope('problem-b|candidate-b', () =>
-    Acquisition.retrieve(replaySource, { fetchImpl: replayFetch, providerRequestSlot: async () => () => {} }));
-  assert.deepStrictEqual(JSON.parse(Buffer.from(replayedSuccess.bytes).toString('utf8')), { results: [{ id: 'independent-success' }] });
-  assert.deepStrictEqual(replayFetch.replayReport(), { totalRecords: 2, consumedRecords: 2, remainingRecords: 0, complete: true });
+  const replaySource = {
+    url: 'https://api.crossref.org/works?query=shared', provider: 'crossref',
+    jurisdiction: 'international', domain: 'causal-evidence',
+    tier: 'independent_causal_research', sourceId: 'crossref-works'
+  };
+  await assert.rejects(withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl })), error => error.message === 'upstream-http:429');
+  await assert.rejects(withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayCapture.fetchImpl })), error => error.message === 'provider-cooldown-active');
+  assert.equal(replayNetworkCalls, 1, 'live capture must suppress later requests during a provider cooldown');
+  const replayFetch = createReplayFetch(replayCapture.exportCapture());
+  await assert.rejects(withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, { fetchImpl: replayFetch })), error => error.message === 'upstream-http:429');
+  await assert.rejects(withDiscoveryCaptureScope('problem-b|candidate-b', () => Acquisition.retrieve(replaySource, { fetchImpl: replayFetch })), error => error.message === 'provider-cooldown-active');
+  assert.deepStrictEqual(replayFetch.replayReport(), { totalRecords: 1, consumedRecords: 1, remainingRecords: 0, complete: true });
   let replaySlotCalls = 0;
   const pacingCapture = createRecordingFetch({
     fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => { const bytes = Buffer.from('replay-pacing'); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } })

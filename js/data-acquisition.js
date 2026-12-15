@@ -54,7 +54,7 @@ const PROVIDER_COOLDOWNS = new Map();
 const PROVIDER_COOLDOWNS_BY_FETCH = new WeakMap();
 function providerCooldownsFor(fetchImpl) {
   if (fetchImpl === globalThis.fetch) return PROVIDER_COOLDOWNS;
-  if (typeof fetchImpl !== 'function' || fetchImpl.isDiscoveryReplay === true) return null;
+  if (typeof fetchImpl !== 'function') return null;
   let cooldowns = PROVIDER_COOLDOWNS_BY_FETCH.get(fetchImpl);
   if (!cooldowns) {
     cooldowns = new Map();
