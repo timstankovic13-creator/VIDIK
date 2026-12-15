@@ -141,7 +141,6 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     concurrentFetchCalls += 1;
     return { ok: false, status: 429, headers: { get: key => key.toLowerCase() === 'retry-after' ? '120' : null }, text: async () => JSON.stringify({ error: { message: 'concurrent rate limit' } }), arrayBuffer: async () => Buffer.alloc(0) };
   };
-  const concurrentCooldowns = new Map();
   const concurrentSource = { ...rateLimitedSource, url: 'https://api.crossref.org/concurrent-works' };
   const concurrentSlot = Acquisition.createProviderRequestSlot({ intervalMs: 1 });
   const concurrentResults = await Promise.allSettled([
