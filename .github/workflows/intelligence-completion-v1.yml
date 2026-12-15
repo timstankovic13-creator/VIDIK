@@ -29,6 +29,10 @@ jobs:
           node --test tests/source-snapshot-schema-contract.test.js
           node --test tests/source-registry.test.js tests/managed-persistence.test.js
           node --test tests/source-license-policy.test.js
+          node --check scripts/managed-persistence.js
+          node --check js/source-driven-intervention-discovery.js
+          node --check js/evidence-acquisition-orchestrator.js
+          node --check js/austender-ocds.js
           node --test tests/source-driven-australian-catalogues.test.js
           node --test tests/evidence-acquisition-orchestrator.test.js
       - name: Intervention universe hardening
