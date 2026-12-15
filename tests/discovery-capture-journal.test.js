@@ -21,7 +21,7 @@ test('an interrupted capture journal recovers every durable response as an expli
   const capture = createRecordingFetch({
     fetchImpl: async url => response(String(url)),
     onRecord: record => {
-      writes = writes.then(() => fs.appendFile(journalPath, JSON.stringify(record) + '\\n'));
+      writes = writes.then(() => fs.appendFile(journalPath, JSON.stringify(record) + '\n'));
       return writes;
     }
   });
