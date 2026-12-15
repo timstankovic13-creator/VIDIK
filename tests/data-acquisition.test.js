@@ -133,5 +133,23 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: wrappedFetch }), error => error.status === 429);
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: wrappedFetch }), error => error.message === 'provider-cooldown-active');
   assert.equal(wrappedFetchCalls, 1, 'wrapped fetch clients must retain Retry-After cooldowns across discovery requests');
+
+  // Concurrent calls can pass the initial cooldown check before the first 429
+  // arrives. A queued caller must re-check after it acquires the provider slot.
+  let concurrentFetchCalls = 0;
+  const concurrentFetch = async () => {
+    concurrentFetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: key => key.toLowerCase() === 'retry-after' ? '120' : null }, text: async () => JSON.stringify({ error: { message: 'concurrent rate limit' } }), arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  const concurrentCooldowns = new Map();
+  const concurrentSource = { ...rateLimitedSource, url: 'https://api.openalex.org/concurrent-works' };
+  const concurrentSlot = Acquisition.createProviderRequestSlot({ intervalMs: 1 });
+  const concurrentResults = await Promise.allSettled([
+    Acquisition.retrieve(concurrentSource, { fetchImpl: concurrentFetch, providerCooldowns: concurrentCooldowns, providerRequestSlot: concurrentSlot }),
+    Acquisition.retrieve(concurrentSource, { fetchImpl: concurrentFetch, providerCooldowns: concurrentCooldowns, providerRequestSlot: concurrentSlot })
+  ]);
+  assert.equal(concurrentFetchCalls, 1, 'queued requests must not hit a provider after a preceding 429');
+  assert.equal(concurrentResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
+  assert.equal(concurrentResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
