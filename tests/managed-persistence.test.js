@@ -49,7 +49,9 @@ test('source snapshot storage binds verified tenant and delegates compressed pay
   assert.ok(result.compressedBytes > 0);
   const insert = client.queries.find(q => q.text.includes('INSERT INTO vidik_source_snapshots'));
   assert.ok(insert);
-  assert.doesNotMatch(insert.text, /tenant_id\s*,/i, 'tenant_id must be omitted so database identity context supplies it');
+  const insertColumns = insert.text.match(/INSERT INTO vidik_source_snapshots\\s*\\(([^)]*)\\)/i)?.[1] || '';
+  assert.ok(insertColumns, 'snapshot metadata insert must expose its column list');
+  assert.doesNotMatch(insertColumns, /\\btenant_id\\b/i, 'tenant_id must be omitted so database identity context supplies it');
   const quota = client.queries.find(q => q.text.includes('vidik_store_source_snapshot_payload'));
   assert.ok(quota);
   assert.equal(quota.params[0], DECISION);
