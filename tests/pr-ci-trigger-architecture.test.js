@@ -38,9 +38,11 @@ test('Insight Quality fast contracts gate PR checks while live 100-problem captu
   const evidence = position('Evidence sufficiency hardening');
   assert.ok(fast >= 0 && universe >= 0 && relevance >= 0 && contracts >= 0 && evidence >= 0);
   assert.ok(fast < universe && universe < relevance && relevance < contracts && contracts < evidence);
-  assert.doesNotMatch(workflow, /VIDIK_DISCOVERY_CAPTURE_PATH=[\\s\\S]*?node --test tests\\/insight-quality-battery\\.test\\.js/);
+  assert.equal(workflow.includes('VIDIK_DISCOVERY_CAPTURE_PATH='), false, 'the PR gate must not run the live benchmark capture');
   assert.match(manualWorkflow, /workflow_dispatch:/);
-  assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_PATH=[\\s\\S]*?node --test tests\\/insight-quality-battery\\.test\\.js/);
+  const captureStep = manualWorkflow.split('      - name: Live 100-problem capture\n')[1]?.split('\n      - name: ')[0] || '';
+  assert.ok(captureStep.includes('VIDIK_DISCOVERY_CAPTURE_PATH=/tmp/vidik-discovery-capture.json'), 'the benchmark capture step must write its fixture');
+  assert.ok(captureStep.includes('node --test tests/insight-quality-battery.test.js'), 'the benchmark capture step must execute the 100-problem battery');
   assert.match(manualWorkflow, /actions\/upload-artifact@v4/);
   assert.match(manualWorkflow, /if:\s*always\(\)/);
   assert.match(manualWorkflow, /\/tmp\/vidik-discovery-capture\.json/);
