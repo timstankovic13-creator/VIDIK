@@ -26,6 +26,7 @@ section('retention releases quota', /FUNCTION vidik_release_source_snapshot_payl
 
 assert.ok(sql.includes("'au-austender-ocds'"), 'AusTender must be seeded into the database catalogue');
 assert.ok(sql.includes("'https://api.tenders.gov.au'"), 'AusTender endpoint origin must match the runtime registry');
+assert.ok(sql.includes('"maxWindowDays":1'), 'AusTender query windows must remain bounded to one day');
 assert.ok(sql.includes("'CC BY 3.0 AU (Approach to Market materials excluded)'"), 'AusTender licence scope must preserve the ATM exclusion');
 assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian catalogue must be seeded');
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');

@@ -37,6 +37,7 @@ test('Australian catalogue discovery is capped and rejects uncleared package lic
   });
   assert.deepEqual(result.sourceSearches.map(source => source.sourceId).sort(), ['sa-open-data-program-discovery','vic-open-data-program-discovery']);
   for (const source of result.sourceSearches) {
+    assert.equal(source.queryBudget, 2);
     assert.ok(source.queriesAttempted <= 2, 'state catalogue query fan-out must remain capped at two');
     assert.ok(source.licenseRejectedRecords >= 1, 'uncleared package licences must be rejected');
     assert.equal(source.candidatesReturned, 0, 'uncleared packages must never become candidates');

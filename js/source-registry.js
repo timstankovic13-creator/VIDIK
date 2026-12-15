@@ -71,6 +71,7 @@ const SOURCE_REGISTRY = Object.freeze([
     license: 'CC BY 3.0 AU (Approach to Market materials excluded)',
     attribution: 'AusTender materials are released by the Department of Finance.',
     requestIntervalMs: 2000, updateFrequency: 'on-demand',
+    queryTemplates: { dateSearchFields: ['contractPublished','contractStart','contractEnd','contractLastModified'], maxWindowDays: 1, excludedFields: ['tender.title','tender.documents'] },
     discoveryTags: ['procurement','contracts','supplier','cost','budget','agency','capital','services','business']
   },
   {

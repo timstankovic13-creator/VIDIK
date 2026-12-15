@@ -29,7 +29,7 @@ const austender = buildAusTenderDateSource({ from: '2026-10-01T00:00:00Z', to: '
 assert(austender.url.includes('/findByDates/contractPublished/'), 'AusTender URL must use documented date search');
 assert.equal(austender.domain, 'cost-resource');
 assert.equal(austender.outcomeEvidence, false, 'procurement records must not be treated as outcome evidence');
-assert.throws(() => buildAusTenderDateSource({ from: '2026-01-01', to: '2026-03-01' }), /31-days/);
+assert.throws(() => buildAusTenderDateSource({ from: '2026-01-01', to: '2026-01-03' }), /1-day/);
 assert.throws(() => buildAusTenderDateSource({ from: '2026-01-02', to: '2026-01-01' }), /invalid/);
 const extracted = extractAusTenderProcurementRecords({ releases: [{ id: 'CN-1', date: '2026-10-01T12:00:00Z', buyer: { name: 'Agency' }, tender: { title: 'Street lighting', value: { amount: 125000, currency: 'AUD' } }, awards: [{ date: '2026-09-30', suppliers: [{ id: 'ABN-1', name: 'Supplier' }], value: { amount: 125000, currency: 'AUD' } }] }] });
 assert.equal(extracted.length, 1);
