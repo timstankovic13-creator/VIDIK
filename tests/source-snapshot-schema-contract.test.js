@@ -24,4 +24,8 @@ assert.match(sql, /REVOKE ALL ON FUNCTION public\.vidik_release_source_snapshot_
 section('quota exhaustion preserves metadata', /SET payload_state = 'metadata-only'[\s\S]*RETURN false/);
 section('retention releases quota', /FUNCTION vidik_release_source_snapshot_payload_quota[\s\S]*OLD\.compressed_bytes[\s\S]*CREATE TRIGGER vidik_snapshot_payload_quota_release/);
 
+assert.match(sql, /'au-austender-ocds'[\\s\\S]*'api\\.tenders\\.gov\\.au'[\\s\\S]*'CC BY 3\\.0 AU/);
+assert.match(sql, /'openalex-works'[\\s\\S]*'env:OPENALEX_API_KEY'/);
+assert.match(sql, /'us-open-data-program-discovery'[\\s\\S]*'env:DATAGOV_API_KEY'/);
+
 console.log('source-snapshot-schema-contract.test.js: PASS');

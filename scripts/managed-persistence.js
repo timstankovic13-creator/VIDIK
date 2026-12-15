@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { gzipSync } = require('node:zlib');
 const { normalizeVerifiedIdentity, assertRole } = require('./authenticated-identity');
+const { SOURCE_REGISTRY } = require('../js/source-registry');
 
 function fail(code, detail) {
   const error = new Error(detail ? `${code}: ${detail}` : code);
@@ -53,6 +54,33 @@ function createManagedPersistence(options = {}) {
 
   return {
     identity,
+
+    async verifySourceCatalogue({ sources = SOURCE_REGISTRY } = {}) {
+      return withTenantTransaction(pool, identityInput, async client => {
+        const result = await client.query(
+          `SELECT source_id, provider, jurisdiction, domain, access_method, endpoint_origin, license
+             FROM vidik_source_catalogue WHERE enabled = true ORDER BY source_id`
+        );
+        const rows = new Map(result.rows.map(row => [row.source_id, row]));
+        const missing = [];
+        const mismatched = [];
+        for (const source of sources) {
+          const actual = rows.get(source.sourceId);
+          if (!actual) { missing.push(source.sourceId); continue; }
+          const expected = {
+            provider: source.provider,
+            jurisdiction: source.jurisdiction,
+            domain: source.domain,
+            access_method: source.accessMethod,
+            endpoint_origin: new URL(source.url).origin,
+            license: source.license || null
+          };
+          const differences = Object.keys(expected).filter(key => (actual[key] ?? null) !== (expected[key] ?? null));
+          if (differences.length) mismatched.push({ sourceId: source.sourceId, fields: differences });
+        }
+        return { consistent: missing.length === 0 && mismatched.length === 0, expectedCount: sources.length, databaseCount: rows.size, missing, mismatched };
+      });
+    },
 
     async storeSourceSnapshot(input = {}) {
       assertRole(identityInput, ['admin', 'operator', 'reviewer']);

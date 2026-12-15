@@ -31,22 +31,38 @@ CREATE TABLE IF NOT EXISTS vidik_source_catalogue (
 
 INSERT INTO public.vidik_source_catalogue
   (source_id, provider, jurisdiction, domain, capability_classes, access_method, endpoint_origin,
-   query_templates, supported_formats, license, adapter_version, auth_requirement,
+   query_templates, supported_formats, license, adapter_version, auth_requirement, auth_reference,
    rate_limit_min_interval_ms, concurrency_group, retry_after_policy, enabled)
 VALUES
-  ('au-austender-ocds', 'Australian Government Department of Finance / AusTender', 'AU',
-   'cost-resource', ARRAY['procurement-notices','supplier','contract-value','agency-spend'],
-   'ocds-rest-api', 'https://api.tenders.gov.au',
-   '{"dateSearchFields":["contractPublished","contractStart","contractEnd","contractLastModified"],"maxWindowDays":31}'::jsonb,
-   ARRAY['json'], 'CC BY 3.0 AU (Approach to Market materials excluded)', '1', 'public',
-   2000, 'austender-ocds', 'respect', true)
+  ('ca-open-government', 'Government of Canada Open Government Portal', 'CA', 'local-baseline', ARRAY['local-baseline'], 'ckan-action-api', 'https://open.canada.ca', '{}'::jsonb, ARRAY['json'], 'Open Government Licence - Canada', '1', 'public', NULL, 0, 'open-canada', 'respect', true),
+  ('ca-program-discovery', 'Government of Canada Open Government Portal', 'CA', 'intervention-universe', ARRAY['intervention-universe'], 'ckan-action-api', 'https://open.canada.ca', '{}'::jsonb, ARRAY['json'], 'Open Government Licence - Canada', '1', 'public', NULL, 0, 'open-canada', 'respect', true),
+  ('ca-ontario-program-discovery', 'Ontario Data Catalogue', 'CA', 'intervention-universe', ARRAY['intervention-universe'], 'ckan-action-api', 'https://data.ontario.ca', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'ontario-data', 'respect', true),
+  ('us-open-data-program-discovery', 'Data.gov public Catalog JSON API', 'US', 'intervention-universe', ARRAY['intervention-universe'], 'public-json-search-api', 'https://api.gsa.gov', '{}'::jsonb, ARRAY['json'], NULL, '1', 'api-key', 'env:DATAGOV_API_KEY', 0, 'us-datagov', 'respect', true),
+  ('fema-hma-projects', 'FEMA OpenFEMA Hazard Mitigation Assistance Projects', 'US', 'intervention-universe', ARRAY['intervention-universe'], 'odata-api', 'https://www.fema.gov', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'fema-open', 'respect', true),
+  ('fema-hma-subapplications', 'FEMA OpenFEMA HMA Subapplications (FEMA GO)', 'US', 'intervention-universe', ARRAY['intervention-universe'], 'odata-api', 'https://www.fema.gov', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'fema-open', 'respect', true),
+  ('fema-hma-project-site-inventories', 'FEMA OpenFEMA HMA Project Site Inventories (FEMA GO)', 'US', 'intervention-universe', ARRAY['intervention-universe'], 'odata-api', 'https://www.fema.gov', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'fema-open', 'respect', true),
+  ('uk-gov-program-discovery', 'GOV.UK Search API', 'UK', 'intervention-universe', ARRAY['intervention-universe'], 'govuk-search-api', 'https://www.gov.uk', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'govuk', 'respect', true),
+  ('uk-open-data-program-discovery', 'UK Government Data Service', 'UK', 'intervention-universe', ARRAY['intervention-universe'], 'ckan-action-api', 'https://ckan.publishing.service.gov.uk', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'uk-data', 'respect', true),
+  ('au-open-data-program-discovery', 'Australian Government Data Catalogue', 'AU', 'intervention-universe', ARRAY['intervention-universe'], 'ckan-action-api', 'https://data.gov.au', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'au-data-gov', 'respect', true),
+  ('au-austender-ocds', 'Australian Government Department of Finance / AusTender', 'AU', 'cost-resource', ARRAY['cost-resource'], 'ocds-rest-api', 'https://api.tenders.gov.au', '{}'::jsonb, ARRAY['json'], 'CC BY 3.0 AU (Approach to Market materials excluded)', '1', 'public', NULL, 2000, 'austender-ocds', 'respect', true),
+  ('nz-open-data-program-discovery', 'New Zealand Government Data Service', 'NZ', 'intervention-universe', ARRAY['intervention-universe'], 'ckan-action-api', 'https://catalogue.data.govt.nz', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'nz-data', 'respect', true),
+  ('ie-open-data-program-discovery', 'Ireland Open Data Portal', 'IE', 'intervention-universe', ARRAY['intervention-universe'], 'ckan-action-api', 'https://data.gov.ie', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'ie-data', 'respect', true),
+  ('ca-procurement-program-discovery', 'Government of Canada Open Government Portal', 'CA', 'cost-resource', ARRAY['cost-resource'], 'ckan-action-api', 'https://open.canada.ca', '{}'::jsonb, ARRAY['json'], 'Open Government Licence - Canada', '1', 'public', NULL, 0, 'open-canada', 'respect', true),
+  ('oecd-local-data', 'OECD Local Data Portal', 'international', 'population-equity', ARRAY['population-equity'], 'sdmx-api', 'https://sdmx.oecd.org', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'oecd', 'respect', true),
+  ('world-bank-indicators', 'World Bank', 'international', 'comparator-innovation', ARRAY['comparator-innovation'], 'indicators-api', 'https://api.worldbank.org', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'world-bank', 'respect', true),
+  ('openalex-works', 'OpenAlex', 'international', 'causal-evidence', ARRAY['causal-evidence'], 'works-api', 'https://api.openalex.org', '{}'::jsonb, ARRAY['json'], NULL, '1', 'api-key', 'env:OPENALEX_API_KEY', 1000, 'openalex', 'respect', true),
+  ('pubmed-eutils', 'U.S. National Library of Medicine / NCBI', 'US', 'causal-evidence', ARRAY['causal-evidence'], 'eutils-api', 'https://eutils.ncbi.nlm.nih.gov', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 1000, 'pubmed', 'respect', true),
+  ('crossref-works', 'Crossref', 'international', 'causal-evidence', ARRAY['causal-evidence'], 'works-api', 'https://api.crossref.org', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 1100, 'crossref', 'respect', true),
+  ('who-gho-odata', 'World Health Organization Global Health Observatory', 'international', 'population-equity', ARRAY['population-equity'], 'odata-api', 'https://ghoapi.azureedge.net', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'who-gho', 'respect', true),
+  ('campbell-evidence', 'Campbell Collaboration', 'international', 'causal-evidence', ARRAY['causal-evidence'], 'review-index', 'https://www.campbellcollaboration.org', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'campbell', 'respect', true),
+  ('campbell-crime-justice', 'Campbell Collaboration Crime and Justice', 'international', 'causal-evidence', ARRAY['causal-evidence'], 'review-index', 'https://www.campbellcollaboration.org', '{}'::jsonb, ARRAY['json'], NULL, '1', 'public', NULL, 0, 'campbell', 'respect', true)
 ON CONFLICT (source_id) DO UPDATE SET
   provider = EXCLUDED.provider, jurisdiction = EXCLUDED.jurisdiction, domain = EXCLUDED.domain,
   capability_classes = EXCLUDED.capability_classes, access_method = EXCLUDED.access_method,
   endpoint_origin = EXCLUDED.endpoint_origin, query_templates = EXCLUDED.query_templates,
   supported_formats = EXCLUDED.supported_formats, license = EXCLUDED.license,
   adapter_version = EXCLUDED.adapter_version, auth_requirement = EXCLUDED.auth_requirement,
-  rate_limit_min_interval_ms = EXCLUDED.rate_limit_min_interval_ms,
+  auth_reference = EXCLUDED.auth_reference, rate_limit_min_interval_ms = EXCLUDED.rate_limit_min_interval_ms,
   concurrency_group = EXCLUDED.concurrency_group, retry_after_policy = EXCLUDED.retry_after_policy,
   enabled = EXCLUDED.enabled, updated_at = now();
 

@@ -188,6 +188,9 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     assert.equal(retainedMetadata, 'metadata-only', 'retention must preserve snapshot metadata and correct its payload state');
 
     const snapshotStore = createManagedPersistence({ pool, identity: IDENTITY_A });
+    const catalogueCheck = await snapshotStore.verifySourceCatalogue();
+    assert.equal(catalogueCheck.consistent, true, JSON.stringify(catalogueCheck));
+    assert.equal(catalogueCheck.expectedCount, 22);
     const persistedSnapshot = await snapshotStore.storeSourceSnapshot({
       sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
       queryFingerprint: 'c'.repeat(64), requestFingerprint: 'd'.repeat(64),
