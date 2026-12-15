@@ -183,6 +183,17 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     Acquisition.retrieve(replaySource, { fetchImpl: replayFetch, providerRequestSlot: async () => () => {} }));
   assert.deepStrictEqual(JSON.parse(Buffer.from(replayedSuccess.bytes).toString('utf8')), { results: [{ id: 'independent-success' }] });
   assert.deepStrictEqual(replayFetch.replayReport(), { totalRecords: 2, consumedRecords: 2, remainingRecords: 0, complete: true });
+  let replaySlotCalls = 0;
+  const pacingCapture = createRecordingFetch({
+    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => Buffer.from('replay-pacing').buffer })
+  });
+  await pacingCapture.fetchImpl('https://catalogue.example/replay-pacing');
+  const pacingReplay = createReplayFetch(pacingCapture.exportCapture());
+  await Acquisition.retrieve({ ...source, url: 'https://catalogue.example/replay-pacing' }, {
+    fetchImpl: pacingReplay,
+    providerRequestSlot: async () => { replaySlotCalls += 1; throw new Error('live-provider-slot-must-not-run-during-replay'); }
+  });
+  assert.equal(replaySlotCalls, 0, 'offline replay must bypass live provider pacing and queue waits');
 
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
