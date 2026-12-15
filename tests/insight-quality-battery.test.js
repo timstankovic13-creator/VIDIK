@@ -419,7 +419,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       maxBodyBytes: 16 * 1024 * 1024,
       maxTotalBytes: 128 * 1024 * 1024,
       onRecord: captureJournalPath ? record => {
-        journalWrites = journalWrites.then(() => fs.appendFile(captureJournalPath, JSON.stringify(record) + '\\n', { mode: 0o600 }));
+        journalWrites = journalWrites.then(() => fs.appendFile(captureJournalPath, JSON.stringify(record) + '\n', { mode: 0o600 }));
         return journalWrites;
       } : null
     });
