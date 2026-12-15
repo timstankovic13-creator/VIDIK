@@ -182,6 +182,9 @@ BEGIN
      SET used_bytes = GREATEST(0, used_bytes - OLD.compressed_bytes),
          updated_at = now()
    WHERE tenant_id = OLD.tenant_id;
+  UPDATE vidik_source_snapshots
+     SET payload_state = 'metadata-only'
+   WHERE tenant_id = OLD.tenant_id AND id = OLD.snapshot_id;
   RETURN OLD;
 END;
 $$;
