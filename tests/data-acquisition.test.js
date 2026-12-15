@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('assert');
 const Acquisition = require('../js/data-acquisition');
+const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 
 const manifest = Acquisition.requiredDataManifest({ objective: 'improve verified outcome', problem: 'homelessness', horizon: '2027', geography: 'Ottawa' });
 assert.strictEqual(manifest.requirements.length, Acquisition.DATA_DOMAINS.length);
@@ -150,5 +151,38 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.equal(concurrentFetchCalls, 1, 'queued requests must not hit a provider after a preceding 429');
   assert.equal(concurrentResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
   assert.equal(concurrentResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
+
+  // Replay must not re-apply live provider cooldown state across independent
+  // scoped requests: the capture already records each provider response.
+  const replayCapture = createRecordingFetch({
+    fetchImpl: async (_url, init) => {
+      const status = init.headers?.['x-test-status'] || 200;
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        statusText: status === 429 ? 'Too Many Requests' : 'OK',
+        headers: { get: name => name.toLowerCase() === 'retry-after' && status === 429 ? '120' : name.toLowerCase() === 'content-type' ? 'application/json' : null },
+        arrayBuffer: async () => Buffer.from(status === 429 ? '{"error":"rate limited"}' : '{"results":[{"id":"independent-success"}]}')
+      };
+    }
+  });
+  await withDiscoveryCaptureScope('problem-a|candidate-a', () =>
+    replayCapture.fetchImpl('https://api.crossref.org/works?query=shared', { headers: { 'x-test-status': 429 } }));
+  await withDiscoveryCaptureScope('problem-b|candidate-b', () =>
+    replayCapture.fetchImpl('https://api.crossref.org/works?query=shared'));
+  const replayFixture = replayCapture.exportCapture();
+  const replayFetch = createReplayFetch(replayFixture);
+  const replaySource = { ...source, sourceId: 'crossref-works', url: 'https://api.crossref.org/works?query=shared' };
+  await assert.rejects(
+    withDiscoveryCaptureScope('problem-a|candidate-a', () => Acquisition.retrieve(replaySource, {
+      fetchImpl: replayFetch, providerRequestSlot: async () => () => {}
+    })),
+    error => error.status === 429
+  );
+  const replayedSuccess = await withDiscoveryCaptureScope('problem-b|candidate-b', () =>
+    Acquisition.retrieve(replaySource, { fetchImpl: replayFetch, providerRequestSlot: async () => () => {} }));
+  assert.deepStrictEqual(JSON.parse(Buffer.from(replayedSuccess.bytes).toString('utf8')), { results: [{ id: 'independent-success' }] });
+  assert.deepStrictEqual(replayFetch.replayReport(), { totalRecords: 2, consumedRecords: 2, remainingRecords: 0, complete: true });
+
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
