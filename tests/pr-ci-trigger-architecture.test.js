@@ -49,7 +49,7 @@ test('Insight Quality fast contracts gate PR checks while live 100-problem captu
   assert.match(manualWorkflow, /retention-days:\s*7/);
   assert.match(manualWorkflow, /capture:\n[\s\S]*?replay:\n\s+needs: capture/);
   assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_JOURNAL_PATH=/);
-  assert.match(manualWorkflow, /finalize-discovery-capture-journal\\.js/);
+  assert.ok(manualWorkflow.includes('finalize-discovery-capture-journal.js'));
 });
 
 test('routine PR certification contains no broad arbitrary-problem batteries or fixed historical run references', () => {
@@ -64,7 +64,7 @@ test('routine PR certification contains no broad arbitrary-problem batteries or 
     assert.equal(workflow.includes(file), false, file + ' must not run in routine PR certification');
     assert.ok(manual.includes(file), file + ' must remain available in the explicit manual lane');
   }
-  assert.doesNotMatch(workflow, /actions\\/runs\\/\\d+/);
-  assert.doesNotMatch(manual, /actions\\/runs\\/\\d+/);
-  assert.doesNotMatch(packageJson.scripts['test:insight-quality-battery'], /open-world-discovery-expansion/);
+  assert.equal(workflow.includes('/actions/runs/'), false);
+  assert.equal(manual.includes('/actions/runs/'), false);
+  assert.equal(packageJson.scripts['test:insight-quality-battery'].includes('open-world-discovery-expansion'), false);
 });
