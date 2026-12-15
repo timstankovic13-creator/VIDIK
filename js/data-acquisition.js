@@ -11,9 +11,11 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
   const queues = new Map();
   return async function acquireProviderRequestSlot(source, url) {
     const host = new URL(url).hostname;
-    const defaultInterval = host === 'api.crossref.org'
-      ? (process.env.CROSSREF_MAILTO ? 350 : 1100)
-      : host === 'api.openalex.org' ? 1000 : 0;
+    const defaultInterval = Number.isFinite(source?.requestIntervalMs)
+      ? Math.max(0, source.requestIntervalMs)
+      : host === 'api.crossref.org'
+        ? (process.env.CROSSREF_MAILTO ? 350 : 1100)
+        : host === 'api.openalex.org' ? 1000 : 0;
     const waitInterval = typeof intervalMs === 'function' ? intervalMs(source, url) : intervalMs ?? defaultInterval;
     // Serialize host requests even when no pacing delay is configured. The lock
     // makes Retry-After checks atomic: a queued request re-checks cooldown after

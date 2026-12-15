@@ -65,6 +65,15 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['municipal','state','programs','services','health','safety','transport','housing','environment','crime','employment','education','business']
   },
   {
+    sourceId: 'au-austender-ocds', provider: 'Australian Government Department of Finance / AusTender',
+    jurisdiction: 'AU', domain: 'cost-resource', tier: 'official_machine_readable',
+    accessMethod: 'ocds-rest-api', url: 'https://api.tenders.gov.au/ocds/',
+    license: 'CC BY 3.0 AU (Approach to Market materials excluded)',
+    attribution: 'AusTender materials are released by the Department of Finance.',
+    requestIntervalMs: 2000, updateFrequency: 'on-demand',
+    discoveryTags: ['procurement','contracts','supplier','cost','budget','agency','capital','services','business']
+  },
+  {
     sourceId: 'nz-open-data-program-discovery', provider: 'New Zealand Government Data Service', jurisdiction: 'NZ',
     domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'ckan-action-api',
     url: 'https://catalogue.data.govt.nz/api/3/action/package_search?q=',

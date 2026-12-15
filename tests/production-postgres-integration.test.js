@@ -187,6 +187,23 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     );
     assert.equal(retainedMetadata, 'metadata-only', 'retention must preserve snapshot metadata and correct its payload state');
 
+    const snapshotStore = createManagedPersistence({ pool, identity: IDENTITY_A });
+    const persistedSnapshot = await snapshotStore.storeSourceSnapshot({
+      sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
+      queryFingerprint: 'c'.repeat(64), requestFingerprint: 'd'.repeat(64),
+      retrievalStatus: 'success', httpStatus: 200, retrievedAt: '2026-12-15T00:00:00Z',
+      adapterVersion: '1', contentType: 'application/json',
+      payload: Buffer.from(JSON.stringify({ releases: [{ id: 'CN-ACCEPTANCE' }] })),
+      expiresAt: '2027-01-15T00:00:00Z'
+    });
+    assert.equal(persistedSnapshot.payloadStored, true, 'runtime persistence must save compressed payload through quota control');
+    const readBackSnapshot = await snapshotStore.getSourceSnapshot(persistedSnapshot.snapshot.id);
+    assert.equal(readBackSnapshot.source_id, 'au-austender-ocds');
+    assert.equal(readBackSnapshot.payload_state, 'compressed');
+    const expiredPayloads = await snapshotStore.releaseExpiredSourceSnapshotPayloads({ now: '2027-02-01T00:00:00Z' });
+    assert.equal(expiredPayloads.deletedPayloads, 1, 'tenant-scoped retention API must remove expired payloads');
+    assert.equal((await snapshotStore.getSourceSnapshot(persistedSnapshot.snapshot.id)).payload_state, 'metadata-only');
+
     const outcomeA = await a.recordOutcome({ decisionId: decisionA.id, parameterName: 'expected-effect', checkpoint: '6-month', predicted: 10, observed: 8, decisionAt: '2026-01-01T00:00:00Z', outcomeAt: '2026-07-01T00:00:00Z' });
     assert.equal(outcomeA.tenant_id, TENANT_A);
     assert.equal(outcomeA.error, -2);

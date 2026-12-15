@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { gzipSync } = require('node:zlib');
 const { normalizeVerifiedIdentity, assertRole } = require('./authenticated-identity');
 
 function fail(code, detail) {
@@ -52,6 +53,77 @@ function createManagedPersistence(options = {}) {
 
   return {
     identity,
+
+    async storeSourceSnapshot(input = {}) {
+      assertRole(identityInput, ['admin', 'operator', 'reviewer']);
+      const required = ['sourceId', 'queryFingerprint', 'requestFingerprint', 'retrievalStatus', 'adapterVersion'];
+      for (const key of required) if (!input[key]) fail(`missing-snapshot-field:${key}`);
+      for (const key of ['queryFingerprint', 'requestFingerprint']) {
+        if (!/^[a-f0-9]{64}$/.test(input[key])) fail(`invalid-snapshot-fingerprint:${key}`);
+      }
+      const allowedStatuses = new Set(['success','empty','rate-limited','quota-exhausted','upstream-5xx','upstream-4xx','transport','timeout','parse-failure','response-size-limit','configuration','policy-rejected','unknown']);
+      if (!allowedStatuses.has(input.retrievalStatus)) fail('invalid-snapshot-retrieval-status');
+      const raw = input.payload === undefined || input.payload === null ? null : Buffer.from(input.payload);
+      const compressed = raw && raw.length ? gzipSync(raw, { mtime: 0 }) : null;
+      const contentHash = input.contentSha256 || (raw ? crypto.createHash('sha256').update(raw).digest('hex') : null);
+      const compressedHash = compressed ? crypto.createHash('sha256').update(compressed).digest('hex') : null;
+      const retrievedAt = input.retrievedAt || new Date().toISOString();
+      return withTenantTransaction(pool, identityInput, async client => {
+        const inserted = await client.query(
+          `INSERT INTO vidik_source_snapshots
+             (source_id, query_template_id, query_fingerprint, request_fingerprint, retrieval_status,
+              http_status, retrieved_at, content_sha256, content_type, uncompressed_bytes,
+              record_count, parser_version, adapter_version, evidence_state, rejection_reason, expires_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$8,$9,$10,$11,$12,$13,$14,$15,$16::timestamptz)
+           RETURNING id, tenant_id, source_id, retrieval_status, content_sha256, payload_state, retrieved_at, expires_at`,
+          [input.sourceId, input.queryTemplateId || null, input.queryFingerprint, input.requestFingerprint,
+            input.retrievalStatus, input.httpStatus ?? null, retrievedAt, contentHash,
+            input.contentType || null, input.uncompressedBytes ?? raw?.length ?? null,
+            input.recordCount ?? null, input.parserVersion || null, input.adapterVersion,
+            input.evidenceState || 'unreviewed', input.rejectionReason || null, input.expiresAt || null]
+        );
+        const snapshot = inserted.rows[0];
+        let payloadStored = false;
+        if (compressed) {
+          const stored = await client.query(
+            'SELECT public.vidik_store_source_snapshot_payload($1::uuid, $2::bytea, $3::text) AS stored',
+            [snapshot.id, compressed, compressedHash]
+          );
+          payloadStored = stored.rows[0]?.stored === true;
+        }
+        return { snapshot: { ...snapshot, payload_state: payloadStored ? 'compressed' : 'metadata-only' }, payloadStored, compressedBytes: compressed?.length || 0, uncompressedBytes: raw?.length || 0 };
+      });
+    },
+
+    async getSourceSnapshot(snapshotId) {
+      if (!snapshotId || typeof snapshotId !== 'string') fail('invalid-snapshot-id');
+      return withTenantTransaction(pool, identityInput, async client => {
+        const result = await client.query(
+          `SELECT id, tenant_id, source_id, query_template_id, query_fingerprint, request_fingerprint,
+                  retrieval_status, http_status, retrieved_at, content_sha256, content_type,
+                  uncompressed_bytes, record_count, parser_version, adapter_version, evidence_state,
+                  rejection_reason, payload_state, expires_at
+             FROM vidik_source_snapshots WHERE id = $1::uuid`,
+          [snapshotId]
+        );
+        return result.rows[0] || null;
+      });
+    },
+
+    async releaseExpiredSourceSnapshotPayloads({ now = new Date().toISOString() } = {}) {
+      assertRole(identityInput, ['admin', 'operator']);
+      return withTenantTransaction(pool, identityInput, async client => {
+        const result = await client.query(
+          `DELETE FROM vidik_source_snapshot_payloads p
+            USING vidik_source_snapshots s
+            WHERE p.tenant_id = s.tenant_id AND p.snapshot_id = s.id
+              AND s.expires_at IS NOT NULL AND s.expires_at <= $1::timestamptz
+            RETURNING p.snapshot_id`,
+          [now]
+        );
+        return { deletedPayloads: result.rowCount || 0, snapshotIds: result.rows.map(row => row.snapshot_id) };
+      });
+    },
 
     async createDecision(input = {}) {
       if (!input.decisionKey || typeof input.decisionKey !== 'string') fail('invalid-decision-key');

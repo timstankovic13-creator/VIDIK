@@ -24,6 +24,13 @@ Provider state must distinguish rate limiting from exhausted quota, upstream 5xx
 - Deleting payloads through retention decrements usage through a privileged, search-path-pinned trigger function. Snapshot metadata remains available for provenance unless a separate governed retention process removes it.
 - All tenant-owned tables use FORCE ROW LEVEL SECURITY. Tenant context comes only from the verified server-side transaction setting, never a browser-supplied tenant ID.
 
+## Runtime integration delivered in the follow-on branch
+
+- The runtime source registry now includes AusTender OCDS as a procurement/cost source, separate from intervention discovery and causal-outcome evidence.
+- AusTender date queries are built with explicit UTC bounds, a maximum 31-day window, and a conservative 2-second per-host request interval. The API's OCDS releases are normalized into procurement-context records only; they are never promoted to intervention-effect or outcome evidence.
+- The snapshot persistence API uses verified tenant transactions, stores metadata separately, compresses payloads, verifies payload hashes in PostgreSQL, and delegates quota accounting to the privileged database function. Tenant-scoped expiry cleanup deletes payload bytes while preserving metadata and releasing quota.
+- ARC grants remain excluded from production ingestion until commercial reuse terms are resolved.
+
 ## Next implementation sequence
 
 1. Wire the source catalogue into the runtime registry and validate every descriptor.

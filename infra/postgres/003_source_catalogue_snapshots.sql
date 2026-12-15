@@ -29,6 +29,27 @@ CREATE TABLE IF NOT EXISTS vidik_source_catalogue (
   CHECK (auth_reference IS NULL OR auth_reference !~* '(secret|token|password|api[_-]?key)=[^&[:space:]]+')
 );
 
+INSERT INTO public.vidik_source_catalogue
+  (source_id, provider, jurisdiction, domain, capability_classes, access_method, endpoint_origin,
+   query_templates, supported_formats, license, adapter_version, auth_requirement,
+   rate_limit_min_interval_ms, concurrency_group, retry_after_policy, enabled)
+VALUES
+  ('au-austender-ocds', 'Australian Government Department of Finance / AusTender', 'AU',
+   'cost-resource', ARRAY['procurement-notices','supplier','contract-value','agency-spend'],
+   'ocds-rest-api', 'https://api.tenders.gov.au',
+   '{"dateSearchFields":["contractPublished","contractStart","contractEnd","contractLastModified"],"maxWindowDays":31}'::jsonb,
+   ARRAY['json'], 'CC BY 3.0 AU (Approach to Market materials excluded)', '1', 'public',
+   2000, 'austender-ocds', 'respect', true)
+ON CONFLICT (source_id) DO UPDATE SET
+  provider = EXCLUDED.provider, jurisdiction = EXCLUDED.jurisdiction, domain = EXCLUDED.domain,
+  capability_classes = EXCLUDED.capability_classes, access_method = EXCLUDED.access_method,
+  endpoint_origin = EXCLUDED.endpoint_origin, query_templates = EXCLUDED.query_templates,
+  supported_formats = EXCLUDED.supported_formats, license = EXCLUDED.license,
+  adapter_version = EXCLUDED.adapter_version, auth_requirement = EXCLUDED.auth_requirement,
+  rate_limit_min_interval_ms = EXCLUDED.rate_limit_min_interval_ms,
+  concurrency_group = EXCLUDED.concurrency_group, retry_after_policy = EXCLUDED.retry_after_policy,
+  enabled = EXCLUDED.enabled, updated_at = now();
+
 CREATE TABLE IF NOT EXISTS public.vidik_tenant_snapshot_usage (
   tenant_id uuid PRIMARY KEY REFERENCES vidik_tenants(id),
   used_bytes bigint NOT NULL DEFAULT 0 CHECK (used_bytes >= 0),
