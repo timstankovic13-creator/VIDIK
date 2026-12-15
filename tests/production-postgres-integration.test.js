@@ -187,6 +187,12 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     );
     assert.equal(retainedMetadata, 'metadata-only', 'retention must preserve snapshot metadata and correct its payload state');
 
+    // Earlier quota-exhaustion coverage intentionally lowers tenant A's limit to 32 bytes.
+    // Restore the production defaults before exercising the new runtime persistence API.
+    await admin.query(
+      'UPDATE vidik_tenant_snapshot_usage SET max_bytes = $1, max_snapshot_bytes = $2 WHERE tenant_id = $3',
+      [67108864, 2097152, TENANT_A]
+    );
     const snapshotStore = createManagedPersistence({ pool, identity: IDENTITY_A });
     const catalogueCheck = await snapshotStore.verifySourceCatalogue();
     assert.equal(catalogueCheck.consistent, true, JSON.stringify(catalogueCheck));
