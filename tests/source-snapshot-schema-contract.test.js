@@ -24,7 +24,11 @@ assert.match(sql, /REVOKE ALL ON FUNCTION public\.vidik_release_source_snapshot_
 section('quota exhaustion preserves metadata', /SET payload_state = 'metadata-only'[\s\S]*RETURN false/);
 section('retention releases quota', /FUNCTION vidik_release_source_snapshot_payload_quota[\s\S]*OLD\.compressed_bytes[\s\S]*CREATE TRIGGER vidik_snapshot_payload_quota_release/);
 
-assert.match(sql, /'au-austender-ocds'[\\s\\S]*'api\\.tenders\\.gov\\.au'[\\s\\S]*'CC BY 3\\.0 AU/);
+assert.ok(sql.includes("'au-austender-ocds'"), 'AusTender must be seeded into the database catalogue');
+assert.ok(sql.includes("'https://api.tenders.gov.au'"), 'AusTender endpoint origin must match the runtime registry');
+assert.ok(sql.includes("'CC BY 3.0 AU (Approach to Market materials excluded)'"), 'AusTender licence scope must preserve the ATM exclusion');
+assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian catalogue must be seeded');
+assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
 assert.match(sql, /'openalex-works'[\\s\\S]*'env:OPENALEX_API_KEY'/);
 assert.match(sql, /'us-open-data-program-discovery'[\\s\\S]*'env:DATAGOV_API_KEY'/);
 
