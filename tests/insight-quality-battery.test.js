@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
-const { discoverCandidateEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
+const { discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
 
 const { benchmarkResultProjection, benchmarkResultEntries, benchmarkResultDifferences, benchmarkResultDigest } = require('../js/benchmark-result-digest');
 
@@ -476,33 +476,19 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 
     let evidence = null;
     if (candidates[0]) {
-      // Candidate-level scopes keep repeated provider URLs isolated when two
-      // candidates receive different responses (for example, 429 vs 200).
-      // Candidate processing is sequential, so request order within one candidate
-      // remains deterministic while cross-candidate replay scheduling is irrelevant.
-      const candidateEvidence = [];
-      for (const candidate of candidates.slice(0, 2)) {
-        candidateEvidence.push(await withDiscoveryCaptureScope(
-          problemScope + '|candidate|' + candidate.id,
-          () => discoverCandidateEvidence({ problem, candidate, rows: 3, fetchImpl })
-        ));
-      }
-      const relevantEvidenceLeads = candidateEvidence.flatMap(result => result.evidenceLeads || [])
-        .filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified');
-      evidence = {
-        schemaVersion: 'vidik.source-driven-evidence-universe.v1',
+      // Preserve the production evidence-universe aggregator. The callback adds
+      // a stable candidate scope without reconstructing or changing aggregate semantics.
+      evidence = await discoverCandidateUniverseEvidence({
         problem,
-        candidatesChecked: candidateEvidence.length,
+        candidates,
+        rows: 3,
         maxCandidates: 2,
-        candidateEvidence,
-        independentEvidenceSources: [...new Set(relevantEvidenceLeads.map(lead => lead.sourceId))],
-        candidatesWithIndependentEvidence: candidateEvidence
-          .filter(result => result.evidenceSufficiency?.independentSourceCount >= 2)
-          .map(result => result.candidateId),
-        evidenceComplete: candidateEvidence.some(result => result.evidenceComplete === true),
-        recommendationEligible: false,
-        effectsImported: false
-      };
+        fetchImpl,
+        runCandidate: (candidate, callback) => withDiscoveryCaptureScope(
+          problemScope + '|candidate|' + candidate.id,
+          callback
+        )
+      });
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
       assert.ok(evidence.candidateEvidence.every(result => result.sourceSearches.length >= 2));
