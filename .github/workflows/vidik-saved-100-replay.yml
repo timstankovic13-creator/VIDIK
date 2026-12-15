@@ -8,10 +8,6 @@ on:
         required: true
         default: "49609822122"
         type: string
-  push:
-    branches:
-      - validate/100-problem-replay-artifact
-
 permissions:
   actions: read
   contents: read
