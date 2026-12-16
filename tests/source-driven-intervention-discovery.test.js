@@ -23,6 +23,26 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('Crossref intervention fallback is skipped only when OpenAlex meets candidate and family coverage thresholds', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: [], coverageRatio: 1 }
+  ), false, 'sufficient OpenAlex candidates with no required family gaps must avoid duplicate provider work');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE }
+  ), false, 'meeting both candidate and family thresholds must skip Crossref');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES - 1,
+    { expectedFamilies: [], coverageRatio: 1 }
+  ), true, 'Crossref remains available when OpenAlex candidate recall is insufficient');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE - 0.01 }
+  ), true, 'Crossref remains available when required intervention-family coverage is weak');
+});
+
 test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
   const source = { sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
   const url = new URL(buildOpenAlexInterventionSearchUrl(source, 'emergency department overcrowding', { rows: 5 }));
