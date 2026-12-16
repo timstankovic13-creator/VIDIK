@@ -153,7 +153,7 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 8, timeout: 25 * 60 * 1000 }, async (t) => {
+test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 8, timeout: 36 * 60 * 1000 }, async (t) => {
   const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem], index) => {
     let result;
     await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
@@ -345,6 +345,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   ).length;
 
   assert.equal(results.length, 60);
+  assert.equal(results.filter(result => result.resultStatus === 'NO-RESULT').length, 0, 'all 60 cases must return a completed result; NO-RESULT is not a passing benchmark');
   assert.ok(results.every(result => result.grade));
   console.log(JSON.stringify({
     battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem discovery sweep',
