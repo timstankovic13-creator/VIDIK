@@ -61,8 +61,12 @@ function responseFor(problem) {
     add('water-efficiency', 'Municipal water efficiency incentive program', 'Incentives and infrastructure support to reduce drinking-water demand.', ['water', 'incentive', 'infrastructure']);
     add('water-use-regulation', 'Drought water-use restriction program', 'Seasonal water-use rules and enforcement during severe drought.', ['water', 'regulatory', 'drought']);
   } else if (p.includes('storefront')) {
-    add('business-vacancy', 'Commercial vacancy revitalization grant program', 'Funding and business support for long-term vacant storefronts.', ['business', 'grant', 'funding']);
-    add('vacancy-regulation', 'Commercial vacancy activation program', 'Regulatory and planning measures to return long-term vacant units to use.', ['business', 'regulatory', 'planning']);
+    // Title-led path: an explicitly named, concrete intervention must pass without
+    // borrowing actionability from the description.
+    add('business-vacancy', 'Small business facade grant program', 'Funding supports improvements to long-term vacant storefronts and commercial premises.', ['business', 'grant', 'funding']);
+    // Description-led path: the title is a data record, but the description names
+    // a specific executable intervention. The record itself must not become a lead.
+    add('vacancy-description', 'Commercial vacancy dataset', 'The city provides temporary storefront use through short-term pop-up retail leases for vacant commercial units.', ['business', 'dataset']);
   } else if (p.includes('shelter')) {
     add('winter-shelter', 'Emergency winter shelter capacity program', 'Emergency shelter service and temporary capacity expansion.', ['shelter', 'service', 'capacity']);
     add('warming-centre', 'Winter warming centre network', 'Seasonal low-barrier warming and emergency support sites.', ['housing', 'service', 'capacity']);
