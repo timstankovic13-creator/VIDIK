@@ -1128,6 +1128,11 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
     return extracted;
   });
 }
+function shouldRunCrossrefInterventionFallback(candidateCount, coverage) {
+  return candidateCount < DISCOVERY_MIN_UNIQUE_CANDIDATES ||
+    Boolean(coverage?.expectedFamilies?.length && coverage.coverageRatio < DISCOVERY_TARGET_FAMILY_COVERAGE);
+}
+
 function buildOpenAlexInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'openalex-works') throw new Error('unsupported-openalex-intervention-source');
   const url = new URL(source.url);
@@ -1749,6 +1754,25 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         const failureClasses = Object.fromEntries([...new Set(failedAttempts.map(a => a.failureClass || 'other'))].map(kind => [kind, failedAttempts.filter(a => a.failureClass === kind).length]));
         const failureStages = Object.fromEntries([...new Set(failedAttempts.map(a => a.failureStage || 'retrieval'))].map(stage => [stage, failedAttempts.filter(a => (a.failureStage || 'retrieval') === stage).length]));
         sourceSearches.push({sourceId:source.sourceId,sourceType:'intervention-literature',jurisdiction:source.jurisdiction,originalProblem:problem,queriesAttempted:attempts.length,queryBudget:literatureQueries.length,skippedQueries,terminalFailure,stopReason,failedQueryCount:failedAttempts.length,usableQueryCount:attempts.length-failedAttempts.length,failureClasses,failureStages,status:sourceCandidates.length?(sourceCoverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts.length===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),recordsConsidered:attempts.reduce((sum,a)=>sum+a.recordsConsidered,0),attempts,expectedFamilies:sourceCoverage.expectedFamilies,observedFamilies:sourceCoverage.observedFamilies,missingFamilies:sourceCoverage.missingFamilies,failureReason:sourceCandidates.length?null:failedAttempts[0]?.failureReason||null});
+        candidates = deduplicateInterventionLeads(rawCandidates);
+        coverage = discoveryCoverage(problem, workspace, candidates);
+        if (source.sourceId === 'openalex-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
+          const crossref = literatureSources.find(candidate => candidate.sourceId === 'crossref-works');
+          if (crossref) sourceSearches.push({
+            sourceId: 'crossref-works', sourceType: 'intervention-literature',
+            jurisdiction: crossref.jurisdiction, originalProblem: problem,
+            queriesAttempted: 0, queryBudget: literatureQueries.length,
+            skippedQueries: literatureQueries.length, terminalFailure: false,
+            stopReason: 'openalex-candidate-and-family-threshold',
+            failedQueryCount: 0, usableQueryCount: 0, failureClasses: {},
+            failureStages: {}, status: 'skipped-threshold-met',
+            candidatesReturned: 0, recordsConsidered: 0, attempts: [],
+            expectedFamilies: coverage.expectedFamilies,
+            observedFamilies: coverage.observedFamilies,
+            missingFamilies: coverage.missingFamilies, failureReason: null
+          });
+          break;
+        }
       }
       candidates=deduplicateInterventionLeads(rawCandidates);
       coverage=discoveryCoverage(problem,workspace,candidates);
@@ -1846,4 +1870,4 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   universe.stoppingReason=sourceSearches.length===0?'no-source-searches':sourceSearches.every(s=>s.status==='search-failed')?'all-sources-failed':candidates.length===0?'no-intervention-candidates':coverage.missingFamilies.length?'candidate-universe-incomplete':'candidate-universe-discovered';
   return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { businessProblemProfile, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, discoverSourceDrivenInterventions };
+module.exports = { businessProblemProfile, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, discoverSourceDrivenInterventions };
