@@ -197,6 +197,37 @@ test('literature fallback records classified retrieval failures', async () => {
   assert.ok(failedAttempts.every(attempt => attempt.terminal === false));
 });
 
+
+
+test('literature fallback forwards the case abort signal into provider retrieval', async () => {
+  const controller = new AbortController();
+  let literatureSignalAborted = false;
+  const discovery = discoverSourceDrivenInterventions({
+    problem: 'reduce wildfire smoke exposure',
+    jurisdiction: 'CA',
+    sources: [SOURCE],
+    signal: controller.signal,
+    fetchImpl: async (url, options = {}) => {
+      const host = new URL(url).hostname;
+      if (host === 'api.openalex.org') {
+        const requestSignal = options.signal;
+        controller.abort(new Error('case-aborted'));
+        if (requestSignal.aborted) {
+          literatureSignalAborted = true;
+          throw requestSignal.reason;
+        }
+        await new Promise((resolve, reject) => {
+          requestSignal.addEventListener('abort', () => reject(requestSignal.reason), { once: true });
+          setTimeout(() => reject(new Error('literature-request-did-not-abort')), 100);
+        });
+      }
+      return mockResponse({ result: { results: [] } });
+    }
+  });
+  await assert.rejects(discovery, /case-aborted/);
+  assert.equal(literatureSignalAborted, true, 'case cancellation must reach the in-flight literature provider request');
+});
+
 test('literature fallback stops after three consecutive retryable failures per provider and records skipped queries', async () => {
   const callsByHost = {};
   const result = await discoverSourceDrivenInterventions({
