@@ -34,6 +34,20 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(bytes.length, 12);
   assert.strictEqual(retrieval.schemaVersion, 'vidik.source-retrieval.v2');
   assert.strictEqual(retrieval.contentHash.length, 64);
+  assert.ok(Number.isFinite(retrieval.providerQueueWaitMs) && retrieval.providerQueueWaitMs >= 0);
+  assert.ok(Number.isFinite(retrieval.providerRequestDurationMs) && retrieval.providerRequestDurationMs >= 0);
+  let observedQueueRelease = false;
+  const timedProfile = await Acquisition.retrieve(source, {
+    providerQueueTimeoutMs: 500,
+    providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { observedQueueRelease = true; }), 35)),
+    fetchImpl: async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return fakeFetch();
+    }
+  });
+  assert.ok(timedProfile.retrieval.providerQueueWaitMs >= 25, 'queue-wait telemetry must include provider-slot acquisition delay');
+  assert.ok(timedProfile.retrieval.providerRequestDurationMs >= 15, 'request telemetry must include network response duration');
+  assert.strictEqual(observedQueueRelease, true, 'timed profiling request must release its provider slot');
   const previousDataGovKey = process.env.DATAGOV_API_KEY;
   process.env.DATAGOV_API_KEY = 'test-datagov-key';
   let dataGovHeaders = null;
