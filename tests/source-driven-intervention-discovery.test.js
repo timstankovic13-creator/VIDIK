@@ -258,7 +258,7 @@ test('literature fallback records classified retrieval failures', async () => {
     jurisdiction: 'CA',
     fetchImpl: async url => {
       const host = new URL(url).hostname;
-      if (host === 'api.openalex.org' || host === 'api.crossref.org') {
+      if (['api.openalex.org', 'api.crossref.org', 'api.openaire.eu', 'www.ebi.ac.uk'].includes(host)) {
         return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => Buffer.alloc(0) };
       }
       return mockResponse({ result: { results: [] } });
@@ -319,7 +319,7 @@ test('literature fallback stops after three consecutive retryable failures per p
     }
   });
   const literature = result.sourceSearches.filter(search => search.sourceType === 'intervention-literature');
-  assert.equal(literature.length, 2);
+  assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
   for (const search of literature) {
     assert.equal(search.queriesAttempted, 3);
     assert.equal(search.terminalFailure, true);
