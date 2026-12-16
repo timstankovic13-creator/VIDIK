@@ -255,5 +255,21 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   });
   assert.equal(replaySlotCalls, 0, 'offline replay must bypass live provider pacing and queue waits');
 
+  // A cancelled waiter must be removed from the host queue; it must not
+  // consume a provider pacing interval ahead of the next live request.
+  const cancellationSlot = Acquisition.createProviderRequestSlot({ intervalMs: 180 });
+  const cancellationSource = { ...source, url: 'https://queue-cancel.example/data' };
+  const firstRelease = await cancellationSlot(cancellationSource, cancellationSource.url);
+  const queuedController = new AbortController();
+  const queuedRequest = cancellationSlot(cancellationSource, cancellationSource.url, queuedController.signal);
+  const nextRequestStartedAt = Date.now();
+  const nextRequest = cancellationSlot(cancellationSource, cancellationSource.url);
+  queuedController.abort(new Error('case-timeout'));
+  await assert.rejects(queuedRequest, /case-timeout/);
+  firstRelease();
+  const nextRelease = await nextRequest;
+  const nextRequestWaitMs = Date.now() - nextRequestStartedAt;
+  nextRelease();
+  assert.ok(nextRequestWaitMs < 230, 'cancelled queue entries must not impose a second provider pacing interval');
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
