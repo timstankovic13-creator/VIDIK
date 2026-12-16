@@ -79,4 +79,6 @@ function workspaceOutputTemplate(audience) {
   return definition ? [...definition.output] : [];
 }
 
-module.exports = { WORKSPACE_DEFINITIONS, buildWorkspaceContext, workspaceOutputTemplate };
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { WORKSPACE_DEFINITIONS, buildWorkspaceContext, workspaceOutputTemplate };
+}
