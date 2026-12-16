@@ -1,5 +1,5 @@
 name: VIDIK One-Shot Focused + 60-Case Certification
-# Run only when this one-shot workflow is deliberately changed on the branch.
+# Deliberate one-shot certification trigger for validated application code fedc4a40de227e29c6092ffbb00274e8b31ffa4d.
 on:
   push:
     branches:
