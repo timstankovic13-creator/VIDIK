@@ -1,5 +1,6 @@
 'use strict';
 // Literature recall regression is intentionally kept in the fast discovery suite.
+// Crossref fallback budget is tested here so provider fan-out changes stay fast-gated.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
