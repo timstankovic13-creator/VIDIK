@@ -63,6 +63,43 @@ test('OpenAlex intervention fallback retrieves a useful page of literature witho
   assert.equal(url.searchParams.get('search'), 'emergency department overcrowding');
 });
 
+test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-only provenance', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY, validateRegistry } = require('../js/source-registry');
+  const openaire = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
+  const europePmc = SOURCE_REGISTRY.find(source => source.sourceId === 'europe-pmc');
+  assert.ok(openaire, 'OpenAIRE must be registered as an international causal-research discovery source');
+  assert.ok(europePmc, 'Europe PMC must be registered as an international health-research discovery source');
+  assert.equal(validateRegistry().filter(result => !result.valid).length, 0, 'new providers must satisfy the governed source descriptor contract');
+
+  const openaireUrl = new URL(mod.buildOpenAireInterventionSearchUrl(openaire, 'hospital waiting times', { rows: 500 }));
+  assert.equal(openaireUrl.origin + openaireUrl.pathname, 'https://api.openaire.eu/graph/v4/research-products');
+  assert.equal(openaireUrl.searchParams.get('search'), 'hospital waiting times');
+  assert.equal(openaireUrl.searchParams.get('page_size'), '50', 'provider page size must remain bounded');
+  assert.match(openaireUrl.searchParams.get('select'), /mainTitle/);
+
+  const europeUrl = new URL(mod.buildEuropePmcInterventionSearchUrl(europePmc, 'patient flow management', { rows: 500 }));
+  assert.equal(europeUrl.origin + europeUrl.pathname, 'https://www.ebi.ac.uk/europepmc/webservices/rest/search');
+  assert.equal(europeUrl.searchParams.get('query'), 'patient flow management');
+  assert.equal(europeUrl.searchParams.get('format'), 'json');
+  assert.equal(europeUrl.searchParams.get('pageSize'), '50', 'provider page size must remain bounded');
+
+  const openaireLeads = mod.extractOpenAireInterventionLeads({ results: [{
+    id: 'openaire-test-1', mainTitle: 'Hospital patient flow management intervention',
+    description: 'A controlled evaluation of patient flow management reduced hospital waiting times.'
+  }] }, openaire, 'reduce hospital waiting times', 'research', 'hospital waiting times patient flow management');
+  const europeLeads = mod.extractEuropePmcInterventionLeads({ resultList: { result: [{
+    id: 'PMC123', doi: '10.0000/test', title: 'Hospital patient flow management intervention',
+    abstractText: 'A controlled evaluation of patient flow management reduced hospital waiting times.'
+  }] } }, europePmc, 'reduce hospital waiting times', 'research', 'hospital waiting times patient flow management');
+  for (const lead of [...openaireLeads, ...europeLeads]) {
+    assert.equal(lead.evidenceStatus, 'potential');
+    assert.equal(lead.discovery.leadOnly, true);
+    assert.equal(lead.discovery.effectsImported, false);
+    assert.equal(lead.discovery.discoveryOnly, true);
+  }
+});
+
 test('hiring success accepts a concrete structured-screening intervention and classifies it as employment', () => {
   const candidate = {
     name: 'Reduce unconscious bias in CV screening',
