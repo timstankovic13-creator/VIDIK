@@ -1486,7 +1486,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   // A transit-frequency lead can mention permitting in its abstract without being
   // an intervention that shortens permit processing. Require a permit-specific
   // mechanism in the candidate title before any broad semantic/domain fallback.
-  if (/\\b(construction permitting|construction permit|permitting delays|permit delays|planning approval delays)\\b/i.test(String(problem || ''))) {
+  if (/\b(construction permitting|construction permit|permitting delays|permit delays|planning approval delays)\b/i.test(String(problem || ''))) {
     const permitMechanisms = [
       'permit modernization', 'one stop permitting', 'one-stop permitting',
       'digital permitting', 'permit streamlining', 'permit process redesign',
