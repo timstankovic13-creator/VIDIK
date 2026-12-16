@@ -62,6 +62,33 @@ const SOURCE_REGISTRY = Object.freeze([
     sourceId: 'au-open-data-program-discovery', provider: 'Australian Government Data Catalogue', jurisdiction: 'AU',
     domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'ckan-action-api',
     url: 'https://data.gov.au/data/api/3/action/package_search?q=',
+    enabled: false, disabledReason: 'HTTP 503 for all 51 requests in the last certified 100-problem capture; re-enable only after live health validation.',
+    discoveryTags: ['municipal','state','programs','services','health','safety','transport','housing','environment','crime','employment','education','business']
+  },
+  {
+    sourceId: 'au-austender-ocds', provider: 'Australian Government Department of Finance / AusTender',
+    jurisdiction: 'AU', domain: 'cost-resource', tier: 'official_machine_readable',
+    accessMethod: 'ocds-rest-api', url: 'https://api.tenders.gov.au/ocds/',
+    license: 'CC BY 3.0 AU (Approach to Market materials excluded)',
+    attribution: 'AusTender materials are released by the Department of Finance.',
+    requestIntervalMs: 2000, updateFrequency: 'on-demand',
+    queryTemplates: { dateSearchFields: ['contractPublished','contractStart','contractEnd','contractLastModified'], maxWindowDays: 1, excludedFields: ['tender.title','tender.documents'] },
+    discoveryTags: ['procurement','contracts','supplier','cost','budget','agency','capital','services','business']
+  },
+  {
+    sourceId: 'sa-open-data-program-discovery', provider: 'South Australian Government Data Directory',
+    jurisdiction: 'SA', domain: 'intervention-universe', tier: 'official_machine_readable',
+    accessMethod: 'ckan-action-api', url: 'https://data.sa.gov.au/data/api/3/action/package_search?q=',
+    licensePolicy: 'package-allowlist', allowedLicenseIds: ['cc-by','cc-by-4.0','cc0','cc-zero','odc-pddl'],
+    queryLimit: 2, requestIntervalMs: 1000,
+    discoveryTags: ['municipal','state','programs','services','health','safety','transport','housing','environment','crime','employment','education','business']
+  },
+  {
+    sourceId: 'vic-open-data-program-discovery', provider: 'DataVic Victorian Government Data Catalogue',
+    jurisdiction: 'VIC', domain: 'intervention-universe', tier: 'official_machine_readable',
+    accessMethod: 'ckan-action-api', url: 'https://discover.data.vic.gov.au/api/3/action/package_search?q=',
+    licensePolicy: 'package-allowlist', allowedLicenseIds: ['cc-by','cc-by-4.0','cc0','cc-zero','odc-pddl'],
+    queryLimit: 2, requestIntervalMs: 1000,
     discoveryTags: ['municipal','state','programs','services','health','safety','transport','housing','environment','crime','employment','education','business']
   },
   {
@@ -104,6 +131,7 @@ const SOURCE_REGISTRY = Object.freeze([
     sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'US',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'eutils-api',
     url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=',
+    requestIntervalMs: 1000,
     discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','housing','violence','employment','education']
   },
   {
@@ -136,8 +164,9 @@ function sourceRegistry({domains = DATA_DOMAINS, tags = [], jurisdiction = null}
   const wanted = new Set(domains);
   const tagSet = new Set(tags.map(tag => String(tag).toLowerCase()));
   return rankSources(SOURCE_REGISTRY.filter(source =>
-    wanted.has(source.domain) &&
-    (!jurisdiction || source.jurisdiction === jurisdiction || source.jurisdiction === 'international') &&
+    source.enabled !== false && wanted.has(source.domain) &&
+    (!jurisdiction || source.jurisdiction === jurisdiction || source.jurisdiction === 'international' ||
+      (jurisdiction === 'AU' && ['ACT','NSW','NT','QLD','SA','TAS','VIC','WA'].includes(source.jurisdiction))) &&
     (!tagSet.size || source.discoveryTags.some(tag => tagSet.has(tag.toLowerCase())))
   ));
 }

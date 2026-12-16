@@ -446,13 +446,13 @@ test('weak live discovery expands through the workspace taxonomy without importi
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce youth unemployment', jurisdiction: 'AU',
     sources: [
-      { sourceId: 'au-open-data-program-discovery', provider: 'Australian Government Data Catalogue', jurisdiction: 'AU', domain: 'intervention-universe', url: 'https://data.gov.au/data/api/3/action/package_search?q=' }
+      { sourceId: 'sa-open-data-program-discovery', provider: 'South Australian Government Data Directory', jurisdiction: 'SA', domain: 'intervention-universe', url: 'https://data.sa.gov.au/data/api/3/action/package_search?q=' }
     ],
     fetchImpl: async () => mockResponse({ result: { results: [] } })
   });
   assert.equal(result.candidates.length, 0);
   assert.equal(result.recommendationEligible, false);
-  assert.ok(result.sourceSearches.some(search => search.sourceId === 'au-open-data-program-discovery'));
+  assert.ok(result.sourceSearches.some(search => search.sourceId === 'sa-open-data-program-discovery'));
   assert.ok(result.sourceSearches.some(search => search.status === 'search-failed' || search.status === 'searched-empty'));
 });
 
