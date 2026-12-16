@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const { WORKSPACE_DEFINITIONS, buildWorkspaceContext, workspaceOutputTemplate } = require('../js/domain-workspaces');
 
 test('each nonmunicipal workspace has a distinct job, inputs and outputs', () => {
@@ -24,4 +26,9 @@ test('each nonmunicipal workspace has a distinct job, inputs and outputs', () =>
 
 test('workspace context rejects unsupported audiences instead of silently using municipal structure', () => {
   assert.throws(() => buildWorkspaceContext('municipal', {}), /unsupported-workspace/);
+});
+
+test('domain workspace script can load in a browser without CommonJS globals', () => {
+  const source = fs.readFileSync(require.resolve('../js/domain-workspaces'), 'utf8');
+  assert.doesNotThrow(() => vm.runInNewContext(source, {}));
 });
