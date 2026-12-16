@@ -61,8 +61,12 @@ function responseFor(problem) {
     add('water-efficiency', 'Municipal water efficiency incentive program', 'Incentives and infrastructure support to reduce drinking-water demand.', ['water', 'incentive', 'infrastructure']);
     add('water-use-regulation', 'Drought water-use restriction program', 'Seasonal water-use rules and enforcement during severe drought.', ['water', 'regulatory', 'drought']);
   } else if (p.includes('storefront')) {
-    add('business-vacancy', 'Commercial vacancy revitalization grant program', 'Funding and business support for long-term vacant storefronts.', ['business', 'grant', 'funding']);
-    add('vacancy-regulation', 'Commercial vacancy activation program', 'Regulatory and planning measures to return long-term vacant units to use.', ['business', 'regulatory', 'planning']);
+    // Title-led path: an explicitly named, concrete intervention must pass without
+    // borrowing actionability from the description.
+    add('business-vacancy', 'Small business facade grant program', 'Funding supports improvements to long-term vacant storefronts and commercial premises.', ['business', 'grant', 'funding']);
+    // Description-led path: the title is a data record, but the description names
+    // a specific executable intervention. The record itself must not become a lead.
+    add('vacancy-description', 'Commercial vacancy dataset', 'The city provides temporary storefront use through short-term pop-up retail leases for vacant commercial units.', ['business', 'dataset']);
   } else if (p.includes('shelter')) {
     add('winter-shelter', 'Emergency winter shelter capacity program', 'Emergency shelter service and temporary capacity expansion.', ['shelter', 'service', 'capacity']);
     add('warming-centre', 'Winter warming centre network', 'Seasonal low-barrier warming and emergency support sites.', ['housing', 'service', 'capacity']);
@@ -83,6 +87,22 @@ function mockResponse(value) {
   const bytes = Buffer.from(JSON.stringify(value));
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
+
+
+test('vacant storefront discovery accepts title-led and description-led interventions but rejects the dataset title', async () => {
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'reduce long-term vacant storefronts in commercial districts',
+    jurisdiction: 'CA',
+    sources: [SOURCE],
+    fetchImpl: async () => mockResponse(responseFor('reduce long-term vacant storefronts in commercial districts'))
+  });
+  const names = result.candidates.map(candidate => candidate.name.toLowerCase());
+  assert.ok(names.some(name => name.includes('small business facade grant')), 'title-only intervention must remain actionable');
+  assert.ok(names.some(name => name.includes('temporary storefront use')), 'description-supported intervention must be extracted');
+  assert.equal(names.some(name => name.includes('commercial vacancy dataset')), false, 'dataset title must never become an intervention');
+  assert.ok(result.candidates.every(candidate => candidate.discovery?.leadOnly === true));
+  assert.ok(result.candidates.every(candidate => candidate.discovery?.effectsImported === false));
+});
 
 test('novel municipal problem tournament discovers relevant intervention families without exact-list overfitting', async () => {
   const outcomes = [];
