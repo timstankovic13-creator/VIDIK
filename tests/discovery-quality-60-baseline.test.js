@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createProviderRequestSlot } = require('../js/data-acquisition');
 const {
   discoverSourceDrivenInterventions,
   taxonomyTerms,
@@ -10,6 +11,41 @@ const {
   expectedInterventionFamilies
 } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evidence-discovery');
+
+const sharedProviderRequestSlot = createProviderRequestSlot();
+
+function createAbortableProviderRequestSlot(signal) {
+  return async (source, url) => {
+    const slotPromise = sharedProviderRequestSlot(source, url);
+    if (signal.aborted) {
+      slotPromise.then(release => release()).catch(() => {});
+      throw signal.reason || new Error('discovery-test-aborted');
+    }
+    let onAbort;
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(signal.reason || new Error('discovery-test-aborted'));
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([slotPromise, aborted]);
+    } catch (error) {
+      if (signal.aborted) slotPromise.then(release => release()).catch(() => {});
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  };
+}
+
+function createAbortableFetch(signal) {
+  return (url, options = {}) => {
+    if (signal.aborted) return Promise.reject(signal.reason || new Error('discovery-test-aborted'));
+    const requestSignal = options.signal
+      ? AbortSignal.any([options.signal, signal])
+      : signal;
+    return fetch(url, { ...options, signal: requestSignal });
+  };
+}
 
 const BASELINE_60 = [
   ['municipal','CA','reduce violent crime'],
@@ -91,9 +127,11 @@ async function mapWithConcurrency(items, limit, worker) {
 test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 8, timeout: 25 * 60 * 1000 }, async (t) => {
   const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem], index) => {
     let result;
-    await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async () => {
+    await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
+      const fetchImpl = createAbortableFetch(caseTest.signal);
+      const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal);
       result = await (async () => {
-    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5 });
+    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
     assert.ok(discovery.sourceSearches.length > 0, workspace + ': no source searches for ' + problem);
@@ -123,7 +161,10 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
         problem,
         candidates,
         rows: 3,
-        maxCandidates: 2
+        maxCandidates: 2,
+        fetchImpl,
+        providerRequestSlot,
+        signal: caseTest.signal
       });
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
