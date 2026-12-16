@@ -275,5 +275,23 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   const nextRelease = await nextRequest;
   nextRelease();
   assert.deepStrictEqual(pacingWaits, [180], 'cancelled queue entries must not impose an additional provider pacing interval');
+  const retrievalAbortController = new AbortController();
+  let providerSlotSignal = null;
+  await assert.rejects(Acquisition.retrieve(source, {
+    signal: retrievalAbortController.signal,
+    providerRequestSlot: async (_source, _url, signal) => {
+      providerSlotSignal = signal;
+      return () => {};
+    },
+    fetchImpl: async (_url, options) => {
+      retrievalAbortController.abort(new Error('retrieval-case-aborted'));
+      return new Promise((resolve, reject) => {
+        if (options.signal.aborted) return reject(options.signal.reason);
+        options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+      });
+    }
+  }), /retrieval-case-aborted/);
+  assert.strictEqual(providerSlotSignal, retrievalAbortController.signal, 'retrieval must forward the case signal into provider queue acquisition');
+
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
