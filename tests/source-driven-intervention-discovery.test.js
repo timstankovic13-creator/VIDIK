@@ -312,13 +312,13 @@ test('literature fallback stops after three consecutive retryable failures per p
     fetchImpl: async url => {
       const host = new URL(url).hostname;
       callsByHost[host] = (callsByHost[host] || 0) + 1;
-      if (host === 'api.openalex.org' || host === 'api.crossref.org') {
+      if (host === 'api.openalex.org' || host === 'api.crossref.org' || host === 'api.openaire.eu') {
         return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => Buffer.alloc(0) };
       }
       return mockResponse({ result: { results: [] } });
     }
   });
-  const literature = result.sourceSearches.filter(search => search.sourceType === 'intervention-literature');
+  const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
   for (const search of literature) {
     assert.equal(search.queriesAttempted, 3);
