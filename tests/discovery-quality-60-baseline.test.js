@@ -16,7 +16,7 @@ const sharedProviderRequestSlot = createProviderRequestSlot();
 
 function createAbortableProviderRequestSlot(signal) {
   return async (source, url) => {
-    const slotPromise = sharedProviderRequestSlot(source, url);
+    const slotPromise = sharedProviderRequestSlot(source, url, signal);
     if (signal.aborted) {
       slotPromise.then(release => release()).catch(() => {});
       throw signal.reason || new Error('discovery-test-aborted');
