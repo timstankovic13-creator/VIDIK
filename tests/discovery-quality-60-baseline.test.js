@@ -131,7 +131,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       const fetchImpl = createAbortableFetch(caseTest.signal);
       const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal);
       result = await (async () => {
-    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot });
+    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
     assert.ok(discovery.sourceSearches.length > 0, workspace + ': no source searches for ' + problem);
@@ -163,7 +163,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
         rows: 3,
         maxCandidates: 2,
         fetchImpl,
-        providerRequestSlot
+        providerRequestSlot,
+        signal: caseTest.signal
       });
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
