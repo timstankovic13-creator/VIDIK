@@ -1,0 +1,61 @@
+name: VIDIK PR CI Orchestrator
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: vidik-pr-orchestrator-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  cancel-redundant-pr-runs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel redundant PR workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          KEEP_WORKFLOW: VIDIK Intelligence Completion v1
+          KEEP_VALIDATION: VIDIK Production Validation 1-7
+          KEEP_FIVE: VIDIK Five Consequential Decisions
+          KEEP_BENCHMARK: VIDIK 100-Problem Live Capture and Replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${PR_NUMBER:-}" ]]; then
+            echo "No pull request event; nothing to cancel."
+            exit 0
+          fi
+          runs=$(gh api --paginate \
+            -H 'Accept: application/vnd.github+json' \
+            "/repos/${REPO}/actions/runs?event=pull_request&per_page=100" \
+            --jq '.workflow_runs[] | select(.pull_requests | any(.[]; .number == ('"${PR_NUMBER}"'))) | [.id,.status,.name] | @tsv')
+          while IFS=$'\t' read -r id status name; do
+            [[ -z "${id:-}" ]] && continue
+            if [[ "$name" == "$KEEP_WORKFLOW" || "$name" == "$KEEP_VALIDATION" || "$name" == "$KEEP_FIVE" || "$name" == "$KEEP_BENCHMARK" || "$name" == "VIDIK PR CI Orchestrator" ]]; then
+              continue
+            fi
+            if [[ "$status" == "queued" || "$status" == "in_progress" || "$status" == "waiting" || "$status" == "pending" ]]; then
+              echo "Cancelling redundant run $id ($name; $status)"
+              gh api --method POST "/repos/${REPO}/actions/runs/${id}/cancel" >/dev/null || true
+            fi
+          done <<< "$runs"
+      - name: Check out pull request
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Isolated flood intervention and evidence diagnostic
+        env:
+          DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+        timeout-minutes: 9
+        run: node --test tests/flood-evidence-isolation-diagnostic.test.js
+      - name: FEMA GO focused activity-contract regression
+        timeout-minutes: 3
+        run: node --test --test-name-pattern="FEMA GO|business problem profiles" tests/source-driven-intervention-discovery.test.js
