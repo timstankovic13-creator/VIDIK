@@ -258,3 +258,25 @@ test('OpenAlex live retrieval fails fast without a verified API key', async () =
     if (previous !== undefined) process.env.OPENALEX_API_KEY = previous;
   }
 });
+
+
+test('evidence retry stops immediately when its abort signal is already cancelled', async () => {
+  const controller = new AbortController();
+  controller.abort(new Error('case-timeout'));
+  let fetchCalls = 0;
+  await assert.rejects(
+    EvidenceDriven.retrieveEvidenceWithRetry({
+      sourceId: 'openalex-works',
+      url: 'https://api.openalex.org/works',
+      provider: 'OpenAlex',
+      jurisdiction: 'international',
+      domain: 'causal-evidence',
+      tier: 'independent_causal_research'
+    }, {
+      signal: controller.signal,
+      fetchImpl: async () => { fetchCalls += 1; return response({ results: [] }); }
+    }),
+    /case-timeout/
+  );
+  assert.equal(fetchCalls, 0, 'an aborted evidence case must not issue another provider request');
+});
