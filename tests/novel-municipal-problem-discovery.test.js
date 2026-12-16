@@ -88,6 +88,22 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+
+test('vacant storefront discovery accepts title-led and description-led interventions but rejects the dataset title', async () => {
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'reduce long-term vacant storefronts in commercial districts',
+    jurisdiction: 'CA',
+    sources: [SOURCE],
+    fetchImpl: async () => mockResponse(responseFor('reduce long-term vacant storefronts in commercial districts'))
+  });
+  const names = result.candidates.map(candidate => candidate.name.toLowerCase());
+  assert.ok(names.some(name => name.includes('small business facade grant')), 'title-only intervention must remain actionable');
+  assert.ok(names.some(name => name.includes('temporary storefront use')), 'description-supported intervention must be extracted');
+  assert.equal(names.some(name => name.includes('commercial vacancy dataset')), false, 'dataset title must never become an intervention');
+  assert.ok(result.candidates.every(candidate => candidate.discovery?.leadOnly === true));
+  assert.ok(result.candidates.every(candidate => candidate.discovery?.effectsImported === false));
+});
+
 test('novel municipal problem tournament discovers relevant intervention families without exact-list overfitting', async () => {
   const outcomes = [];
   for (const scenario of cases) {
