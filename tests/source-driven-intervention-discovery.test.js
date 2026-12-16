@@ -43,6 +43,18 @@ test('Crossref intervention fallback is skipped only when OpenAlex meets candida
   ), true, 'Crossref remains available when required intervention-family coverage is weak');
 });
 
+test('Crossref fallback is bounded and targets only missing intervention families', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const queries = mod.buildCrossrefInterventionFallbackQueries(
+    'reduce emergency department overcrowding',
+    'municipal',
+    { missingFamilies: ['health-service'] }
+  );
+  assert.ok(queries.length <= 5, 'Crossref must not replay the full 18-query literature budget');
+  assert.equal(queries[0], 'reduce emergency department overcrowding');
+  assert.ok(queries.some(query => query !== queries[0]), 'missing-family vocabulary must be represented');
+});
+
 test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
   const source = { sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
   const url = new URL(buildOpenAlexInterventionSearchUrl(source, 'emergency department overcrowding', { rows: 5 }));
