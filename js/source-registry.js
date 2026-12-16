@@ -141,6 +141,18 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['research','literature','bibliographic','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business']
   },
   {
+    sourceId: 'openaire-graph', provider: 'OpenAIRE Graph', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'graph-v4-search-api',
+    url: 'https://api.openaire.eu/graph/v4/research-products',
+    discoveryTags: ['research','literature','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business','mobility','climate','accessibility','procurement']
+  },
+  {
+    sourceId: 'europe-pmc', provider: 'Europe PMC', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'rest-literature-search-api',
+    url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
+    discoveryTags: ['research','clinical','health','mental-health','opioid','public-health','hospital','patient','disability','accessibility','implementation']
+  },
+  {
     sourceId: 'who-gho-odata', provider: 'World Health Organization Global Health Observatory', jurisdiction: 'international',
     domain: 'population-equity', tier: 'official_structured', accessMethod: 'odata-api',
     url: 'https://ghoapi.azureedge.net/api/',
