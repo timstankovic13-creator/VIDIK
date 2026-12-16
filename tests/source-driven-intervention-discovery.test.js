@@ -205,7 +205,6 @@ test('literature fallback forwards the case abort signal into provider retrieval
   const discovery = discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
     jurisdiction: 'CA',
-    sources: [SOURCE],
     signal: controller.signal,
     fetchImpl: async (url, options = {}) => {
       const host = new URL(url).hostname;
