@@ -16,6 +16,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
     const entry = state.pending.shift();
     if (!entry) { queues.delete(host); return; }
     state.active = entry;
+    if (entry.onQueuedAbort) entry.signal.removeEventListener('abort', entry.onQueuedAbort);
     const waitMs = Math.max(0, entry.waitInterval - (now() - (lastRequestAt.get(host) ?? -Infinity)));
     let settled = false;
     let abortListener;
