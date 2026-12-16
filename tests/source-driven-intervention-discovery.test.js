@@ -3,7 +3,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -22,6 +22,13 @@ function mockResponse(value) {
   const bytes = Buffer.from(JSON.stringify(value));
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
+
+test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
+  const source = { sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
+  const url = new URL(buildOpenAlexInterventionSearchUrl(source, 'emergency department overcrowding', { rows: 5 }));
+  assert.equal(url.searchParams.get('per-page'), '20');
+  assert.equal(url.searchParams.get('search'), 'emergency department overcrowding');
+});
 
 test('hiring success accepts a concrete structured-screening intervention and classifies it as employment', () => {
   const candidate = {
