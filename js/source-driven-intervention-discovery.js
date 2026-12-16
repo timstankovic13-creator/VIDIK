@@ -17,10 +17,11 @@ const SOURCE_REQUEST_TIMEOUT_MS = Object.freeze({
   'us-open-data-program-discovery': 15000,
   'au-open-data-program-discovery': 20000
 });
-function sourceRequestOptions(source, providerRequestSlot) {
+function sourceRequestOptions(source, providerRequestSlot, signal) {
   return {
     requestTimeoutMs: SOURCE_REQUEST_TIMEOUT_MS[source?.sourceId] || 8000,
-    ...(providerRequestSlot ? { providerRequestSlot } : {})
+    ...(providerRequestSlot ? { providerRequestSlot } : {}),
+    ...(signal ? { signal } : {})
   };
 }
 function classifyDiscoveryFailure(error) {
@@ -53,12 +54,12 @@ function buildGovUkSearchUrl(source, query, { rows = 10 } = {}) { if (!source?.u
 function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.url || !CKAN_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-ckan-intervention-source'); if (!String(problem || '').trim()) throw new Error('source-driven-problem-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(problem).trim()); url.searchParams.set('rows', String(rows)); return url.toString(); }
 function buildDataGovSearchUrl(source, query, { rows = 25, after = null } = {}) { if (!source?.url || !DATA_GOV_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-data-gov-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url=new URL(source.url); url.searchParams.set('q',String(query).trim()); url.searchParams.set('per_page',String(rows)); if (after) url.searchParams.set('after',String(after)); return url.toString(); }
 const DATA_GOV_MAX_PAGES_PER_QUERY = 3;
-async function retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, requestTimeoutMs = SOURCE_REQUEST_TIMEOUT_MS[source?.sourceId] || 8000, maxPages = DATA_GOV_MAX_PAGES_PER_QUERY } = {}) {
+async function retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs = SOURCE_REQUEST_TIMEOUT_MS[source?.sourceId] || 8000, maxPages = DATA_GOV_MAX_PAGES_PER_QUERY } = {}) {
   const results = [], pageRetrievals = [], cursors = [];
   let after = null, paginationComplete = false;
   for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
     const url = buildDataGovSearchUrl(source, query, { rows, after });
-    const snapshot = await retrieve({ ...source, url }, { fetchImpl, now, requestTimeoutMs, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+    const snapshot = await retrieve({ ...source, url }, { fetchImpl, now, requestTimeoutMs, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
     const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
     if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
     if (payload.value?.error) throw new Error('source-driven-upstream-error');
@@ -92,7 +93,7 @@ function buildFemaMitigationSearchUrl(source, { rows = 1000 } = {}) {
   url.searchParams.set('$select', selectBySource[source.sourceId]);
   return url.toString();
 }
-async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot } = {}) {
+async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot, signal } = {}) {
   const primaryUrl = buildFemaMitigationSearchUrl(source);
   const attempts = [];
   const captureFailure = (url, error) => ({
@@ -102,10 +103,11 @@ async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, provider
     providerReason: error?.providerReason || null
   });
   try {
-    const snapshot = await retrieve({ ...source, url: primaryUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+    const snapshot = await retrieve({ ...source, url: primaryUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
     snapshot.retrieval = { ...snapshot.retrieval, apiVersionFallback: false, attemptedUrls: [{ url: primaryUrl, status: snapshot.retrieval.status }] };
     return snapshot;
   } catch (error) {
+    if (signal?.aborted) throw signal.reason || error;
     attempts.push(captureFailure(primaryUrl, error));
     error.femaAttempts = attempts;
     error.requestedUrl = primaryUrl;
@@ -115,7 +117,7 @@ async function retrieveFemaMitigationSnapshot({ source, fetchImpl, now, provider
     const fallbackUrl = primaryUrl.replace('/api/open/v4/', '/api/open/v3/');
     if (fallbackUrl === primaryUrl) throw error;
     try {
-      const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+      const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
       snapshot.retrieval = {
         ...snapshot.retrieval,
         apiVersionFallback: true,
@@ -1578,7 +1580,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
       try{
-        const retrievalOptions = sourceRequestOptions(source, providerRequestSlot); const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : (FEMA_SOURCE_IDS.has(source.sourceId) ? await retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions })); const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+        const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : (FEMA_SOURCE_IDS.has(source.sourceId) ? await retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot, signal }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions })); const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
         if(payload.value?.error)throw new Error('source-driven-upstream-error');
         const licensed=filterCataloguePackagesByLicense(payload.value,source);const extractionPayload=licensed.payload;const extractionDiagnostics=createExtractionDiagnostics(); const extractedLeads=FEMA_SOURCE_IDS.has(source.sourceId) ? extractFemaMitigationInterventionLeads(extractionPayload,source,problem,extractionDiagnostics) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? extractDataGovInterventionLeads(extractionPayload,source,problem,workspace,extractionDiagnostics) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? extractGovUkInterventionLeads(extractionPayload,source,problem,workspace,extractionDiagnostics) : extractCkanInterventionLeads(extractionPayload,source,problem,workspace,extractionDiagnostics))); const rejectedLeads=extractedLeads.filter(candidate=>!interventionMatchesProblem(problem,candidate,workspace)); const leads=extractedLeads.filter(candidate=>interventionMatchesProblem(problem,candidate,workspace)); const rejectedByRelevance=rejectedLeads.length; const rejectedCandidateSamples=rejectedLeads.slice(0,2).map(candidate=>({name:candidate.name,interventionFamily:candidate.interventionFamily||[],problemTags:(candidate.problemTags||[]).slice(0,5),discoveryText:String(candidate.discoveryText||'').slice(0,500)})); rawCandidates.push(...leads); sourceCandidates.push(...leads);
@@ -1615,7 +1617,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       for (const query of sourceTargetQueries) {
         existingQueries.add(query);
         try {
-          const retrievalOptions = sourceRequestOptions(source, providerRequestSlot); const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions });
+          const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions });
            const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
@@ -1772,7 +1774,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId)
             ? buildGovUkSearchUrl(source, query, { rows })
             : buildCkanSearchUrl(source, query, { rows });
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {})});
+          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {})});
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
