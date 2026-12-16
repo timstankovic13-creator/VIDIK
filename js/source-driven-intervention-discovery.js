@@ -1132,7 +1132,7 @@ function buildOpenAlexInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'openalex-works') throw new Error('unsupported-openalex-intervention-source');
   const url = new URL(source.url);
   url.searchParams.set('search', String(query || '').trim());
-  url.searchParams.set('per-page', String(rows));
+  url.searchParams.set('per-page', String(Math.max(20, rows)));
   return url.toString();
 }
 function openAlexAbstractText(row) {
