@@ -37,16 +37,20 @@ async function retrieveEvidenceWithRetry(source, {
   if (!Number.isFinite(retryBaseDelayMs) || retryBaseDelayMs < 0 || retryBaseDelayMs > 5000) {
     throw new Error('evidence-retry-delay-invalid');
   }
+  const signal = retrieveOptions.signal;
   for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
     try {
       return await retrieve({ ...source }, retrieveOptions);
     } catch (error) {
+      if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
       if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) throw error;
       const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
       const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
       if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) throw error;
       const delay = Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : fallbackDelay;
       await sleep(delay);
+      if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
     }
   }
 }
@@ -287,7 +291,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
     for (const searchQuery of diversifiedQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
-        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
         const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
         let evidencePayload = payload.value;
