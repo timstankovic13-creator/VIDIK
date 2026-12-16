@@ -1,4 +1,5 @@
 'use strict';
+// Explicitly require all 60 benchmark cases to finish; incomplete runs are not certification.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
