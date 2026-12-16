@@ -264,7 +264,7 @@ test('literature fallback records classified retrieval failures', async () => {
       return mockResponse({ result: { results: [] } });
     }
   });
-  const literature = result.sourceSearches.filter(search => search.sourceType === 'intervention-literature');
+  const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.ok(literature.length > 0);
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
   assert.ok(failedAttempts.length > 0);
