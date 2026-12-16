@@ -31,6 +31,42 @@ function identity(role = 'operator', tenantId = TENANT) {
   return { verified: true, sub: 'user-1', tenant_id: tenantId, role, iss: 'https://issuer.example', aud: 'vidik' };
 }
 
+test('source snapshot storage binds verified tenant and delegates compressed payload to quota function', async () => {
+  const client = makeClient([
+    { rows: [{ id: DECISION, tenant_id: TENANT, source_id: 'au-austender-ocds', retrieval_status: 'success', payload_state: 'metadata-only' }] },
+    { rows: [{ stored: true }] }
+  ]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  const result = await store.storeSourceSnapshot({
+    sourceId: 'au-austender-ocds', queryTemplateId: 'austender-v1',
+    queryFingerprint: 'a'.repeat(64), requestFingerprint: 'b'.repeat(64),
+    retrievalStatus: 'success', httpStatus: 200, adapterVersion: '1',
+    contentType: 'application/json', payload: Buffer.from('{"releases":[]}'),
+    expiresAt: '2027-01-01T00:00:00Z'
+  });
+  assert.equal(result.payloadStored, true);
+  assert.equal(result.snapshot.tenant_id, TENANT);
+  assert.ok(result.compressedBytes > 0);
+  const insert = client.queries.find(q => q.text.includes('INSERT INTO vidik_source_snapshots'));
+  assert.ok(insert);
+  const columnsStart = insert.text.indexOf('(');
+  const columnsEnd = insert.text.indexOf(')', columnsStart);
+  const insertColumns = insert.text.slice(columnsStart + 1, columnsEnd).split(',').map(column => column.trim());
+  assert.ok(columnsEnd > columnsStart, 'snapshot metadata insert must expose its column list');
+  assert.ok(!insertColumns.includes('tenant_id'), 'tenant_id must be omitted so database identity context supplies it');
+  const quota = client.queries.find(q => q.text.includes('vidik_store_source_snapshot_payload'));
+  assert.ok(quota);
+  assert.equal(quota.params[0], DECISION);
+  assert.match(quota.params[2], /^[a-f0-9]{64}$/);
+});
+
+test('invalid snapshot metadata fails before opening a transaction', async () => {
+  const client = makeClient();
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await assert.rejects(() => store.storeSourceSnapshot({ sourceId: 'x', queryFingerprint: 'bad', requestFingerprint: 'b'.repeat(64), retrievalStatus: 'success', adapterVersion: '1' }), { code: 'invalid-snapshot-fingerprint:queryFingerprint' });
+  assert.equal(client.queries.length, 0);
+});
+
 test('tenant transaction binds app.tenant_id from verified identity and commits atomically', async () => {
   const client = makeClient();
   const result = await withTenantTransaction(makePool(client), identity(), async (_db, verified) => verified.tenantId);
