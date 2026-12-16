@@ -9,7 +9,7 @@ const canonicalPrWorkflows = new Set([
   'pr-ci-orchestrator.yml'
 ]);
 
-test('PR CI trigger architecture has one canonical test gate plus orchestrator', () => {
+test('PR CI trigger architecture allows only canonical gates, orchestrator, and the explicit 100-problem benchmark', () => {
   const files = fs.readdirSync(workflowDir).filter((name) => name.endsWith('.yml'));
   const offenders = [];
 
@@ -25,15 +25,29 @@ test('PR CI trigger architecture has one canonical test gate plus orchestrator',
 });
 
 
-test('Insight Quality gates run before expensive downstream certification', () => {
+test('Insight Quality fast contracts gate PR checks while live 100-problem capture remains an explicit benchmark lane', () => {
   const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
+  const manualWorkflow = fs.readFileSync(path.join(workflowDir, 'insight-quality-100-problem-manual.yml'), 'utf8');
+  assert.equal(manualWorkflow.includes('  pull_request:'), false, 'the expensive 100-problem benchmark must remain manual-only');
   const stepNames = [...workflow.matchAll(/^\s*- name: (.+)$/gm)].map(match => match[1].trim());
   const position = name => stepNames.indexOf(name);
   const fast = position('Insight Quality fast preflight');
   const universe = position('Intervention universe hardening');
   const relevance = position('Intervention relevance scenario battery');
-  const battery = position('Insight Quality Battery — live 100-problem capture and deterministic replay');
+  const contracts = position('Insight Quality fast capture/replay contracts');
   const evidence = position('Evidence sufficiency hardening');
-  assert.ok(fast >= 0 && universe >= 0 && relevance >= 0 && battery >= 0 && evidence >= 0);
-  assert.ok(fast < universe && universe < relevance && relevance < battery && battery < evidence);
+  assert.ok(fast >= 0 && universe >= 0 && relevance >= 0 && contracts >= 0 && evidence >= 0);
+  assert.ok(fast < universe && universe < relevance && relevance < contracts && contracts < evidence);
+  assert.equal(workflow.includes('VIDIK_DISCOVERY_CAPTURE_PATH='), false, 'the PR gate must not run the live benchmark capture');
+  assert.match(manualWorkflow, /workflow_dispatch:/);
+  const captureStep = manualWorkflow.split('      - name: Live 100-problem capture\n')[1]?.split('\n      - name: ')[0] || '';
+  assert.ok(captureStep.includes('VIDIK_DISCOVERY_CAPTURE_PATH=/tmp/vidik-discovery-capture.json'), 'the benchmark capture step must write its fixture');
+  assert.ok(captureStep.includes('node --test tests/insight-quality-battery.test.js'), 'the benchmark capture step must execute the 100-problem battery');
+  assert.match(manualWorkflow, /actions\/upload-artifact@v4/);
+  assert.match(manualWorkflow, /if:\s*always\(\)/);
+  assert.match(manualWorkflow, /\/tmp\/vidik-discovery-capture\.json/);
+  assert.match(manualWorkflow, /retention-days:\s*7/);
+  assert.match(manualWorkflow, /capture:\n[\s\S]*?replay:\n\s+needs: capture/);
+  assert.match(manualWorkflow, /VIDIK_DISCOVERY_CAPTURE_JOURNAL_PATH=/);
+  assert.match(manualWorkflow, /finalize-discovery-capture-journal\.js/);
 });

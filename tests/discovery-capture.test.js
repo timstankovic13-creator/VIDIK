@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { SCHEMA_VERSION, createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
+const { SCHEMA_VERSION, createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 
 function response(status, body, headers = {}) {
   const bytes = Buffer.from(body);
@@ -15,6 +15,31 @@ function response(status, body, headers = {}) {
     json: async () => JSON.parse(bytes.toString('utf8'))
   };
 }
+
+test('capture invokes the durable journal callback once per completed response and reports persistence failures', async () => {
+  const journal = [];
+  const capture = createRecordingFetch({
+    fetchImpl: async (_url, init = {}) => response(200, String(init.headers?.['x-sequence'] || 'ok')),
+    onRecord: async record => { journal.push(record.sequence); }
+  });
+  await Promise.all([
+    capture.fetchImpl('https://catalogue.example/a', { headers: { 'x-sequence': 'a' } }),
+    capture.fetchImpl('https://catalogue.example/b', { headers: { 'x-sequence': 'b' } })
+  ]);
+  assert.deepEqual(journal.sort(), [1, 2]);
+  assert.equal(capture.exportCapture().persistenceFailures, 0);
+  assert.equal(capture.exportCapture().complete, true);
+
+  const failedJournal = createRecordingFetch({
+    fetchImpl: async () => response(200, 'still-live'),
+    onRecord: async () => { throw new Error('disk-full'); }
+  });
+  assert.equal(await (await failedJournal.fetchImpl('https://catalogue.example/persist-failure')).text(), 'still-live');
+  const failedFixture = failedJournal.exportCapture();
+  assert.equal(failedFixture.persistenceFailures, 1);
+  assert.equal(failedFixture.complete, false);
+  assert.match(failedFixture.records[0].persistenceError, /disk-full/);
+});
 
 test('recorded discovery responses replay byte-for-byte without contacting the provider', async () => {
   let liveCalls = 0;
@@ -155,6 +180,62 @@ test('concurrent identical requests replay in invocation order, not response com
   assert.equal(replay.replayReport().remainingRecords, 0);
 });
 
+
+test('scoped concurrent identical requests replay to their originating problem despite changed scheduling', async () => {
+  let invocation = 0;
+  const capture = createRecordingFetch({
+    fetchImpl: async () => response(200, String.fromCharCode(65 + invocation++))
+  });
+  await Promise.all([
+    withDiscoveryCaptureScope('problem-a', () => capture.fetchImpl('https://catalogue.example/shared')),
+    withDiscoveryCaptureScope('problem-b', () => capture.fetchImpl('https://catalogue.example/shared'))
+  ]);
+  const fixture = capture.exportCapture();
+  const replay = createReplayFetch(fixture);
+  // Deliberately reverse the cross-problem invocation order from capture.
+  const [forB, forA] = await Promise.all([
+    withDiscoveryCaptureScope('problem-b', () => replay('https://catalogue.example/shared')),
+    withDiscoveryCaptureScope('problem-a', () => replay('https://catalogue.example/shared'))
+  ]);
+  assert.equal(await forB.text(), 'B');
+  assert.equal(await forA.text(), 'A');
+  assert.equal(replay.replayReport().remainingRecords, 0);
+});
+
+test('candidate-scoped replay preserves distinct rate-limit and success responses across scheduling changes', async () => {
+  const statuses = [429, 200];
+  let invocation = 0;
+  const capture = createRecordingFetch({
+    fetchImpl: async () => {
+      const status = statuses[invocation++];
+      return response(status, status === 429 ? '{"error":"rate limited"}' : '{"results":[{"id":"candidate-evidence"}]}', {
+        'content-type': 'application/json',
+        ...(status === 429 ? { 'retry-after': '120' } : {})
+      });
+    }
+  });
+
+  await withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-a', () =>
+    capture.fetchImpl('https://catalogue.example/search?q=shared'));
+  await withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-b', () =>
+    capture.fetchImpl('https://catalogue.example/search?q=shared'));
+
+  const fixture = capture.exportCapture();
+  const replay = createReplayFetch(fixture);
+  const [candidateB, candidateA] = await Promise.all([
+    withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-b', () =>
+      replay('https://catalogue.example/search?q=shared')),
+    withDiscoveryCaptureScope('workspace|CA|reduce service delays|candidate|candidate-a', () =>
+      replay('https://catalogue.example/search?q=shared'))
+  ]);
+
+  assert.equal(candidateA.status, 429);
+  assert.equal(candidateA.headers.get('retry-after'), '120');
+  assert.equal(await candidateA.text(), '{"error":"rate limited"}');
+  assert.equal(candidateB.status, 200);
+  assert.equal(await candidateB.text(), '{"results":[{"id":"candidate-evidence"}]}');
+  assert.equal(replay.replayReport().remainingRecords, 0);
+});
 
 test('large repetitive response bodies are gzip-compressed and replay byte-for-byte', async () => {
   const original = Buffer.from(JSON.stringify({ results: Array.from({ length: 12000 }, (_, index) => ({

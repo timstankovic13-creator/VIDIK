@@ -1,0 +1,65 @@
+name: VIDIK 100-Problem Live Capture and Replay
+
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install runtime dependencies
+        run: npm install
+      - name: Validate capture/replay contracts
+        run: node --test tests/discovery-capture.test.js tests/discovery-capture-journal.test.js
+      - name: Validate provider cooldown and replay integration
+        timeout-minutes: 5
+        run: node --test tests/data-acquisition.test.js
+      - name: Live 100-problem capture
+        run: |
+          VIDIK_DISCOVERY_CAPTURE_PATH=/tmp/vidik-discovery-capture.json \
+          VIDIK_DISCOVERY_CAPTURE_JOURNAL_PATH=/tmp/vidik-discovery-capture.jsonl \
+          node --test tests/insight-quality-battery.test.js
+      - name: Recover partial capture journal when needed
+        if: always()
+        run: node scripts/finalize-discovery-capture-journal.js /tmp/vidik-discovery-capture.jsonl /tmp/vidik-discovery-capture.json
+      - name: Preserve capture fixture and response journal
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-100-problem-capture-${{ github.run_id }}
+          path: |
+            /tmp/vidik-discovery-capture.json
+            /tmp/vidik-discovery-capture.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
+
+  replay:
+    needs: capture
+    if: needs.capture.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install runtime dependencies
+        run: npm install
+      - name: Download completed live capture
+        uses: actions/download-artifact@v4
+        with:
+          name: vidik-100-problem-capture-${{ github.run_id }}
+          path: /tmp
+      - name: Deterministic offline replay
+        run: VIDIK_DISCOVERY_REPLAY_PATH=/tmp/vidik-discovery-capture.json node --test tests/insight-quality-battery.test.js

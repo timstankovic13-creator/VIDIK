@@ -5,49 +5,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { createRecordingFetch, createReplayFetch } = require('../js/discovery-capture');
+const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 const { discoverSourceDrivenInterventions, taxonomyTerms, isActionableInterventionTitle, interventionMatchesProblem, expectedInterventionFamilies, discoveryCoverage, buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
-const { discoverCandidateEvidence, discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
+const { discoverCandidateUniverseEvidence, queryFor, evidenceLeadRelevance, extractPubmedAbstracts } = require('../js/source-driven-evidence-discovery');
 
-function benchmarkResultDigest(results) {
-  const canonical = results.map(result => ({
-    workspace: result.workspace,
-    jurisdiction: result.jurisdiction,
-    problem: result.problem,
-    candidateCount: result.candidateCount,
-    actionableCount: result.actionableCount,
-    titleOnlyActionableCount: result.titleOnlyActionableCount,
-    descriptionSupportedActionableCount: result.descriptionSupportedActionableCount,
-    expectedClassHits: result.expectedClassHits,
-    expectedFamilyHits: result.expectedFamilyHits,
-    expectedFamilyCoverage: result.expectedFamilyCoverage,
-    relevantCount: result.relevantCount,
-    productionRelevantCount: result.productionRelevantCount,
-    candidateQualityDefects: result.candidateQualityDefects,
-    interventionFamilies: result.interventionFamilies,
-    topCandidates: result.topCandidates,
-    evidenceLeads: result.evidenceLeads,
-    independentEvidenceSources: result.independentEvidenceSources,
-    evidenceComplete: result.evidenceComplete,
-    grade: result.grade,
-    discoveryState: result.discoveryState,
-    discoveryStages: {
-      sourceCount: result.discoveryStages.sourceCount,
-      queryAttempts: result.discoveryStages.queryAttempts,
-      retrievalFailures: result.discoveryStages.retrievalFailures,
-      failedSources: result.discoveryStages.failedSources,
-      sourceFailureClasses: result.discoveryStages.sourceFailureClasses,
-      successfulQueriesWithNoRecords: result.discoveryStages.successfulQueriesWithNoRecords,
-      catalogQueries: result.discoveryStages.catalogQueries,
-      catalogRecordsConsidered: result.discoveryStages.catalogRecordsConsidered,
-      catalogRecordsWithCandidates: result.discoveryStages.catalogRecordsWithCandidates,
-      catalogExtractedCandidates: result.discoveryStages.catalogExtractedCandidates,
-      catalogRejectedByRelevance: result.discoveryStages.catalogRejectedByRelevance,
-      extractionRejections: result.discoveryStages.extractionRejections
-    }
-  }));
-  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
-}
+const { benchmarkResultProjection, benchmarkResultEntries, benchmarkResultDifferences, benchmarkResultDigest } = require('../js/benchmark-result-digest');
 
 const CASES = [
   // Municipal / public sector
@@ -436,6 +398,7 @@ async function mapWithConcurrency(items, limit, worker) {
 test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce inspectable, governed decision intelligence', async () => {
   const capturePath = process.env.VIDIK_DISCOVERY_CAPTURE_PATH;
   const replayPath = process.env.VIDIK_DISCOVERY_REPLAY_PATH;
+  const captureJournalPath = process.env.VIDIK_DISCOVERY_CAPTURE_JOURNAL_PATH;
   assert.ok(!(capturePath && replayPath), 'capture and replay modes cannot be enabled together');
   let capture = null;
   let replayFixture = null;
@@ -447,10 +410,24 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     // The full 100-problem run is captured with per-response gzip compression.
     // The aggregate budget applies to persisted bytes; oversized or incompressible
     // responses still fail closed and cannot be represented as a complete fixture.
-    capture = createRecordingFetch({ maxBodyBytes: 16 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024 });
+    if (captureJournalPath) {
+      await fs.mkdir(path.dirname(captureJournalPath), { recursive: true });
+      await fs.rm(captureJournalPath, { force: true });
+    }
+    let journalWrites = Promise.resolve();
+    capture = createRecordingFetch({
+      maxBodyBytes: 16 * 1024 * 1024,
+      maxTotalBytes: 128 * 1024 * 1024,
+      onRecord: captureJournalPath ? record => {
+        journalWrites = journalWrites.then(() => fs.appendFile(captureJournalPath, JSON.stringify(record) + '\n', { mode: 0o600 }));
+        return journalWrites;
+      } : null
+    });
     fetchImpl = capture.fetchImpl;
   }
   const results = await mapWithConcurrency(CASES, 8, async ([workspace, jurisdiction, problem]) => {
+    const problemScope = workspace + '|' + jurisdiction + '|' + problem;
+    return withDiscoveryCaptureScope(problemScope, async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
@@ -512,7 +489,19 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
 
     let evidence = null;
     if (candidates[0]) {
-      evidence = await discoverCandidateUniverseEvidence({ problem, candidates, rows: 3, maxCandidates: 2, fetchImpl });
+      // Preserve the production evidence-universe aggregator. The callback adds
+      // a stable candidate scope without reconstructing or changing aggregate semantics.
+      evidence = await discoverCandidateUniverseEvidence({
+        problem,
+        candidates,
+        rows: 3,
+        maxCandidates: 2,
+        fetchImpl,
+        runCandidate: (candidate, callback) => withDiscoveryCaptureScope(
+          problemScope + '|candidate|' + candidate.id,
+          callback
+        )
+      });
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
       assert.ok(evidence.candidateEvidence.every(result => result.sourceSearches.length >= 2));
@@ -556,6 +545,7 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       discoveryState: discovery.interventionUniverse.stoppingReason,
       discoveryStages
     };
+    });
   });
 
   const counts = Object.fromEntries(['STRONG','USEFUL-INCOMPLETE','BLOCKED'].map(g => [g, results.filter(r => r.grade === g).length]));
@@ -597,7 +587,9 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
       baseline: 'Data.gov v4 and provider-paced acquisition baseline',
       commit: process.env.GITHUB_SHA || null,
       nodeVersion: process.version,
-      benchmarkResultSha256: benchmarkResultDigest(results)
+      benchmarkResultSha256: benchmarkResultDigest(results),
+      benchmarkCaseDigests: benchmarkResultEntries(results),
+      benchmarkResultProjections: results.map(benchmarkResultProjection)
     });
     const omissionCounts = fixture.records.reduce((counts, record) => {
       if (!record.replayable) counts[record.omissionReason || 'unknown'] = (counts[record.omissionReason || 'unknown'] || 0) + 1;
@@ -613,7 +605,22 @@ test('VIDIK INSIGHT QUALITY BATTERY: 100 genuinely different problems produce in
     const report = fetchImpl.replayReport();
     const expectedDigest = replayFixture.metadata?.benchmarkResultSha256;
     assert.match(String(expectedDigest || ''), /^[a-f0-9]{64}$/, 'capture fixture is missing its benchmark result digest');
-    assert.equal(benchmarkResultDigest(results), expectedDigest, 'deterministic replay benchmark output differs from the captured run');
+    const actualDigest = benchmarkResultDigest(results);
+    if (actualDigest !== expectedDigest) {
+      const expectedCases = replayFixture.metadata?.benchmarkCaseDigests || [];
+      const actualCases = benchmarkResultEntries(results);
+      const expectedByKey = new Map(expectedCases.map(item => [item.key, item.sha256]));
+      const actualByKey = new Map(actualCases.map(item => [item.key, item.sha256]));
+      const differingCases = [...new Set([...expectedByKey.keys(), ...actualByKey.keys()])]
+        .filter(key => expectedByKey.get(key) !== actualByKey.get(key))
+        .map(key => ({ key, expected: expectedByKey.get(key) || null, actual: actualByKey.get(key) || null }));
+      const fieldDifferences = benchmarkResultDifferences(
+        replayFixture.metadata?.benchmarkResultProjections || [],
+        results
+      );
+      console.error(JSON.stringify({ replayDigestMismatch: true, expectedDigest, actualDigest, differingCaseCount: differingCases.length, differingCases: differingCases.slice(0, 25), fieldDifferences: fieldDifferences.slice(0, 25) }));
+    }
+    assert.equal(actualDigest, expectedDigest, 'deterministic replay benchmark output differs from the captured run');
     // Some providers expose optional/retry branches that may not be traversed on
     // replay. Every request actually made must still match a captured response;
     // the result digest is the strict determinism contract, not unused queue count.

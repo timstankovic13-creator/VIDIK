@@ -2,6 +2,9 @@
 
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const { AsyncLocalStorage } = require('node:async_hooks');
+
+const captureScope = new AsyncLocalStorage();
 
 const SCHEMA_VERSION = 'vidik.discovery-capture.v1';
 const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
@@ -29,8 +32,15 @@ function requestDetails(input, init = {}) {
   return { method, url: sanitizeUrl(rawUrl) };
 }
 
-function requestKey(request) {
-  return sha256(Buffer.from(request.method + '\n' + request.url));
+function requestKey(request, scope = captureScope.getStore()) {
+  return sha256(Buffer.from((scope == null ? '' : String(scope) + '\n') + request.method + '\n' + request.url));
+}
+
+function withDiscoveryCaptureScope(scope, callback) {
+  if (typeof callback !== 'function' || scope == null || String(scope).length === 0) {
+    throw new Error('discovery-capture-scope-invalid');
+  }
+  return captureScope.run(String(scope), callback);
 }
 
 function safeHeaders(headers, baseUrl) {
@@ -62,7 +72,7 @@ function responseAdapter(record, suppliedBytes = null) {
   };
 }
 
-function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES, maxRecords = DEFAULT_MAX_RECORDS, now = () => new Date().toISOString() } = {}) {
+function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES, maxRecords = DEFAULT_MAX_RECORDS, now = () => new Date().toISOString(), onRecord = null } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('discovery-capture-fetch-required');
   for (const [name, value] of Object.entries({ maxBodyBytes, maxTotalBytes, maxRecords })) {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error('discovery-capture-limit-invalid:' + name);
@@ -70,7 +80,16 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
   const records = [];
   let storedBytes = 0;
   let droppedRecords = 0;
+  let persistenceFailures = 0;
   let nextSequence = 0;
+  async function persistRecord(record) {
+    if (typeof onRecord !== 'function') return;
+    try { await onRecord({ ...record }); }
+    catch (error) {
+      persistenceFailures += 1;
+      record.persistenceError = String(error?.message || error).slice(0, 500);
+    }
+  }
 
   async function recordingFetch(input, init = {}) {
     const request = requestDetails(input, init);
@@ -79,7 +98,8 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
       capturedAt: now(),
       method: request.method,
       url: request.url,
-      requestKey: requestKey(request)
+      requestKey: requestKey(request),
+      ...(captureScope.getStore() == null ? {} : { scope: String(captureScope.getStore()) })
     };
     if (records.length >= maxRecords) {
       droppedRecords += 1;
@@ -111,11 +131,13 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
         record.omissionReason = bytes.length > maxBodyBytes ? 'response-body-limit-exceeded' : 'capture-total-byte-budget-exceeded';
       }
       records.push(record);
+      await persistRecord(record);
       return responseAdapter(record, bytes);
     } catch (error) {
       record.error = { name: String(error?.name || 'Error'), message: String(error?.message || error) };
       record.replayable = true;
       records.push(record);
+      await persistRecord(record);
       throw error;
     }
   }
@@ -129,7 +151,8 @@ function createRecordingFetch({ fetchImpl = globalThis.fetch, maxBodyBytes = DEF
         limits: { maxBodyBytes, maxTotalBytes, maxRecords },
         storedBodyBytes: storedBytes,
         droppedRecords,
-        complete: droppedRecords === 0 && records.every(record => record.replayable),
+        persistenceFailures,
+        complete: droppedRecords === 0 && persistenceFailures === 0 && records.every(record => record.replayable),
         records: records.slice().sort((a, b) => a.sequence - b.sequence).map(record => ({ ...record }))
       };
     }
@@ -142,9 +165,33 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
   }
   if (!allowIncomplete && capture.complete !== true) throw new Error('discovery-capture-incomplete');
   const queues = new Map();
+  const rateLimitedHosts = new Map();
   let consumedRecords = 0;
   for (const record of capture.records) {
-    if (!record || typeof record.requestKey !== 'string' || record.requestKey !== requestKey({ method: record.method, url: record.url })) {
+    if (record?.status !== 429 || !record.url) continue;
+    const retryAfter = record.headers?.['retry-after'];
+    let retryAfterMs = Number(retryAfter) * 1000;
+    if (!Number.isFinite(retryAfterMs) || retryAfterMs <= 0) {
+      const retryAt = Date.parse(String(retryAfter || ''));
+      const capturedAt = Date.parse(String(record.capturedAt || ''));
+      retryAfterMs = Number.isFinite(retryAt) && Number.isFinite(capturedAt) ? Math.max(0, retryAt - capturedAt) : 0;
+    }
+    if (retryAfterMs > 0) {
+      let providerReason = null;
+      try {
+        let body = Buffer.from(record.bodyBase64 || '', 'base64');
+        if (record.bodyEncoding === 'gzip') body = zlib.gunzipSync(body, { maxOutputLength: record.bodyByteLength + 1 });
+        const parsed = JSON.parse(body.toString('utf8'));
+        providerReason = parsed?.error?.message || parsed?.message || parsed?.error || null;
+      } catch {}
+      rateLimitedHosts.set(new URL(record.url).hostname, {
+        retryAfterMs,
+        providerReason: providerReason ? String(providerReason).slice(0, 500) : null
+      });
+    }
+  }
+  for (const record of capture.records) {
+    if (!record || typeof record.requestKey !== 'string' || record.requestKey !== requestKey({ method: record.method, url: record.url }, record.scope ?? null)) {
       throw new Error('discovery-capture-record-invalid');
     }
     if (!queues.has(record.requestKey)) queues.set(record.requestKey, []);
@@ -155,9 +202,19 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
 
   const replayFetch = async function replayFetch(input, init = {}) {
     const request = requestDetails(input, init);
-    const key = requestKey(request);
+    const key = requestKey(request, captureScope.getStore());
     const queue = queues.get(key);
-    if (!queue?.length) throw new Error('discovery-replay-unmatched-request:' + request.method + ':' + request.url);
+    if (!queue?.length) {
+      const cooldown = rateLimitedHosts.get(new URL(request.url).hostname);
+      if (cooldown) {
+        const error = new Error('provider-cooldown-active');
+        error.status = 429;
+        error.retryAfterMs = cooldown.retryAfterMs;
+        error.providerReason = cooldown.providerReason;
+        throw error;
+      }
+      throw new Error('discovery-replay-unmatched-request:' + request.method + ':' + request.url);
+    }
     const record = queue.shift();
     consumedRecords += 1;
     if (!record.replayable) throw new Error('discovery-replay-response-not-captured:' + (record.omissionReason || 'unknown'));
@@ -190,6 +247,9 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
     }
     return responseAdapter(record, bytes);
   };
+  // The replay fixture is authoritative for each request outcome. Do not let
+  // live provider cooldown state suppress another captured scoped response.
+  Object.defineProperty(replayFetch, 'isDiscoveryReplay', { value: true });
   replayFetch.replayReport = () => ({
     totalRecords: capture.records.length,
     consumedRecords,
@@ -199,4 +259,4 @@ function createReplayFetch(capture, { allowIncomplete = false } = {}) {
   return replayFetch;
 }
 
-module.exports = { SCHEMA_VERSION, createRecordingFetch, createReplayFetch };
+module.exports = { SCHEMA_VERSION, createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope };
