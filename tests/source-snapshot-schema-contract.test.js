@@ -31,7 +31,7 @@ assert.ok(sql.includes("'CC BY 3.0 AU (Approach to Market materials excluded)'")
 assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian catalogue must be seeded');
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
 assert.ok(sql.includes("'au-open-data-program-discovery'") && sql.includes("'au-data-gov', 'respect', false)"), 'unavailable Australian federal catalogue must be disabled');
-assert.ok(sql.includes("'openalex-works'") && sql.includes("'env:OPENALEX_API_KEY'"), 'OpenAlex secret reference must be seeded without storing the secret');
+assert.match(sql, /\('openalex-works',[\s\S]*?'public', NULL, 1000, 'openalex'/, 'OpenAlex must be seeded as public with an optional key kept out of the catalogue');
 assert.ok(sql.includes("'us-open-data-program-discovery'") && sql.includes("'env:DATAGOV_API_KEY'"), 'Data.gov secret reference must be seeded without storing the secret');
 
 console.log('source-snapshot-schema-contract.test.js: PASS');
