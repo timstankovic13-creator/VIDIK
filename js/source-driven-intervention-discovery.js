@@ -1482,6 +1482,19 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   // Flood is a narrower decision domain than broad climate resilience. Apply this
   // guard before problem-specific shortcuts and semantic groups so heat, smoke, and
   // generic shelter interventions cannot qualify for a flood decision.
+  // Construction-permit decisions are narrower than general municipal mobility.
+  // A transit-frequency lead can mention permitting in its abstract without being
+  // an intervention that shortens permit processing. Require a permit-specific
+  // mechanism in the candidate title before any broad semantic/domain fallback.
+  if (/\\b(construction permitting|construction permit|permitting delays|permit delays|planning approval delays)\\b/i.test(String(problem || ''))) {
+    const permitMechanisms = [
+      'permit modernization', 'one stop permitting', 'one-stop permitting',
+      'digital permitting', 'permit streamlining', 'permit process redesign',
+      'construction permit streamlining', 'inspection reform',
+      'planning process redesign', 'permit review reform', 'electronic permitting'
+    ];
+    if (!permitMechanisms.some(term => normalizeText(candidate?.name || '').toLowerCase().includes(term))) return false;
+  }
   if (/\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\b/i.test(String(problem || ''))) {
     const floodTitle = normalizeText(candidate?.name || '').toLowerCase();
     const floodMechanisms = [

@@ -396,6 +396,18 @@ test('OpenAlex does not invent an intervention from query terms absent from the 
   assert.ok(!leads.some(lead => /home energy assistance/i.test(lead.name)));
 });
 
+test('construction-permitting relevance rejects adjacent transit interventions even when source text mentions permits', () => {
+  const problem = 'reduce construction permitting delays';
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'transit frequency',
+    discoveryText: 'A municipal mobility paper discussing construction permitting delays and transit frequency.'
+  }, 'municipal'), false, 'mobility-domain overlap and source-text mentions must not make transit frequency relevant to permit delays');
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'permit modernization',
+    discoveryText: 'A programme to modernize construction permit review and reduce approval delays.'
+  }, 'municipal'), true, 'a permit-specific mechanism must remain relevant');
+});
+
 test('OpenAlex rejects the live traffic-calming false positive for construction permitting delays', () => {
   const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'intervention-universe', url: 'https://api.openalex.org/works?search=' };
   const leads = extractOpenAlexInterventionLeads({ results: [{
