@@ -13,10 +13,32 @@ const {
 const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evidence-discovery');
 
 const sharedProviderRequestSlot = createProviderRequestSlot();
+const providerQueueDiagnostics = {
+  requests: 0,
+  acquired: 0,
+  abortedWhileWaiting: 0,
+  totalAcquiredWaitMs: 0,
+  totalAbortedWaitMs: 0,
+  byHost: {}
+};
 
 function createAbortableProviderRequestSlot(signal) {
   return async (source, url) => {
-    const slotPromise = sharedProviderRequestSlot(source, url, signal);
+    const host = new URL(url).hostname;
+    const startedAt = Date.now();
+    providerQueueDiagnostics.requests += 1;
+    const hostStats = providerQueueDiagnostics.byHost[host] || (providerQueueDiagnostics.byHost[host] = {
+      requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0
+    });
+    hostStats.requests += 1;
+    const slotPromise = sharedProviderRequestSlot(source, url, signal).then(release => {
+      const waitMs = Date.now() - startedAt;
+      providerQueueDiagnostics.acquired += 1;
+      providerQueueDiagnostics.totalAcquiredWaitMs += waitMs;
+      hostStats.acquired += 1;
+      hostStats.acquiredWaitMs += waitMs;
+      return release;
+    });
     if (signal.aborted) {
       slotPromise.then(release => release()).catch(() => {});
       throw signal.reason || new Error('discovery-test-aborted');
@@ -29,7 +51,14 @@ function createAbortableProviderRequestSlot(signal) {
     try {
       return await Promise.race([slotPromise, aborted]);
     } catch (error) {
-      if (signal.aborted) slotPromise.then(release => release()).catch(() => {});
+      if (signal.aborted) {
+        const waitMs = Date.now() - startedAt;
+        providerQueueDiagnostics.abortedWhileWaiting += 1;
+        providerQueueDiagnostics.totalAbortedWaitMs += waitMs;
+        hostStats.abortedWhileWaiting += 1;
+        hostStats.abortedWaitMs += waitMs;
+        slotPromise.then(release => release()).catch(() => {});
+      }
       throw error;
     } finally {
       signal.removeEventListener('abort', onAbort);
@@ -320,6 +349,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   console.log(JSON.stringify({
     battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem discovery sweep',
     cases: results.length,
+    providerQueueDiagnostics,
     gradeCounts,
     averageCandidatesPerProblem: Number((totalCandidates / results.length).toFixed(2)),
     averageActionableRatio: Number((
