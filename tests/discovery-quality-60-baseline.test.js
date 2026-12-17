@@ -13,7 +13,10 @@ const {
 } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evidence-discovery');
 
-const sharedProviderRequestSlot = createProviderRequestSlot();
+// Match production's provider policy: Crossref request starts remain paced, but slow
+// response bodies may overlap. A default serialized test-only slot would make the
+// 60-case benchmark queue requests differently from production and create false timeouts.
+const sharedProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'] });
 const providerQueueDiagnostics = {
   requests: 0,
   acquired: 0,
