@@ -1145,7 +1145,7 @@ function buildOpenAireInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   const url = new URL(source.url);
   url.searchParams.set('search', String(query || '').trim());
   url.searchParams.set('page_size', String(Math.max(1, Math.min(50, rows))));
-  url.searchParams.set('select', 'id,mainTitle,description,publicationDate');
+  url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
   return url.toString();
 }
 function buildEuropePmcInterventionSearchUrl(source, query, { rows = 10 } = {}) {
@@ -1163,7 +1163,7 @@ function normalizeOpenAireLiteraturePayload(payload) {
     id: row?.id || row?.ids?.doi || null,
     doi: row?.ids?.doi || null,
     display_name: row?.mainTitle || row?.title || '',
-    abstract_text: row?.description || row?.abstract || ''
+    abstract_text: Array.isArray(row?.descriptions) ? row.descriptions.map(item => typeof item === 'string' ? item : item?.description || item?.value || '').filter(Boolean).join(' ') : row?.description || row?.abstract || ''
   })) };
 }
 function normalizeEuropePmcLiteraturePayload(payload) {
