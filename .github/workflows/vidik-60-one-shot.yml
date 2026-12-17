@@ -23,6 +23,7 @@ on:
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
       - tests/discovery-quality-60-baseline.test.js
+      - tests/discovery-quality-timeout-diagnostics.test.js
       - tests/discovery-quality-blocked-diagnostics.test.js
       - tests/source-registry.test.js
       - tests/source-snapshot-schema-contract.test.js
@@ -57,6 +58,9 @@ jobs:
           node --test tests/data-acquisition.test.js
           node --test tests/source-driven-evidence-discovery.test.js
           node --test tests/source-driven-intervention-discovery.test.js
+      - name: Focused live diagnostics for four timed-out cases
+        timeout-minutes: 8
+        run: node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
