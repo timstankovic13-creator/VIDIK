@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { gzipSync } = require('node:zlib');
 const { Client, Pool } = require('pg');
 const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
+const { SOURCE_REGISTRY } = require('../js/source-registry');
 
 const DATABASE_URL = process.env.VIDIK_TEST_DATABASE_URL;
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
@@ -196,7 +197,7 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     const snapshotStore = createManagedPersistence({ pool, identity: IDENTITY_A });
     const catalogueCheck = await snapshotStore.verifySourceCatalogue();
     assert.equal(catalogueCheck.consistent, true, JSON.stringify(catalogueCheck));
-    assert.equal(catalogueCheck.expectedCount, 25);
+    assert.equal(catalogueCheck.expectedCount, SOURCE_REGISTRY.filter(source => source.enabled !== false).length, 'catalogue verification must cover every enabled runtime source');
     const persistedSnapshot = await snapshotStore.storeSourceSnapshot({
       sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
       queryFingerprint: 'c'.repeat(64), requestFingerprint: 'd'.repeat(64),
