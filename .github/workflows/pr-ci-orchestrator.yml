@@ -58,4 +58,4 @@ jobs:
         run: node --test tests/flood-evidence-isolation-diagnostic.test.js
       - name: FEMA GO focused activity-contract regression
         timeout-minutes: 3
-        run: node --test --test-name-pattern="FEMA GO|business problem profiles" tests/source-driven-intervention-discovery.test.js
+        run: node --test --test-name-pattern="FEMA GO|business problem profiles|family classification covers the validated|domain inference does not mistake|municipal education taxonomy" tests/source-driven-intervention-discovery.test.js
