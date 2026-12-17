@@ -13,6 +13,8 @@ assert(canadian.some(source => source.sourceId === 'ca-open-government'), 'Canad
 const crime = sourceRegistry({ domains: ['causal-evidence'], tags: ['violent-crime'] });
 assert(crime.some(source => source.sourceId === 'campbell-crime-justice'), 'crime evidence discovery source missing');
 assert(crime.some(source => source.sourceId === 'openalex-works'), 'research graph discovery source missing');
+assert(crime.some(source => source.sourceId === 'semantic-scholar-papers'), 'independent Semantic Scholar alternative missing');
+assert.equal(SOURCE_REGISTRY.find(source => source.sourceId === 'semantic-scholar-papers').requestIntervalMs, 1000);
 
 const ranked = sourceRegistry({ domains: ['causal-evidence'] });
 for (let i = 1; i < ranked.length; i++) assert(ranked[i - 1].tierRank <= ranked[i].tierRank, 'sources must be ranked by governance tier');
