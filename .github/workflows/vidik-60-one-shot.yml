@@ -1,5 +1,6 @@
 name: VIDIK One-Shot Focused + 60-Case Certification
 # Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
+# Recovery validation: retain the full validated Crossref query set while reprioritizing missing families.
 on:
   push:
     branches:
