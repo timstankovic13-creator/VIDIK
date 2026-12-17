@@ -1411,14 +1411,17 @@ function buildCrossrefInterventionFallbackQueries(problem, workspace = 'municipa
   const normalizedProblem = normalizeText(problem);
   const missingFamilyTerms = (coverage.missingFamilies || [])
     .flatMap(family => (INTERVENTION_FAMILY_SEARCH_TERMS[family] || []).slice(0, 2));
-  // Preserve the validated baseline's full 18-query literature recall budget.
-  // Put currently missing intervention families first, then retain the broad
-  // recall, class, taxonomy, and mechanism pivots from the original planner.
+  // Reorder the validated baseline query set so missing families are searched
+  // first. Do not prepend extra queries: doing so evicts the baseline's recall,
+  // class, taxonomy, and mechanism pivots from the fixed 18-query budget.
   const baselineQueries = buildLiteratureFallbackQueries(problem, workspace);
+  const prioritizedMissingQueries = missingFamilyTerms
+    .map(term => normalizeText(normalizedProblem + ' ' + term))
+    .filter(query => baselineQueries.includes(query));
   return [...new Set([
     normalizedProblem,
-    ...missingFamilyTerms.map(term => normalizeText(normalizedProblem + ' ' + term)),
-    ...baselineQueries
+    ...prioritizedMissingQueries,
+    ...baselineQueries.filter(query => query !== normalizedProblem && !prioritizedMissingQueries.includes(query))
   ].filter(Boolean))].slice(0, DISCOVERY_MAX_QUERIES_PER_SOURCE);
 }
 function canonicalSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
