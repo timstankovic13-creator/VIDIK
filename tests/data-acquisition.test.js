@@ -118,6 +118,34 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   releaseSecondOpenAlex();
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
+  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  delete process.env.OPENAIRE_API_TOKEN;
+  const openAireClock = { value: 0 };
+  const openAireWaits = [];
+  const openAirePublicSlot = Acquisition.createProviderRequestSlot({
+    now: () => openAireClock.value,
+    sleep: async ms => { openAireWaits.push(ms); openAireClock.value += ms; }
+  });
+  const openAireSource = { ...source, sourceId: 'openaire-graph', url: 'https://api.openaire.eu/graph/v4/research-products', requestIntervalMs: 60000 };
+  const openAireRelease1 = await openAirePublicSlot(openAireSource, openAireSource.url);
+  openAireRelease1();
+  const openAireRelease2 = await openAirePublicSlot(openAireSource, openAireSource.url);
+  openAireRelease2();
+  assert.deepStrictEqual(openAireWaits, [60000], 'unauthenticated OpenAIRE access must remain within 60 requests/hour');
+  process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
+  const openAireAuthenticatedClock = { value: 0 };
+  const openAireAuthenticatedWaits = [];
+  const openAireAuthenticatedSlot = Acquisition.createProviderRequestSlot({
+    now: () => openAireAuthenticatedClock.value,
+    sleep: async ms => { openAireAuthenticatedWaits.push(ms); openAireAuthenticatedClock.value += ms; }
+  });
+  const openAireRelease3 = await openAireAuthenticatedSlot(openAireSource, openAireSource.url);
+  openAireRelease3();
+  const openAireRelease4 = await openAireAuthenticatedSlot(openAireSource, openAireSource.url);
+  openAireRelease4();
+  assert.deepStrictEqual(openAireAuthenticatedWaits, [1000], 'authenticated OpenAIRE service access must stay below 7200 requests/hour');
+  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
   const cooldownState = new Map();
   let rateLimitedFetchCalls = 0;
   const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
