@@ -122,6 +122,13 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['development','poverty','health','economy','education','environment','subnational','crime','public-safety']
   },
   {
+    sourceId: 'semantic-scholar-papers', provider: 'Semantic Scholar Academic Graph', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'paper-search-api',
+    url: 'https://api.semanticscholar.org/graph/v1/paper/search', requestIntervalMs: 1000,
+    license: 'Default API terms are non-commercial; disabled pending expanded commercial license', enabled: false,
+    discoveryTags: ['research','literature','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','health','housing','environment','employment','education','business','mobility','climate','accessibility']
+  },
+  {
     sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'works-api',
     url: 'https://api.openalex.org/works?search=',
@@ -138,7 +145,22 @@ const SOURCE_REGISTRY = Object.freeze([
     sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'works-api',
     url: 'https://api.crossref.org/v1/works',
+    license: 'CC0 bibliographic metadata; abstracts remain publisher/author copyrighted',
     discoveryTags: ['research','literature','bibliographic','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business']
+  },
+  {
+    sourceId: 'openaire-graph', provider: 'OpenAIRE Graph', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'graph-v4-search-api',
+    url: 'https://api.openaire.eu/graph/v4/research-products',
+    requestIntervalMs: 60000,
+    license: 'CC-BY OpenAIRE metadata; attribution required; raw graph data must not be redistributed',
+    discoveryTags: ['research','literature','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business','mobility','climate','accessibility','procurement']
+  },
+  {
+    sourceId: 'europe-pmc', provider: 'Europe PMC', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'rest-literature-search-api',
+    url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
+    discoveryTags: ['research','clinical','health','mental-health','opioid','public-health','hospital','patient','disability','accessibility','implementation']
   },
   {
     sourceId: 'who-gho-odata', provider: 'World Health Organization Global Health Observatory', jurisdiction: 'international',

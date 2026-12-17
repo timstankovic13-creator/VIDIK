@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const sql = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/003_source_catalogue_snapshots.sql'), 'utf8');
+const semanticScholarMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/004_semantic_scholar_source.sql'), 'utf8');
+const researchProviderMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/005_research_provider_licensing.sql'), 'utf8');
 
 function section(name, pattern, message) {
   assert.match(sql, pattern, message || name);
@@ -31,7 +33,17 @@ assert.ok(sql.includes("'CC BY 3.0 AU (Approach to Market materials excluded)'")
 assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian catalogue must be seeded');
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
 assert.ok(sql.includes("'au-open-data-program-discovery'") && sql.includes("'au-data-gov', 'respect', false)"), 'unavailable Australian federal catalogue must be disabled');
-assert.ok(sql.includes("'openalex-works'") && sql.includes("'env:OPENALEX_API_KEY'"), 'OpenAlex secret reference must be seeded without storing the secret');
+assert.match(sql, /\('openalex-works',[\s\S]*?'public', NULL, 1000, 'openalex'/, 'OpenAlex must be seeded as public with an optional key kept out of the catalogue');
+assert.ok(semanticScholarMigration.includes("'semantic-scholar-papers'"), 'Semantic Scholar source ID must be seeded');
+assert.ok(semanticScholarMigration.includes("'https://api.semanticscholar.org'"), 'Semantic Scholar endpoint origin must be seeded');
+assert.ok(semanticScholarMigration.includes("'Default API terms are non-commercial; disabled pending expanded commercial license'"), 'Semantic Scholar licence restriction must be explicit');
+assert.ok(semanticScholarMigration.includes("'public', NULL, 1000, 'semantic-scholar', 'respect', false"), 'Semantic Scholar must remain disabled until commercial use is licensed');
 assert.ok(sql.includes("'us-open-data-program-discovery'") && sql.includes("'env:DATAGOV_API_KEY'"), 'Data.gov secret reference must be seeded without storing the secret');
 
+assert.ok(researchProviderMigration.includes("'openaire-graph'"), 'OpenAIRE licence/rate-limit migration must update existing catalogues');
+assert.ok(researchProviderMigration.includes('rate_limit_min_interval_ms = 60000'), 'OpenAIRE unauthenticated rate limit must be enforced in the database catalogue');
+assert.ok(researchProviderMigration.includes('CC-BY OpenAIRE metadata'), 'OpenAIRE attribution terms must be recorded');
+assert.ok(researchProviderMigration.includes('CC0 bibliographic metadata'), 'Crossref bibliographic metadata reuse must be recorded separately from abstracts');
+
 console.log('source-snapshot-schema-contract.test.js: PASS');
+

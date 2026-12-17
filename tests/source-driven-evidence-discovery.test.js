@@ -2,6 +2,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const EvidenceDriven = require('../js/source-driven-evidence-discovery');
+const discoverCandidateEvidenceRaw = EvidenceDriven.discoverCandidateEvidence;
+EvidenceDriven.discoverCandidateEvidence = options => discoverCandidateEvidenceRaw({
+  providerRequestSlot: async () => () => {},
+  ...options
+});
 const SourceDriven = require('../js/source-driven-intervention-discovery');
 const Acquisition = require('../js/data-acquisition');
 
@@ -248,13 +253,44 @@ test('Crossref requests are serialized and paced across concurrent problem worke
 });
 
 
-test('OpenAlex live retrieval fails fast without a verified API key', async () => {
+test('OpenAlex supports keyless public retrieval and uses an optional configured API key', async () => {
   const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.openalex.org/works' };
   const previous = process.env.OPENALEX_API_KEY;
-  delete process.env.OPENALEX_API_KEY;
+  const observed = [];
+  const fetchImpl = async (_url, options) => {
+    observed.push(options.headers);
+    return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => Buffer.from('{"results":[]}') };
+  };
   try {
-    await assert.rejects(Acquisition.retrieve(source, { fetchImpl: globalThis.fetch }), /openalex-api-key-required/);
+    delete process.env.OPENALEX_API_KEY;
+    await Acquisition.retrieve(source, { fetchImpl });
+    assert.equal(observed[0].authorization, undefined, 'keyless public requests must not invent or send credentials');
+    process.env.OPENALEX_API_KEY = 'test-openalex-key';
+    await Acquisition.retrieve(source, { fetchImpl });
+    assert.equal(observed[1].authorization, 'Bearer test-openalex-key', 'a configured key should be used without becoming mandatory');
   } finally {
-    if (previous !== undefined) process.env.OPENALEX_API_KEY = previous;
+    if (previous === undefined) delete process.env.OPENALEX_API_KEY; else process.env.OPENALEX_API_KEY = previous;
   }
+});
+
+
+test('evidence retry stops immediately when its abort signal is already cancelled', async () => {
+  const controller = new AbortController();
+  controller.abort(new Error('case-timeout'));
+  let fetchCalls = 0;
+  await assert.rejects(
+    EvidenceDriven.retrieveEvidenceWithRetry({
+      sourceId: 'openalex-works',
+      url: 'https://api.openalex.org/works',
+      provider: 'OpenAlex',
+      jurisdiction: 'international',
+      domain: 'causal-evidence',
+      tier: 'independent_causal_research'
+    }, {
+      signal: controller.signal,
+      fetchImpl: async () => { fetchCalls += 1; return response({ results: [] }); }
+    }),
+    /case-timeout/
+  );
+  assert.equal(fetchCalls, 0, 'an aborted evidence case must not issue another provider request');
 });
