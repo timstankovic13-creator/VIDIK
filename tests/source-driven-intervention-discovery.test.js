@@ -1341,3 +1341,32 @@ test('Canadian post-testing programme reports do not yield historical programme 
   }, SOURCE, 'improve newcomer employment', 'community');
   assert.equal(leads.some(candidate => candidate.name.toLowerCase() === 'apprenticeship'), false);
 });
+
+
+test('Semantic Scholar provides a bounded public literature fallback with source-grounded abstracts', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'semantic-scholar-papers');
+  assert.ok(source, 'Semantic Scholar must be in the governed source registry');
+  const url = new URL(mod.buildSemanticScholarInterventionSearchUrl(source, 'hospital-waiting-times', { rows: 500 }));
+  assert.equal(url.origin + url.pathname, 'https://api.semanticscholar.org/graph/v1/paper/search');
+  assert.equal(url.searchParams.get('query'), 'hospital waiting times');
+  assert.equal(url.searchParams.get('limit'), '100');
+  assert.equal(url.searchParams.get('fields'), 'title,abstract,year,externalIds');
+  const normalized = mod.normalizeSemanticScholarLiteraturePayload({ data: [{
+    paperId: 'S2-PAPER-1', title: 'Mobile clinic access and emergency department overcrowding',
+    abstract: 'This evaluation examines mobile clinic services and emergency department overcrowding.',
+    externalIds: { DOI: '10.1234/example' }
+  }] });
+  assert.equal(normalized.results[0].id, 'S2-PAPER-1');
+  assert.equal(normalized.results[0].doi, '10.1234/example');
+  const leads = mod.extractSemanticScholarInterventionLeads(
+    { data: [{ paperId: 'S2-PAPER-1', title: 'Mobile clinic access and emergency department overcrowding',
+      abstract: 'This evaluation examines mobile clinic services and emergency department overcrowding.',
+      externalIds: { DOI: '10.1234/example' } }] },
+    source, 'reduce emergency department overcrowding', 'municipal',
+    'reduce emergency department overcrowding mobile clinic'
+  );
+  assert.ok(leads.some(lead => lead.name === 'mobile clinic'));
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
