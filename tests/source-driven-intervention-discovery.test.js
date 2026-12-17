@@ -124,6 +124,64 @@ test('hiring success accepts a concrete structured-screening intervention and cl
   assert.ok(inferInterventionFamily(candidate.name).includes('employment'));
 });
 
+test('family classification covers the validated school, logistics, and procurement intervention vocabulary', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const cases = [
+    ['attendance mentoring', 'education'],
+    ['school attendance intervention', 'education'],
+    ['student attendance support', 'education'],
+    ['school transportation support', 'education'],
+    ['childcare subsidy', 'education'],
+    ['child care assistance', 'education'],
+    ['route optimization', 'infrastructure'],
+    ['delivery scheduling', 'infrastructure'],
+    ['fleet optimization', 'infrastructure'],
+    ['dispatch optimization', 'infrastructure'],
+    ['delivery tracking', 'infrastructure'],
+    ['warehouse process automation', 'infrastructure'],
+    ['delivery capacity planning', 'infrastructure'],
+    ['supplier diversification', 'economic-support'],
+    ['carrier diversification', 'economic-support'],
+    ['procurement process redesign', 'regulatory'],
+    ['procurement workflow automation', 'regulatory'],
+    ['e-procurement', 'regulatory'],
+    ['digital procurement', 'regulatory'],
+    ['purchase order automation', 'regulatory']
+  ];
+
+  for (const [name, expectedFamily] of cases) {
+    assert.ok(
+      inferInterventionFamily(name).includes(expectedFamily),
+      name + ' should be classified as ' + expectedFamily
+    );
+  }
+});
+
+test('domain inference does not mistake generic delays for mobility or childcare for health services', () => {
+  const construction = inferWorkspaceDomains('reduce construction permitting delays', 'municipal');
+  assert.ok(construction.includes('governance'));
+  assert.ok(!construction.includes('mobility'), 'generic permitting delays are not a mobility problem');
+  assert.ok(!expectedInterventionFamilies('reduce construction permitting delays', 'municipal').includes('mobility-safety'));
+
+  const childcare = inferWorkspaceDomains('improve access to affordable childcare', 'municipal');
+  assert.ok(childcare.includes('education'));
+  assert.ok(!childcare.includes('health'), 'childcare is not automatically a health-service problem');
+  assert.ok(!expectedInterventionFamilies('improve access to affordable childcare', 'municipal').includes('health-service'));
+});
+
+test('municipal education taxonomy supplies class terms for attendance and childcare discovery', () => {
+  const attendance = taxonomyTerms('reduce school absenteeism', 'municipal');
+  const childcare = taxonomyTerms('improve access to affordable childcare', 'municipal');
+  assert.ok(attendance.includes('school attendance'));
+  assert.ok(attendance.includes('attendance mentoring'));
+  assert.ok(childcare.includes('childcare subsidy'));
+  assert.ok(childcare.includes('child care assistance'));
+
+  const food = taxonomyTerms('evaluate interventions for food insecurity', 'municipal');
+  assert.ok(food.includes('food voucher'));
+  assert.ok(food.includes('community food hub'));
+});
+
 test('flood relevance excludes heat and smoke interventions while retaining concrete flood mechanisms', () => {
   const problem = 'reduce flood damage';
   const decoys = [
