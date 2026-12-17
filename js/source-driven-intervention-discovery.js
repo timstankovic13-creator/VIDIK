@@ -1146,6 +1146,7 @@ function buildOpenAireInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   url.searchParams.set('search', String(query || '').trim());
   url.searchParams.set('page_size', String(Math.max(1, Math.min(50, rows))));
   url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
+  if (process.env.CROSSREF_MAILTO) url.searchParams.set('mailto', process.env.CROSSREF_MAILTO);
   return url.toString();
 }
 function buildEuropePmcInterventionSearchUrl(source, query, { rows = 10 } = {}) {
@@ -1764,7 +1765,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       for (const source of literatureSources) {
         const sourceQueries = source.sourceId === 'crossref-works'
           ? buildCrossrefInterventionFallbackQueries(problem, workspace, coverage)
-          : source.sourceId === 'openaire-graph' ? literatureQueries.slice(0, 8)
+          : source.sourceId === 'openaire-graph' ? literatureQueries
           : source.sourceId === 'europe-pmc' ? literatureQueries.slice(0, 6)
           : literatureQueries;
         const attempts = [];
@@ -1783,7 +1784,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             const url = source.sourceId === 'openalex-works'
               ? buildOpenAlexInterventionSearchUrl(source, query, { rows: Math.max(20, rows) })
               : source.sourceId === 'openaire-graph'
-                ? buildOpenAireInterventionSearchUrl(source, query, { rows: Math.max(20, rows) })
+                ? buildOpenAireInterventionSearchUrl(source, query, { rows: 50 })
                 : source.sourceId === 'europe-pmc'
                   ? buildEuropePmcInterventionSearchUrl(source, query, { rows: Math.max(20, rows) })
                   : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(rows)); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
