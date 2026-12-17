@@ -2,6 +2,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const EvidenceDriven = require('../js/source-driven-evidence-discovery');
+const discoverCandidateEvidenceRaw = EvidenceDriven.discoverCandidateEvidence;
+EvidenceDriven.discoverCandidateEvidence = options => discoverCandidateEvidenceRaw({
+  providerRequestSlot: async () => () => {},
+  ...options
+});
 const SourceDriven = require('../js/source-driven-intervention-discovery');
 const Acquisition = require('../js/data-acquisition');
 
