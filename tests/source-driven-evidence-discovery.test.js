@@ -232,15 +232,21 @@ test('Crossref evidence queries support the documented polite-pool mailto parame
 });
 
 
-test('Crossref requests are serialized and paced across concurrent problem workers', async () => {
+test('Crossref request starts are paced without serializing slow response bodies', async () => {
   const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works' };
   const previous = process.env.CROSSREF_MAILTO;
   delete process.env.CROSSREF_MAILTO;
   const starts = [];
+  let active = 0;
+  let maxActive = 0;
   try {
     await Promise.all([1, 2, 3].map(() => Acquisition.retrieve(source, {
       fetchImpl: async () => {
         starts.push(Date.now());
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise(resolve => setTimeout(resolve, 1250));
+        active -= 1;
         return response({ message: { items: [] } });
       }
     })));
@@ -248,8 +254,9 @@ test('Crossref requests are serialized and paced across concurrent problem worke
     if (previous === undefined) delete process.env.CROSSREF_MAILTO; else process.env.CROSSREF_MAILTO = previous;
   }
   assert.equal(starts.length, 3);
-  assert.ok(starts[1] - starts[0] >= 1000, 'second concurrent Crossref request must wait for the public-pool interval');
-  assert.ok(starts[2] - starts[1] >= 1000, 'third concurrent Crossref request must wait for the public-pool interval');
+  assert.ok(starts[1] - starts[0] >= 1000, 'second concurrent Crossref request must respect the public-pool start interval');
+  assert.ok(starts[2] - starts[1] >= 1000, 'third concurrent Crossref request must respect the public-pool start interval');
+  assert.ok(maxActive >= 2, 'slow response bodies must overlap once their request starts have been safely paced');
 });
 
 
