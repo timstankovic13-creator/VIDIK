@@ -15,6 +15,7 @@ on:
       - js/austender-ocds.js
       - infra/postgres/004_semantic_scholar_source.sql
       - infra/postgres/005_research_provider_licensing.sql
+      - infra/postgres/005_research_provider_licensing.sql
       - tests/data-acquisition.test.js
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
