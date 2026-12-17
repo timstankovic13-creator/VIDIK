@@ -33,7 +33,9 @@ assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian ca
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
 assert.ok(sql.includes("'au-open-data-program-discovery'") && sql.includes("'au-data-gov', 'respect', false)"), 'unavailable Australian federal catalogue must be disabled');
 assert.match(sql, /\('openalex-works',[\s\S]*?'public', NULL, 1000, 'openalex'/, 'OpenAlex must be seeded as public with an optional key kept out of the catalogue');
-assert.match(semanticScholarMigration, /semantic-scholar-papers[\\s\\S]*api\\.semanticscholar\\.org[\\s\\S]*public[\\s\\S]*1000[\\s\\S]*semantic-scholar/, 'Semantic Scholar must be seeded as a public paced source without a stored secret');
+assert.ok(semanticScholarMigration.includes("'semantic-scholar-papers'"), 'Semantic Scholar source ID must be seeded');
+assert.ok(semanticScholarMigration.includes("'https://api.semanticscholar.org'"), 'Semantic Scholar endpoint origin must be seeded');
+assert.ok(semanticScholarMigration.includes("'public', NULL, 1000, 'semantic-scholar'"), 'Semantic Scholar must be public and paced without a stored secret');
 assert.ok(sql.includes("'us-open-data-program-discovery'") && sql.includes("'env:DATAGOV_API_KEY'"), 'Data.gov secret reference must be seeded without storing the secret');
 
 console.log('source-snapshot-schema-contract.test.js: PASS');
