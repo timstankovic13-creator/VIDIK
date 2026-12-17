@@ -232,7 +232,7 @@ test('Crossref evidence queries support the documented polite-pool mailto parame
 });
 
 
-test('Crossref requests preserve validated single-flight execution and public-pool pacing', async () => {
+test('Crossref requests overlap slow responses while preserving public-pool start pacing', async () => {
   const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works' };
   const previous = process.env.CROSSREF_MAILTO;
   delete process.env.CROSSREF_MAILTO;
@@ -256,7 +256,7 @@ test('Crossref requests preserve validated single-flight execution and public-po
   assert.equal(starts.length, 3);
   assert.ok(starts[1] - starts[0] >= 1000, 'second concurrent Crossref request must respect the public-pool start interval');
   assert.ok(starts[2] - starts[1] >= 1000, 'third concurrent Crossref request must respect the public-pool start interval');
-  assert.equal(maxActive, 1, 'Crossref response execution must remain single-flight as in the validated baseline');
+  assert.ok(maxActive >= 2, 'paced Crossref responses should overlap so slow bodies do not serialize the global discovery queue');
 });
 
 
