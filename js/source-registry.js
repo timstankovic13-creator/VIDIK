@@ -125,6 +125,7 @@ const SOURCE_REGISTRY = Object.freeze([
     sourceId: 'semantic-scholar-papers', provider: 'Semantic Scholar Academic Graph', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'paper-search-api',
     url: 'https://api.semanticscholar.org/graph/v1/paper/search', requestIntervalMs: 1000,
+    license: 'Default API terms are non-commercial; disabled pending expanded commercial license', enabled: false,
     discoveryTags: ['research','literature','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','health','housing','environment','employment','education','business','mobility','climate','accessibility']
   },
   {
