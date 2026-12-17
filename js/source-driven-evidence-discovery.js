@@ -37,16 +37,20 @@ async function retrieveEvidenceWithRetry(source, {
   if (!Number.isFinite(retryBaseDelayMs) || retryBaseDelayMs < 0 || retryBaseDelayMs > 5000) {
     throw new Error('evidence-retry-delay-invalid');
   }
+  const signal = retrieveOptions.signal;
   for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
     try {
       return await retrieve({ ...source }, retrieveOptions);
     } catch (error) {
+      if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
       if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) throw error;
       const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
       const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
       if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) throw error;
       const delay = Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : fallbackDelay;
       await sleep(delay);
+      if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
     }
   }
 }
@@ -234,7 +238,7 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   const complete = usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
   return { sourceCount: sourceSearches.length, usableSourceCount: usable.length, failedSourceCount: failed.length, independentSourceCount, independentSourceFamilyCount, causalSourceCount, leadCount: uniqueLeads.length, requiredEvidence, evidenceComplete: complete, recommendationEligible: false, effectsImported: false, stoppingReason: sourceSearches.length === 0 ? 'no-evidence-searches' : failed.length === sourceSearches.length ? 'all-evidence-sources-failed' : uniqueLeads.length === 0 ? 'no-evidence-leads' : failed.length ? 'partial-evidence-source-failure' : independentSourceCount < 2 ? 'insufficient-independent-sources' : 'evidence-leads-acquired-not-validated' };
 }
-async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep, providerRequestSlot, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE } = {}) {
+async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep, providerRequestSlot, signal, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE } = {}) {
   if (!candidate?.id) throw new Error('candidate-required');
   if (!Number.isInteger(maxQueriesPerSource) || maxQueriesPerSource < 1 || maxQueriesPerSource > EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE) throw new Error('evidence-query-limit-invalid');
   const supplied = Array.isArray(sources) ? sources : null;
@@ -287,17 +291,17 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
     for (const searchQuery of diversifiedQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
-        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
         const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
         let evidencePayload = payload.value;
         if (source.sourceId === 'pubmed-eutils') {
           const ids = Array.isArray(evidencePayload?.esearchresult?.idlist) ? evidencePayload.esearchresult.idlist.slice(0,20) : [];
           if (ids.length) {
-            const summarySnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedSummaryUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+            const summarySnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedSummaryUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
             const summaryPayload = parsePayload(summarySnapshot.bytes, summarySnapshot.retrieval.contentType);
             if (summaryPayload.format !== 'json') throw new Error('pubmed-summary-response-not-json');
-            const abstractSnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedAbstractUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}) });
+            const abstractSnapshot = await retrieveEvidenceWithRetry({ ...source, url: buildPubmedAbstractUrl(source, ids) }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
             const abstractText = Buffer.from(abstractSnapshot.bytes).toString('utf8');
             evidencePayload = { ...evidencePayload, _vidikSummaries: summaryPayload.value?.result || {}, _vidikAbstracts: extractPubmedAbstracts(abstractText) };
           }
@@ -310,6 +314,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
         const candidateMatched = found.filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified').length;
         if (candidateMatched >= EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS) break;
       } catch (error) {
+        if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
         searches.push({ sourceId: source.sourceId, status: 'search-failed', query: searchQuery, candidatesReturned: 0, provenance: null, failureReason: error?.message || 'evidence-discovery-failed', failureStatus: error?.status || null, providerReason: error?.providerReason || null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
         if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) break;
       }
@@ -320,11 +325,11 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   const sourceDiagnostics = Object.fromEntries(selected.map(source => [source.sourceId, { sourceFamily:EVIDENCE_SOURCE_FAMILIES[source.sourceId] || source.sourceId, sourceRole:EVIDENCE_CAUSAL_SOURCE_IDS.has(source.sourceId)?'causal-research-index':'supporting-literature-index', attempted: searches.filter(s => s.sourceId === source.sourceId).length, failed: searches.filter(s => s.sourceId === source.sourceId && s.status === 'search-failed').length, leads: evidenceLeads.filter(l => l.sourceId === source.sourceId).length, candidateMatches: evidenceLeads.filter(l => l.sourceId === source.sourceId && ['candidate-match','verified'].includes(l.relevanceStatus)).length }]));
   return { schemaVersion: 'vidik.source-driven-evidence-discovery.v5', problem, candidateId: candidate.id, query, diversifiedQueries, sourceDiagnostics, sourceSearches: searches, evidenceLeads, evidenceSufficiency: sufficiency, evidenceComplete: sufficiency.evidenceComplete === true, recommendationEligible: false, effectsImported: false, discoveryHash: sha256({ problem, candidateId: candidate.id, searches, evidenceLeads }) };
 }
-async function discoverCandidateUniverseEvidence({ problem, candidates = [], sources = null, fetchImpl, now = new Date(), rows = 10, maxCandidates = 3, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE, runCandidate = (_candidate, callback) => callback() } = {}) {
+async function discoverCandidateUniverseEvidence({ problem, candidates = [], sources = null, fetchImpl, now = new Date(), rows = 10, maxCandidates = 3, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE, runCandidate = (_candidate, callback) => callback(), providerRequestSlot, signal } = {}) {
   const selectedCandidates = (Array.isArray(candidates) ? candidates : []).filter(candidate => candidate?.id).slice(0, Math.max(1, Math.min(10, maxCandidates)));
   const results = [];
   for (const candidate of selectedCandidates) {
-    results.push(await runCandidate(candidate, () => discoverCandidateEvidence({ problem, candidate, sources, fetchImpl, now, rows, maxQueriesPerSource })));
+    results.push(await runCandidate(candidate, () => discoverCandidateEvidence({ problem, candidate, sources, fetchImpl, now, rows, maxQueriesPerSource, providerRequestSlot, signal })));
   }
   const relevantLeads = results.flatMap(result => result.evidenceLeads || []).filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified');
   const independentSources = [...new Set(relevantLeads.map(lead => lead.sourceId))];
