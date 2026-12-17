@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const sql = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/003_source_catalogue_snapshots.sql'), 'utf8');
+const semanticScholarMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/004_semantic_scholar_source.sql'), 'utf8');
 
 function section(name, pattern, message) {
   assert.match(sql, pattern, message || name);
@@ -32,6 +33,7 @@ assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian ca
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
 assert.ok(sql.includes("'au-open-data-program-discovery'") && sql.includes("'au-data-gov', 'respect', false)"), 'unavailable Australian federal catalogue must be disabled');
 assert.match(sql, /\('openalex-works',[\s\S]*?'public', NULL, 1000, 'openalex'/, 'OpenAlex must be seeded as public with an optional key kept out of the catalogue');
+assert.match(semanticScholarMigration, /semantic-scholar-papers[\\s\\S]*api\\.semanticscholar\\.org[\\s\\S]*public[\\s\\S]*1000[\\s\\S]*semantic-scholar/, 'Semantic Scholar must be seeded as a public paced source without a stored secret');
 assert.ok(sql.includes("'us-open-data-program-discovery'") && sql.includes("'env:DATAGOV_API_KEY'"), 'Data.gov secret reference must be seeded without storing the secret');
 
 console.log('source-snapshot-schema-contract.test.js: PASS');
