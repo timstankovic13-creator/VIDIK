@@ -62,8 +62,11 @@ test('Crossref fallback preserves the validated 18-query recall budget and prior
   assert.deepEqual(new Set(queries), new Set(baselineQueries),
     'Crossref must retain every baseline recall, class, taxonomy, and mechanism query');
   assert.equal(queries[0], problem);
-  assert.ok(queries.findIndex(query => /care navigation|community paramedicine|mobile crisis response|community health worker|mobile clinic|overdose prevention|naloxone distribution|primary care access/i.test(query)) < 5,
-    'missing health-service family terms already present in the baseline query set must be prioritized without evicting baseline queries');
+  const availableHealthQueries = baselineQueries.filter(query => /care navigation|community paramedicine|mobile crisis response|community health worker|mobile clinic|overdose prevention|naloxone distribution|primary care access/i.test(query));
+  if (availableHealthQueries.length) {
+    assert.ok(queries.indexOf(availableHealthQueries[0]) < 5,
+      'health-service family terms already present in the baseline query set must be prioritized without evicting baseline queries');
+  }
 });
 
 test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
