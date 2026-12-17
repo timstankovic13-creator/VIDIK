@@ -1775,10 +1775,10 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       if (coverage.missingFamilies.length === 0) break;
     }
   }
-  const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['semantic-scholar-papers','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
+  const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
     const healthProblem = /\b(health|hospital|patient|medical|clinical|disease|mental health|healthcare|emergency department|waiting times|disability|opioid|maternal|public health)\b/i.test(String(problem || ''));
-     const literatureSources = ['semantic-scholar-papers','openaire-graph','openalex-works','crossref-works','europe-pmc'].filter(sourceId => sourceId !== 'europe-pmc' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
+     const literatureSources = ['openaire-graph','crossref-works','openalex-works','europe-pmc'].filter(sourceId => sourceId !== 'europe-pmc' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
     if (literatureSources.length) {
       const literatureQueries = buildLiteratureFallbackQueries(problem, workspace);
       for (const source of literatureSources) {
@@ -1870,7 +1870,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           stopReason = 'candidate-and-family-threshold';
           break;
         }
-        if (['semantic-scholar-papers','openaire-graph','openalex-works'].includes(source.sourceId) && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
+        if (['openaire-graph','openalex-works'].includes(source.sourceId) && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
           const crossref = literatureSources.find(candidate => candidate.sourceId === 'crossref-works');
           if (crossref) sourceSearches.push({
             sourceId: 'crossref-works', sourceType: 'intervention-literature',
