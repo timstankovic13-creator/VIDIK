@@ -40,9 +40,10 @@ assert.ok(semanticScholarMigration.includes("'Default API terms are non-commerci
 assert.ok(semanticScholarMigration.includes("'public', NULL, 1000, 'semantic-scholar', 'respect', false"), 'Semantic Scholar must remain disabled until commercial use is licensed');
 assert.ok(sql.includes("'us-open-data-program-discovery'") && sql.includes("'env:DATAGOV_API_KEY'"), 'Data.gov secret reference must be seeded without storing the secret');
 
-console.log('source-snapshot-schema-contract.test.js: PASS');
-
 assert.ok(researchProviderMigration.includes("'openaire-graph'"), 'OpenAIRE licence/rate-limit migration must update existing catalogues');
 assert.ok(researchProviderMigration.includes('rate_limit_min_interval_ms = 60000'), 'OpenAIRE unauthenticated rate limit must be enforced in the database catalogue');
 assert.ok(researchProviderMigration.includes('CC-BY OpenAIRE metadata'), 'OpenAIRE attribution terms must be recorded');
 assert.ok(researchProviderMigration.includes('CC0 bibliographic metadata'), 'Crossref bibliographic metadata reuse must be recorded separately from abstracts');
+
+console.log('source-snapshot-schema-contract.test.js: PASS');
+
