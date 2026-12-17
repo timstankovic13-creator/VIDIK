@@ -118,7 +118,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   releaseSecondOpenAlex();
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
-  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireOAuthToken = process.env.OPENAIRE_API_TOKEN;
   delete process.env.OPENAIRE_API_TOKEN;
   const openAireClock = { value: 0 };
   const openAireWaits = [];
@@ -393,7 +393,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
   if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
   if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
-  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  if (previousOpenAireOAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthToken;
 
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
