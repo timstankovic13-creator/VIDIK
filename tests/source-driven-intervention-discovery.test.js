@@ -63,6 +63,28 @@ test('OpenAlex intervention fallback retrieves a useful page of literature witho
   assert.equal(url.searchParams.get('search'), 'emergency department overcrowding');
 });
 
+test('OpenAIRE expands to the full recall plan when OpenAlex is insufficient', async () => {
+  const pageSizes = [];
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'evaluate ways to reduce hospital waiting times',
+    jurisdiction: 'UK',
+    workspace: 'research',
+    providerRequestSlot: async () => async () => {},
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'api.openaire.eu') pageSizes.push(parsed.searchParams.get('page_size'));
+      if (parsed.hostname === 'api.crossref.org') return mockResponse({ message: { items: [] } });
+      if (parsed.hostname === 'www.ebi.ac.uk') return mockResponse({ resultList: { result: [] } });
+      return mockResponse({ results: [], result: { results: [] } });
+    }
+  });
+  const openaire = result.sourceSearches.find(search => search.sourceId === 'openaire-graph');
+  assert.ok(openaire, 'OpenAIRE must participate when OpenAlex does not produce candidates');
+  assert.equal(openaire.queryBudget, 18, 'OpenAIRE must receive the full 18-query recall plan');
+  assert.equal(openaire.queriesAttempted, 18, 'all fallback queries should run when no candidates are found');
+  assert.ok(pageSizes.length === 18 && pageSizes.every(size => size === '50'), 'OpenAIRE should use its documented bounded 50-record page size');
+});
+
 test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-only provenance', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const { SOURCE_REGISTRY, validateRegistry } = require('../js/source-registry');
@@ -87,7 +109,7 @@ test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-
 
   const openaireLeads = mod.extractOpenAireInterventionLeads({ results: [{
     id: 'openaire-test-1', mainTitle: 'Hospital patient flow management intervention',
-    description: 'A controlled evaluation of patient flow management reduced hospital waiting times.'
+    descriptions: [{ description: 'A controlled evaluation of patient flow management reduced hospital waiting times.' }]
   }] }, openaire, 'reduce hospital waiting times', 'research', 'hospital waiting times patient flow management');
   const europeLeads = mod.extractEuropePmcInterventionLeads({ resultList: { result: [{
     id: 'PMC123', doi: '10.0000/test', title: 'Hospital patient flow management intervention',
