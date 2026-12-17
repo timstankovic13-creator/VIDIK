@@ -76,7 +76,7 @@ test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-
   assert.equal(openaireUrl.origin + openaireUrl.pathname, 'https://api.openaire.eu/graph/v4/research-products');
   assert.equal(openaireUrl.searchParams.get('search'), 'hospital waiting times');
   assert.equal(openaireUrl.searchParams.get('page_size'), '50', 'provider page size must remain bounded');
-  assert.match(openaireUrl.searchParams.get('select'), /mainTitle/);
+  assert.match(openaireUrl.searchParams.get('select'), /mainTitle/);\n  assert.match(openaireUrl.searchParams.get('select'), /descriptions/, 'OpenAIRE v4 uses the plural descriptions response field');
 
   const europeUrl = new URL(mod.buildEuropePmcInterventionSearchUrl(europePmc, 'patient flow management', { rows: 500 }));
   assert.equal(europeUrl.origin + europeUrl.pathname, 'https://www.ebi.ac.uk/europepmc/webservices/rest/search');
