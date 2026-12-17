@@ -29,6 +29,9 @@ on:
       - tests/source-snapshot-schema-contract.test.js
       - tests/source-license-policy.test.js
       - tests/source-driven-australian-catalogues.test.js
+  pull_request:
+    branches:
+      - integration/source-catalogue-provider-recovery
 
 permissions:
   contents: read
@@ -39,7 +42,7 @@ concurrency:
 
 jobs:
   focused-then-60:
-    if: github.event_name == 'push' || github.event.pull_request.number == 331 || github.event.pull_request.number == 332
+    if: github.event_name == 'push' || github.event.pull_request.number == 333
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
