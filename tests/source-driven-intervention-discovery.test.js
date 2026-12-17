@@ -1,9 +1,10 @@
 'use strict';
 // Literature recall regression is intentionally kept in the fast discovery suite.
+// Crossref fallback budget is tested here so provider fan-out changes stay fast-gated.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -22,6 +23,114 @@ function mockResponse(value) {
   const bytes = Buffer.from(JSON.stringify(value));
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
+
+test('Crossref intervention fallback is skipped only when OpenAlex meets candidate and family coverage thresholds', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: [], coverageRatio: 1 }
+  ), false, 'sufficient OpenAlex candidates with no required family gaps must avoid duplicate provider work');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE }
+  ), false, 'meeting both candidate and family thresholds must skip Crossref');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES - 1,
+    { expectedFamilies: [], coverageRatio: 1 }
+  ), true, 'Crossref remains available when OpenAlex candidate recall is insufficient');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE - 0.01 }
+  ), true, 'Crossref remains available when required intervention-family coverage is weak');
+});
+
+test('Crossref uses broad recall only when OpenAlex is unavailable', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.shouldUseBroadCrossrefFallback({ sourceId: 'openalex-works', status: 'search-failed' }), true);
+  assert.equal(mod.shouldUseBroadCrossrefFallback({ sourceId: 'openalex-works', status: 'candidates-found' }), false);
+  assert.equal(mod.shouldUseBroadCrossrefFallback({ sourceId: 'openalex-works', status: 'searched-empty' }), false);
+  assert.equal(mod.shouldUseBroadCrossrefFallback(null), false);
+});
+
+test('Crossref fallback is bounded and targets only missing intervention families', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const queries = mod.buildCrossrefInterventionFallbackQueries(
+    'reduce emergency department overcrowding',
+    'municipal',
+    { missingFamilies: ['health-service'] }
+  );
+  assert.ok(queries.length <= 5, 'Crossref must not replay the full 18-query literature budget');
+  assert.equal(queries[0], 'reduce emergency department overcrowding');
+  assert.ok(queries.some(query => query !== queries[0]), 'missing-family vocabulary must be represented');
+});
+
+test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
+  const source = { sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
+  const url = new URL(buildOpenAlexInterventionSearchUrl(source, 'emergency department overcrowding', { rows: 5 }));
+  assert.equal(url.searchParams.get('per-page'), '20');
+  assert.equal(url.searchParams.get('search'), 'emergency department overcrowding');
+});
+
+test('OpenAIRE expands to the full recall plan when OpenAlex is insufficient', async () => {
+  const pageSizes = [];
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'evaluate ways to reduce hospital waiting times',
+    jurisdiction: 'UK',
+    workspace: 'research',
+    providerRequestSlot: async () => async () => {},
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'api.openaire.eu') pageSizes.push(parsed.searchParams.get('page_size'));
+      if (parsed.hostname === 'api.crossref.org') return mockResponse({ message: { items: [] } });
+      if (parsed.hostname === 'www.ebi.ac.uk') return mockResponse({ resultList: { result: [] } });
+      return mockResponse({ results: [], result: { results: [] } });
+    }
+  });
+  const openaire = result.sourceSearches.find(search => search.sourceId === 'openaire-graph');
+  assert.ok(openaire, 'OpenAIRE must participate when OpenAlex does not produce candidates');
+  const expectedBudget = process.env.OPENAIRE_ACCESS_TOKEN ? 18 : 1;
+  assert.equal(openaire.queryBudget, expectedBudget, 'unauthenticated OpenAIRE use is limited to one query per case; authenticated use may use the full recall plan');
+  assert.equal(openaire.queriesAttempted, expectedBudget, 'all permitted fallback queries should run when no candidates are found');
+  assert.ok(pageSizes.length === expectedBudget && pageSizes.every(size => size === '50'), 'OpenAIRE should use its documented bounded 50-record page size');
+});
+
+test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-only provenance', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY, validateRegistry } = require('../js/source-registry');
+  const openaire = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
+  const europePmc = SOURCE_REGISTRY.find(source => source.sourceId === 'europe-pmc');
+  assert.ok(openaire, 'OpenAIRE must be registered as an international causal-research discovery source');
+  assert.ok(europePmc, 'Europe PMC must be registered as an international health-research discovery source');
+  assert.equal(validateRegistry().filter(result => !result.valid).length, 0, 'new providers must satisfy the governed source descriptor contract');
+
+  const openaireUrl = new URL(mod.buildOpenAireInterventionSearchUrl(openaire, 'hospital waiting times', { rows: 500 }));
+  assert.equal(openaireUrl.origin + openaireUrl.pathname, 'https://api.openaire.eu/graph/v4/research-products');
+  assert.equal(openaireUrl.searchParams.get('search'), 'hospital waiting times');
+  assert.equal(openaireUrl.searchParams.get('page_size'), '50', 'provider page size must remain bounded');
+  assert.match(openaireUrl.searchParams.get('select'), /mainTitle/);
+  assert.match(openaireUrl.searchParams.get('select'), /descriptions/, 'OpenAIRE v4 uses the plural descriptions response field');
+
+  const europeUrl = new URL(mod.buildEuropePmcInterventionSearchUrl(europePmc, 'patient flow management', { rows: 500 }));
+  assert.equal(europeUrl.origin + europeUrl.pathname, 'https://www.ebi.ac.uk/europepmc/webservices/rest/search');
+  assert.equal(europeUrl.searchParams.get('query'), 'patient flow management');
+  assert.equal(europeUrl.searchParams.get('format'), 'json');
+  assert.equal(europeUrl.searchParams.get('pageSize'), '50', 'provider page size must remain bounded');
+
+  const openaireLeads = mod.extractOpenAireInterventionLeads({ results: [{
+    id: 'openaire-test-1', mainTitle: 'Hospital patient flow management intervention',
+    descriptions: [{ description: 'A controlled evaluation of patient flow management reduced hospital waiting times.' }]
+  }] }, openaire, 'reduce hospital waiting times', 'research', 'hospital waiting times patient flow management');
+  const europeLeads = mod.extractEuropePmcInterventionLeads({ resultList: { result: [{
+    id: 'PMC123', doi: '10.0000/test', title: 'Hospital patient flow management intervention',
+    abstractText: 'A controlled evaluation of patient flow management reduced hospital waiting times.'
+  }] } }, europePmc, 'reduce hospital waiting times', 'research', 'hospital waiting times patient flow management');
+  for (const lead of [...openaireLeads, ...europeLeads]) {
+    assert.equal(lead.evidenceStatus, 'potential');
+    assert.equal(lead.discovery.leadOnly, true);
+    assert.equal(lead.discovery.effectsImported, false);
+    assert.equal(lead.discovery.discoveryOnly, true);
+  }
+});
 
 test('hiring success accepts a concrete structured-screening intervention and classifies it as employment', () => {
   const candidate = {
@@ -181,13 +290,13 @@ test('literature fallback records classified retrieval failures', async () => {
     jurisdiction: 'CA',
     fetchImpl: async url => {
       const host = new URL(url).hostname;
-      if (host === 'api.openalex.org' || host === 'api.crossref.org') {
+      if (['api.openalex.org', 'api.crossref.org', 'api.openaire.eu', 'www.ebi.ac.uk'].includes(host)) {
         return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => Buffer.alloc(0) };
       }
       return mockResponse({ result: { results: [] } });
     }
   });
-  const literature = result.sourceSearches.filter(search => search.sourceType === 'intervention-literature');
+  const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.ok(literature.length > 0);
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
   assert.ok(failedAttempts.length > 0);
@@ -195,6 +304,36 @@ test('literature fallback records classified retrieval failures', async () => {
   assert.ok(failedAttempts.every(attempt => attempt.failureStatus === 503));
   assert.ok(failedAttempts.every(attempt => attempt.failureStage === 'retrieval'));
   assert.ok(failedAttempts.every(attempt => attempt.terminal === false));
+});
+
+
+
+test('literature fallback forwards the case abort signal into provider retrieval', async () => {
+  const controller = new AbortController();
+  let literatureSignalAborted = false;
+  const discovery = discoverSourceDrivenInterventions({
+    problem: 'reduce wildfire smoke exposure',
+    jurisdiction: 'CA',
+    signal: controller.signal,
+    fetchImpl: async (url, options = {}) => {
+      const host = new URL(url).hostname;
+      if (host === 'api.openalex.org') {
+        const requestSignal = options.signal;
+        controller.abort(new Error('case-aborted'));
+        if (requestSignal.aborted) {
+          literatureSignalAborted = true;
+          throw requestSignal.reason;
+        }
+        await new Promise((resolve, reject) => {
+          requestSignal.addEventListener('abort', () => reject(requestSignal.reason), { once: true });
+          setTimeout(() => reject(new Error('literature-request-did-not-abort')), 100);
+        });
+      }
+      return mockResponse({ result: { results: [] } });
+    }
+  });
+  await assert.rejects(discovery, /case-aborted/);
+  assert.equal(literatureSignalAborted, true, 'case cancellation must reach the in-flight literature provider request');
 });
 
 test('literature fallback stops after three consecutive retryable failures per provider and records skipped queries', async () => {
@@ -205,26 +344,31 @@ test('literature fallback stops after three consecutive retryable failures per p
     fetchImpl: async url => {
       const host = new URL(url).hostname;
       callsByHost[host] = (callsByHost[host] || 0) + 1;
-      if (host === 'api.openalex.org' || host === 'api.crossref.org') {
+      if (host === 'api.openalex.org' || host === 'api.crossref.org' || host === 'api.openaire.eu') {
         return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => Buffer.alloc(0) };
       }
       return mockResponse({ result: { results: [] } });
     }
   });
-  const literature = result.sourceSearches.filter(search => search.sourceType === 'intervention-literature');
-  assert.equal(literature.length, 2);
+  const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
+  assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
+  const maxFailures = require('../js/source-driven-intervention-discovery').MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES;
   for (const search of literature) {
-    assert.equal(search.queriesAttempted, 3);
-    assert.equal(search.terminalFailure, true);
-    assert.equal(search.stopReason, 'retryable-failure-circuit-breaker');
-    assert.equal(search.skippedQueries, search.queryBudget - 3);
-    assert.equal(search.failedQueryCount, 3);
-    assert.equal(search.failureClasses['upstream-5xx'], 3);
-    assert.equal(search.failureStages.retrieval, 3);
+    const expectedFailures = Math.min(maxFailures, search.queryBudget);
+    const circuitBreakerReached = search.queryBudget >= maxFailures;
+    assert.equal(search.queriesAttempted, expectedFailures);
+    assert.equal(search.terminalFailure, circuitBreakerReached);
+    assert.equal(search.stopReason, circuitBreakerReached ? 'retryable-failure-circuit-breaker' : 'query-budget-exhausted');
+    assert.equal(search.skippedQueries, search.queryBudget - expectedFailures);
+    assert.equal(search.failedQueryCount, expectedFailures);
+    assert.equal(search.failureClasses['upstream-5xx'], expectedFailures);
+    assert.equal(search.failureStages.retrieval, expectedFailures);
     assert.ok(search.attempts.every(attempt => attempt.status === 'search-failed' && attempt.failureClass === 'upstream-5xx'));
   }
-  assert.equal(callsByHost['api.openalex.org'], 9, 'each of three failed queries receives two bounded retries');
-  assert.equal(callsByHost['api.crossref.org'], 9, 'each of three failed queries receives two bounded retries');
+  for (const [sourceId, host] of [['openalex-works', 'api.openalex.org'], ['crossref-works', 'api.crossref.org'], ['openaire-graph', 'api.openaire.eu']]) {
+    const search = literature.find(item => item.sourceId === sourceId);
+    assert.equal(callsByHost[host], Math.min(maxFailures, search.queryBudget) * 3, 'each failed query receives two bounded retries');
+  }
   assert.equal(result.recommendationEligible, false);
 });
 
@@ -324,6 +468,18 @@ test('OpenAlex does not invent an intervention from query terms absent from the 
     }
   }] }, source, 'reduce energy costs', 'business', 'reduce energy costs home energy assistance');
   assert.ok(!leads.some(lead => /home energy assistance/i.test(lead.name)));
+});
+
+test('construction-permitting relevance rejects adjacent transit interventions even when source text mentions permits', () => {
+  const problem = 'reduce construction permitting delays';
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'transit frequency',
+    discoveryText: 'A municipal mobility paper discussing construction permitting delays and transit frequency.'
+  }, 'municipal'), false, 'mobility-domain overlap and source-text mentions must not make transit frequency relevant to permit delays');
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'permit modernization',
+    discoveryText: 'A programme to modernize construction permit review and reduce approval delays.'
+  }, 'municipal'), true, 'a permit-specific mechanism must remain relevant');
 });
 
 test('OpenAlex rejects the live traffic-calming false positive for construction permitting delays', () => {

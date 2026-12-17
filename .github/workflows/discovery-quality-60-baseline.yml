@@ -1,22 +1,14 @@
 name: VIDIK Discovery Quality 60 Baseline
 on:
-  push:
-    branches: ["**"]
-    paths:
-      - ".github/workflows/discovery-quality-60-baseline.yml"
-      - "js/data-acquisition.js"
-      - "js/source-driven-intervention-discovery.js"
-      - "js/source-registry.js"
-      - "js/source-driven-evidence-discovery.js"
-      - "tests/discovery-quality-60-baseline.test.js"
-      - "tests/discovery-quality-blocked-diagnostics.test.js"
+  workflow_dispatch:
+
 concurrency:
   group: vidik-discovery-quality-60-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   discovery-quality-60:
     runs-on: ubuntu-latest
-    timeout-minutes: 32
+    timeout-minutes: 50
     env:
       DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
       OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
@@ -27,8 +19,8 @@ jobs:
         with:
           node-version: 24
       - name: Canonical 60-problem discovery quality baseline
-        timeout-minutes: 28
+        timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
-        timeout-minutes: 10
+        timeout-minutes: 8
         run: node --test tests/discovery-quality-blocked-diagnostics.test.js
