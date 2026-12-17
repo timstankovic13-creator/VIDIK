@@ -358,7 +358,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
 
   const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
   const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
-  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireOAuthTokenBeforeClientFlow = process.env.OPENAIRE_API_TOKEN;
   process.env.OPENAIRE_CLIENT_ID = 'test-openaire-client';
   process.env.OPENAIRE_CLIENT_SECRET = 'test-openaire-secret';
   delete process.env.OPENAIRE_API_TOKEN;
@@ -385,7 +385,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     fetchImpl: openAireOAuthFetch,
     providerRequestSlot: async () => () => {}
   });
-  await Acquisition.retrieve(openAireSource, {
+  await Acquisition.retrieve(oauthOpenAireSource, {
     fetchImpl: openAireOAuthFetch,
     providerRequestSlot: async () => () => {}
   });
