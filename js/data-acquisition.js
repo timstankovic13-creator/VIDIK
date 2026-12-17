@@ -6,7 +6,7 @@ const DATA_DOMAINS = Object.freeze(['problem-outcome','local-baseline','populati
 const SOURCE_TIERS = Object.freeze({ official_machine_readable:1, official_structured:2, official_publication:3, independent_causal_research:4, comparator_implementation:5, secondary_discovery:6 });
 const EVIDENCE_STATUS = Object.freeze(['verified','supported','estimated','potential','blocked']);
 const MAX_DEFAULT_BYTES = 25*1024*1024, DEFAULT_MAX_REDIRECTS=5, DEFAULT_REQUEST_TIMEOUT_MS=8000;
-function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null } = {}) {
+function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null, overlapInFlightHosts = [] } = {}) {
   const lastRequestAt = new Map();
   const queues = new Map();
   function pump(host) {
@@ -31,14 +31,25 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
         pump(host);
         return;
       }
-      // Enforce the provider's request-start interval, not single-flight
-      // network execution. Crossref permits paced requests while earlier
-      // responses are still in flight; holding this slot through response-body
-      // download serialized slow responses and starved later discovery cases.
       lastRequestAt.set(host, now());
-      state.active = null;
-      entry.resolve(() => {});
-      pump(host);
+      if (overlapInFlightHosts.includes(host)) {
+        // Some providers enforce request-start pacing, not single-flight
+        // response execution. Let paced Crossref responses overlap so slow
+        // response bodies do not block every later discovery query.
+        state.active = null;
+        entry.resolve(() => {});
+        pump(host);
+      } else {
+        // Preserve single-flight behavior for providers whose cooldown and
+        // concurrency decisions require the request to finish before release.
+        let released = false;
+        entry.resolve(() => {
+          if (released) return;
+          released = true;
+          if (state.active === entry) state.active = null;
+          pump(host);
+        });
+      }
     };
     abortListener = () => finish(entry.signal.reason || new Error('provider-request-aborted'));
     if (entry.signal?.aborted) { abortListener(); return; }
@@ -77,7 +88,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
     });
   };
 }
-const acquireProviderRequestSlot = createProviderRequestSlot();
+const acquireProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'] });
 function sha256(value){const input=Buffer.isBuffer(value)?value:Buffer.from(JSON.stringify(value));return crypto.createHash('sha256').update(input).digest('hex');}
 function requiredDataManifest({objective,problem,domains=DATA_DOMAINS,horizon=null,geography=null}={}){if(!objective||!problem)throw new Error('acquisition-objective-and-problem-required');const selected=[...new Set(domains)].filter(domain=>DATA_DOMAINS.includes(domain));if(!selected.length)throw new Error('acquisition-domain-required');return{schemaVersion:'vidik.data-requirement-manifest.v2',objective,problem,decisionHorizon:horizon,geography,requirements:selected.map((domain,index)=>({id:`REQ-${String(index+1).padStart(2,'0')}-${domain}`,domain,required:true,status:'unknown',minimumEvidence:domain==='causal-evidence'?'causal-or-explicit-gap':'usable-local-or-comparator-data'}))};}
 function rankSources(sources=[]){return sources.map((source,index)=>({...source,discoveryOrder:index,tier:source.tier||'secondary_discovery',tierRank:SOURCE_TIERS[source.tier||'secondary_discovery']||99})).sort((a,b)=>a.tierRank-b.tierRank||a.discoveryOrder-b.discoveryOrder);}
