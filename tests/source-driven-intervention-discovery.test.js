@@ -44,6 +44,14 @@ test('Crossref intervention fallback is skipped only when OpenAlex meets candida
   ), true, 'Crossref remains available when required intervention-family coverage is weak');
 });
 
+test('Crossref uses broad recall only when OpenAlex is unavailable', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.shouldUseBroadCrossrefFallback({ sourceId: 'openalex-works', status: 'search-failed' }), true);
+  assert.equal(mod.shouldUseBroadCrossrefFallback({ sourceId: 'openalex-works', status: 'candidates-found' }), false);
+  assert.equal(mod.shouldUseBroadCrossrefFallback({ sourceId: 'openalex-works', status: 'searched-empty' }), false);
+  assert.equal(mod.shouldUseBroadCrossrefFallback(null), false);
+});
+
 test('Crossref fallback is bounded and targets only missing intervention families', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const queries = mod.buildCrossrefInterventionFallbackQueries(
@@ -80,9 +88,10 @@ test('OpenAIRE expands to the full recall plan when OpenAlex is insufficient', a
   });
   const openaire = result.sourceSearches.find(search => search.sourceId === 'openaire-graph');
   assert.ok(openaire, 'OpenAIRE must participate when OpenAlex does not produce candidates');
-  assert.equal(openaire.queryBudget, 18, 'OpenAIRE must receive the full 18-query recall plan');
-  assert.equal(openaire.queriesAttempted, 18, 'all fallback queries should run when no candidates are found');
-  assert.ok(pageSizes.length === 18 && pageSizes.every(size => size === '50'), 'OpenAIRE should use its documented bounded 50-record page size');
+  const expectedBudget = process.env.OPENAIRE_ACCESS_TOKEN ? 18 : 1;
+  assert.equal(openaire.queryBudget, expectedBudget, 'unauthenticated OpenAIRE use is limited to one query per case; authenticated use may use the full recall plan');
+  assert.equal(openaire.queriesAttempted, expectedBudget, 'all permitted fallback queries should run when no candidates are found');
+  assert.ok(pageSizes.length === expectedBudget && pageSizes.every(size => size === '50'), 'OpenAIRE should use its documented bounded 50-record page size');
 });
 
 test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-only provenance', () => {
