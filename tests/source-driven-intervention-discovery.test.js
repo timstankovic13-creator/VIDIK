@@ -50,17 +50,20 @@ test('Crossref intervention fallback is skipped only when OpenAlex meets candida
 
 test('Crossref fallback preserves the validated 18-query recall budget and prioritizes missing families', () => {
   const mod = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce emergency department overcrowding';
+  const baselineQueries = mod.buildLiteratureFallbackQueries(problem, 'municipal');
   const queries = mod.buildCrossrefInterventionFallbackQueries(
-    'reduce emergency department overcrowding',
+    problem,
     'municipal',
     { missingFamilies: ['health-service'] }
   );
-  assert.ok(queries.length > 5 && queries.length <= 18,
-    'Crossref must retain the validated broad literature recall budget rather than stopping at five queries');
-  assert.equal(queries[0], 'reduce emergency department overcrowding');
-  assert.ok(queries.some(query => query !== queries[0]), 'missing-family vocabulary must be represented');
-  assert.ok(queries.some(query => /appointment scheduling|patient flow|care navigation/i.test(query)),
-    'health-service recall terms must remain in the Crossref query plan');
+  assert.equal(queries.length, baselineQueries.length,
+    'prioritizing missing families must not expand or shrink the validated query set');
+  assert.deepEqual(new Set(queries), new Set(baselineQueries),
+    'Crossref must retain every baseline recall, class, taxonomy, and mechanism query');
+  assert.equal(queries[0], problem);
+  assert.ok(queries.findIndex(query => /appointment scheduling|patient flow|care navigation/i.test(query)) < 5,
+    'missing health-service family terms must be prioritized without evicting baseline queries');
 });
 
 test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
