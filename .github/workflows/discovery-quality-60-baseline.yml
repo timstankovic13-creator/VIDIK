@@ -13,6 +13,7 @@ jobs:
       DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
       OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
       CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
