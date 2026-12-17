@@ -293,5 +293,22 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   }), /retrieval-case-aborted/);
   assert.strictEqual(providerSlotSignal, retrievalAbortController.signal, 'retrieval must forward the case signal into provider queue acquisition');
 
+  const previousSemanticScholarKey = process.env.SEMANTIC_SCHOLAR_API_KEY;
+  process.env.SEMANTIC_SCHOLAR_API_KEY = 'test-semantic-scholar-key';
+  let semanticScholarHeaders;
+  await Acquisition.retrieve({
+    ...source,
+    sourceId: 'semantic-scholar-papers',
+    url: 'https://api.semanticscholar.org/graph/v1/paper/search'
+  }, {
+    fetchImpl: async (_url, options) => {
+      semanticScholarHeaders = options.headers;
+      return fakeFetch();
+    }
+  });
+  assert.strictEqual(semanticScholarHeaders['x-api-key'], 'test-semantic-scholar-key');
+  if (previousSemanticScholarKey === undefined) delete process.env.SEMANTIC_SCHOLAR_API_KEY;
+  else process.env.SEMANTIC_SCHOLAR_API_KEY = previousSemanticScholarKey;
+
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
