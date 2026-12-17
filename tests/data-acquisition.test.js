@@ -144,8 +144,8 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   const openAireRelease4 = await openAireAuthenticatedSlot(openAireSource, openAireSource.url);
   openAireRelease4();
   assert.deepStrictEqual(openAireAuthenticatedWaits, [1000], 'authenticated OpenAIRE service access must stay below 7200 requests/hour');
-  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
-  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  if (previousOpenAireOAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthToken;
   const cooldownState = new Map();
   let rateLimitedFetchCalls = 0;
   const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
