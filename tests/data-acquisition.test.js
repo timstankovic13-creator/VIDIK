@@ -338,5 +338,23 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   if (previousSemanticScholarKey === undefined) delete process.env.SEMANTIC_SCHOLAR_API_KEY;
   else process.env.SEMANTIC_SCHOLAR_API_KEY = previousSemanticScholarKey;
 
+  const previousOpenAireAuthToken = process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
+  let openAireHeaders;
+  await Acquisition.retrieve({
+    ...source,
+    sourceId: 'openaire-graph',
+    url: 'https://api.openaire.eu/graph/v4/research-products',
+    requestIntervalMs: 60000
+  }, {
+    fetchImpl: async (_url, options) => {
+      openAireHeaders = options.headers;
+      return fakeFetch();
+    }
+  });
+  assert.strictEqual(openAireHeaders.authorization, 'Bearer test-openaire-service-token');
+  if (previousOpenAireAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireAuthToken;
+
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
