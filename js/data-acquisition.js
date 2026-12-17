@@ -31,14 +31,14 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
         pump(host);
         return;
       }
+      // Enforce the provider's request-start interval, not single-flight
+      // network execution. Crossref permits paced requests while earlier
+      // responses are still in flight; holding this slot through response-body
+      // download serialized slow responses and starved later discovery cases.
       lastRequestAt.set(host, now());
-      let released = false;
-      entry.resolve(() => {
-        if (released) return;
-        released = true;
-        if (state.active === entry) state.active = null;
-        pump(host);
-      });
+      state.active = null;
+      entry.resolve(() => {});
+      pump(host);
     };
     abortListener = () => finish(entry.signal.reason || new Error('provider-request-aborted'));
     if (entry.signal?.aborted) { abortListener(); return; }
