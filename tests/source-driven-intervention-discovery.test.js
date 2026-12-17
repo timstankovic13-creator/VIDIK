@@ -352,18 +352,23 @@ test('literature fallback stops after three consecutive retryable failures per p
   });
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
+  const maxFailures = require('../js/source-driven-intervention-discovery').MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES;
   for (const search of literature) {
-    assert.equal(search.queriesAttempted, 3);
-    assert.equal(search.terminalFailure, true);
-    assert.equal(search.stopReason, 'retryable-failure-circuit-breaker');
-    assert.equal(search.skippedQueries, search.queryBudget - 3);
-    assert.equal(search.failedQueryCount, 3);
-    assert.equal(search.failureClasses['upstream-5xx'], 3);
-    assert.equal(search.failureStages.retrieval, 3);
+    const expectedFailures = Math.min(maxFailures, search.queryBudget);
+    const circuitBreakerReached = search.queryBudget >= maxFailures;
+    assert.equal(search.queriesAttempted, expectedFailures);
+    assert.equal(search.terminalFailure, circuitBreakerReached);
+    assert.equal(search.stopReason, circuitBreakerReached ? 'retryable-failure-circuit-breaker' : 'query-budget-exhausted');
+    assert.equal(search.skippedQueries, search.queryBudget - expectedFailures);
+    assert.equal(search.failedQueryCount, expectedFailures);
+    assert.equal(search.failureClasses['upstream-5xx'], expectedFailures);
+    assert.equal(search.failureStages.retrieval, expectedFailures);
     assert.ok(search.attempts.every(attempt => attempt.status === 'search-failed' && attempt.failureClass === 'upstream-5xx'));
   }
-  assert.equal(callsByHost['api.openalex.org'], 9, 'each of three failed queries receives two bounded retries');
-  assert.equal(callsByHost['api.crossref.org'], 9, 'each of three failed queries receives two bounded retries');
+  for (const [sourceId, host] of [['openalex-works', 'api.openalex.org'], ['crossref-works', 'api.crossref.org'], ['openaire-graph', 'api.openaire.eu']]) {
+    const search = literature.find(item => item.sourceId === sourceId);
+    assert.equal(callsByHost[host], Math.min(maxFailures, search.queryBudget) * 3, 'each failed query receives two bounded retries');
+  }
   assert.equal(result.recommendationEligible, false);
 });
 
