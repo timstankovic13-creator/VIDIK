@@ -375,13 +375,13 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     oauthResourceHeaders = options.headers;
     return fakeFetch();
   };
-  const openAireSource = {
+  const oauthOpenAireSource = {
     ...source,
     sourceId: 'openaire-graph',
     url: 'https://api.openaire.eu/graph/v4/research-products',
     requestIntervalMs: 0
   };
-  await Acquisition.retrieve(openAireSource, {
+  await Acquisition.retrieve(oauthOpenAireSource, {
     fetchImpl: openAireOAuthFetch,
     providerRequestSlot: async () => () => {}
   });
@@ -393,7 +393,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
   if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
   if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
-  if (previousOpenAireOAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthToken;
+  if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
