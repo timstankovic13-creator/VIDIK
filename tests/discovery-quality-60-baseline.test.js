@@ -67,15 +67,10 @@ function createAbortableProviderRequestSlot(signal) {
   };
 }
 
-function createAbortableFetch(signal) {
-  return (url, options = {}) => {
-    if (signal.aborted) return Promise.reject(signal.reason || new Error('discovery-test-aborted'));
-    const requestSignal = options.signal
-      ? AbortSignal.any([options.signal, signal])
-      : signal;
-    return fetch(url, { ...options, signal: requestSignal });
-  };
-}
+// Keep one fetch function identity across all 60 cases so provider cooldowns
+// are shared exactly as they are in production. Per-case AbortSignals are
+// passed separately through discovery into data-acquisition.retrieve().
+
 
 const BASELINE_60 = [
   ['municipal','CA','reduce violent crime'],
@@ -158,7 +153,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem], index) => {
     let result;
     await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
-      const fetchImpl = createAbortableFetch(caseTest.signal);
+      const fetchImpl = globalThis.fetch;
       const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal);
       result = await (async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal });
