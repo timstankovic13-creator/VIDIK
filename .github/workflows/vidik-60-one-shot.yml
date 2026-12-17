@@ -14,6 +14,7 @@ on:
       - js/source-license-policy.js
       - js/austender-ocds.js
       - infra/postgres/004_semantic_scholar_source.sql
+      - infra/postgres/005_research_provider_licensing.sql
       - tests/data-acquisition.test.js
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
@@ -40,7 +41,7 @@ jobs:
       DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
       OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
       CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
-      SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
