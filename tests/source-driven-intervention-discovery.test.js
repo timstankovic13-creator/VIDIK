@@ -1648,3 +1648,46 @@ test('PubMed is used only for health problems and remains jurisdiction-portable'
     else process.env.NCBI_API_KEY = previousKey;
   }
 });
+
+
+test('targeted discovery pivots cover congestion, permitting, eviction, and research food gaps', () => {
+  const congestion = discoveryRecallTerms('reduce traffic congestion', 'municipal');
+  for (const term of ['congestion pricing', 'road pricing', 'parking pricing', 'intersection redesign']) {
+    assert.ok(congestion.includes(term), 'congestion recall must include ' + term);
+  }
+
+  const permitting = discoveryRecallTerms('reduce construction permitting delays', 'municipal');
+  for (const term of ['integrated case management', 'parallel permitting review', 'infrastructure sequencing']) {
+    assert.ok(permitting.includes(term), 'permitting recall must include ' + term);
+  }
+
+  const eviction = discoveryRecallTerms('reduce eviction filings', 'municipal');
+  for (const term of ['rent bank', 'tenant legal assistance', 'eviction mediation']) {
+    assert.ok(eviction.includes(term), 'eviction recall must include ' + term);
+  }
+
+  const researchFood = discoveryRecallTerms('evaluate interventions for food insecurity', 'research');
+  for (const term of ['income supplementation', 'school meal program', 'grocery subsidy']) {
+    assert.ok(researchFood.includes(term), 'research food recall must include ' + term);
+  }
+});
+
+test('distinct intervention families recognize congestion pricing, permit levers, and rent banks', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily('congestion pricing').includes('economic-support'));
+  assert.ok(inferInterventionFamily('permit fee deferral').includes('regulatory'));
+  assert.ok(inferInterventionFamily('permit fee deferral').includes('economic-support'));
+  assert.ok(inferInterventionFamily('permit infrastructure sequencing').includes('infrastructure'));
+  assert.ok(inferInterventionFamily('rent bank').includes('economic-support'));
+});
+
+test('research food-security topic records are not treated as interventions', () => {
+  assert.equal(interventionMatchesProblem('evaluate interventions for food insecurity', {
+    name: 'food insecurity',
+    discoveryText: 'Food security in London: headline findings from the Survey of Londoners.'
+  }, 'research'), false);
+  assert.equal(interventionMatchesProblem('evaluate interventions for food insecurity', {
+    name: 'food voucher program',
+    discoveryText: 'A targeted food voucher program for low-income households.'
+  }, 'research'), true);
+});
