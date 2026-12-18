@@ -21,6 +21,72 @@ function sha256(value) {
   return crypto.createHash('sha256').update(stable(value)).digest('hex');
 }
 
+const DEFAULT_MAX_SNAPSHOT_UNCOMPRESSED_BYTES = 2 * 1024 * 1024;
+const MAX_SNAPSHOT_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
+const APPROVED_SNAPSHOT_FIELDS = new Set([
+  'abstract', 'amount', 'authors', 'buyer', 'citationCount', 'confidenceInterval',
+  'contractValue', 'contracts', 'country', 'currency', 'date', 'description',
+  'doi', 'effectSize', 'evidenceType', 'id', 'identifier', 'intervention',
+  'issue', 'journal', 'jurisdiction', 'keywords', 'license', 'methodology',
+  'name', 'outcome', 'pages', 'population', 'publicationDate', 'publicationYear',
+  'publishedAt', 'publisher', 'recordCount', 'releases', 'sampleSize', 'scheme',
+  'source', 'sourceId', 'status', 'studyDesign', 'studyType', 'supplier',
+  'tender', 'title', 'uri', 'url', 'value', 'volume', 'awards', 'comparator'
+]);
+const SENSITIVE_SNAPSHOT_FIELD = /(?:authorization|cookie|credential|password|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|email|phone|contact|address)/i;
+
+function sanitizeSnapshotEvidence(value, depth = 0, budget = { nodes: 0 }) {
+  if (depth > 12) fail('snapshot-payload-depth-limit');
+  budget.nodes += 1;
+  if (budget.nodes > 20000) fail('snapshot-payload-complexity-limit');
+  if (Array.isArray(value)) {
+    return value.slice(0, 5000).map(item => sanitizeSnapshotEvidence(item, depth + 1, budget))
+      .filter(item => item !== undefined);
+  }
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (!APPROVED_SNAPSHOT_FIELDS.has(key) || SENSITIVE_SNAPSHOT_FIELD.test(key)) continue;
+      const safe = sanitizeSnapshotEvidence(item, depth + 1, budget);
+      if (safe !== undefined) clean[key] = safe;
+    }
+    return clean;
+  }
+  if (typeof value === 'string') return value.length <= 20000 ? value : undefined;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value === 'boolean' || value === null) return value;
+  return undefined;
+}
+
+function prepareSnapshotPayload(payload, maxUncompressedBytes) {
+  if (payload === undefined || payload === null) {
+    return { raw: null, retained: null, rejectionReason: null };
+  }
+  const raw = Buffer.from(payload);
+  if (raw.length > maxUncompressedBytes) {
+    return { raw, retained: null, rejectionReason: 'snapshot-payload-too-large' };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.toString('utf8'));
+  } catch {
+    return { raw, retained: null, rejectionReason: 'snapshot-payload-invalid-json' };
+  }
+  let filtered;
+  try {
+    filtered = sanitizeSnapshotEvidence(parsed);
+  } catch (error) {
+    if (error.code === 'snapshot-payload-depth-limit' || error.code === 'snapshot-payload-complexity-limit') {
+      return { raw, retained: null, rejectionReason: error.code };
+    }
+    throw error;
+  }
+  if (!filtered || typeof filtered !== 'object' || Array.isArray(filtered) || Object.keys(filtered).length === 0) {
+    return { raw, retained: null, rejectionReason: 'snapshot-payload-no-approved-fields' };
+  }
+  return { raw, retained: Buffer.from(JSON.stringify(filtered)), rejectionReason: null };
+}
+
 function requirePool(pool) {
   if (!pool || typeof pool.connect !== 'function') fail('managed-pool-required');
   return pool;
@@ -51,6 +117,10 @@ function createManagedPersistence(options = {}) {
   // returned for consumers, but is not treated as a new authentication assertion.
   const identityInput = options.identity;
   const identity = normalizeVerifiedIdentity(identityInput);
+  const maxSnapshotUncompressedBytes = options.maxSnapshotUncompressedBytes ?? DEFAULT_MAX_SNAPSHOT_UNCOMPRESSED_BYTES;
+  if (!Number.isSafeInteger(maxSnapshotUncompressedBytes) || maxSnapshotUncompressedBytes < 1 || maxSnapshotUncompressedBytes > MAX_SNAPSHOT_UNCOMPRESSED_BYTES) {
+    fail('invalid-snapshot-uncompressed-size-limit');
+  }
 
   return {
     identity,
@@ -91,10 +161,13 @@ function createManagedPersistence(options = {}) {
       }
       const allowedStatuses = new Set(['success','empty','rate-limited','quota-exhausted','upstream-5xx','upstream-4xx','transport','timeout','parse-failure','response-size-limit','configuration','policy-rejected','unknown']);
       if (!allowedStatuses.has(input.retrievalStatus)) fail('invalid-snapshot-retrieval-status');
-      const raw = input.payload === undefined || input.payload === null ? null : Buffer.from(input.payload);
-      const compressed = raw && raw.length ? gzipSync(raw, { mtime: 0 }) : null;
+      const prepared = prepareSnapshotPayload(input.payload, maxSnapshotUncompressedBytes);
+      const raw = prepared.raw;
+      const retained = prepared.retained;
+      const compressed = retained && retained.length ? gzipSync(retained, { mtime: 0 }) : null;
       const contentHash = input.contentSha256 || (raw ? crypto.createHash('sha256').update(raw).digest('hex') : null);
       const compressedHash = compressed ? crypto.createHash('sha256').update(compressed).digest('hex') : null;
+      const rejectionReason = input.rejectionReason || prepared.rejectionReason || null;
       const retrievedAt = input.retrievedAt || new Date().toISOString();
       return withTenantTransaction(pool, identityInput, async client => {
         const inserted = await client.query(
@@ -108,7 +181,7 @@ function createManagedPersistence(options = {}) {
             input.retrievalStatus, input.httpStatus ?? null, retrievedAt, contentHash,
             input.contentType || null, input.uncompressedBytes ?? raw?.length ?? null,
             input.recordCount ?? null, input.parserVersion || null, input.adapterVersion,
-            input.evidenceState || 'unreviewed', input.rejectionReason || null, input.expiresAt || null]
+            input.evidenceState || 'unreviewed', rejectionReason, input.expiresAt || null]
         );
         const snapshot = inserted.rows[0];
         let payloadStored = false;
@@ -119,7 +192,7 @@ function createManagedPersistence(options = {}) {
           );
           payloadStored = stored.rows[0]?.stored === true;
         }
-        return { snapshot: { ...snapshot, payload_state: payloadStored ? 'compressed' : 'metadata-only' }, payloadStored, compressedBytes: compressed?.length || 0, uncompressedBytes: raw?.length || 0 };
+        return { snapshot: { ...snapshot, payload_state: payloadStored ? 'compressed' : 'metadata-only' }, payloadStored, rejectionReason, compressedBytes: compressed?.length || 0, uncompressedBytes: raw?.length || 0 };
       });
     },
 
