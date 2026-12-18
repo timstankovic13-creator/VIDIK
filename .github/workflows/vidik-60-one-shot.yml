@@ -8,6 +8,8 @@ on:
       - feat/pubmed-biomedical-fallback
     paths:
       - .github/workflows/vidik-60-one-shot.yml
+      - js/source-driven-intervention-discovery.js
+      - tests/source-driven-intervention-discovery.test.js
       - tests/discovery-quality-60-baseline.test.js
   push:
     branches:
