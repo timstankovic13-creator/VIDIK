@@ -1,0 +1,43 @@
+name: CORE and PubMed PostgreSQL Catalogue Acceptance
+
+on:
+  push:
+    branches:
+      - feat/pubmed-biomedical-fallback
+  pull_request:
+    branches:
+      - feat/pubmed-biomedical-fallback
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-catalogue-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vidik_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d vidik_acceptance"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      VIDIK_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vidik_acceptance
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: Run real PostgreSQL tenant, snapshot and catalogue acceptance
+        run: node --test tests/production-postgres-integration.test.js
