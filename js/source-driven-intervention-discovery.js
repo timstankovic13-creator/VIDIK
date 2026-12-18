@@ -1207,16 +1207,16 @@ function buildPubMedFetchUrl(source, ids) {
   return url.toString();
 }
 function decodePubMedXmlText(value) {
-  return String(value || '').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/&#(\\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16))).replace(/\\s+/g, ' ').trim();
+  return String(value || '').replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code))).replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16))).replace(/\s+/g, ' ').trim();
 }
 function normalizePubMedXml(xml) {
   const text = Buffer.from(xml || '').toString('utf8');
-  const rows = [...text.matchAll(/<PubmedArticle\\b[^>]*>([\\s\\S]*?)<\\/PubmedArticle>/gi)].map(match => {
+  const rows = [...text.matchAll(/<PubmedArticle\b[^>]*>([\s\S]*?)<\/PubmedArticle>/gi)].map(match => {
     const block = match[1];
-    const titleMatch = block.match(/<ArticleTitle\\b[^>]*>([\\s\\S]*?)<\\/ArticleTitle>/i);
-    const pmidMatch = block.match(/<PMID\\b[^>]*>([\\s\\S]*?)<\\/PMID>/i);
-    const doiMatch = block.match(/<ArticleId\\b[^>]*IdType=["']doi["'][^>]*>([\\s\\S]*?)<\\/ArticleId>/i);
-    const abstract = [...block.matchAll(/<AbstractText\\b[^>]*>([\\s\\S]*?)<\\/AbstractText>/gi)].map(item => decodePubMedXmlText(item[1])).filter(Boolean).join(' ');
+    const titleMatch = block.match(/<ArticleTitle\b[^>]*>([\s\S]*?)<\/ArticleTitle>/i);
+    const pmidMatch = block.match(/<PMID\b[^>]*>([\s\S]*?)<\/PMID>/i);
+    const doiMatch = block.match(/<ArticleId\b[^>]*IdType=["']doi["'][^>]*>([\s\S]*?)<\/ArticleId>/i);
+    const abstract = [...block.matchAll(/<AbstractText\b[^>]*>([\s\S]*?)<\/AbstractText>/gi)].map(item => decodePubMedXmlText(item[1])).filter(Boolean).join(' ');
     return { id: pmidMatch ? decodePubMedXmlText(pmidMatch[1]) : null, doi: doiMatch ? decodePubMedXmlText(doiMatch[1]) : null, display_name: titleMatch ? decodePubMedXmlText(titleMatch[1]) : '', abstract_text: abstract };
   }).filter(row => row.display_name);
   return { results: rows };
