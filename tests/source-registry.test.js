@@ -13,6 +13,11 @@ assert(canadian.some(source => source.sourceId === 'ca-open-government'), 'Canad
 const crime = sourceRegistry({ domains: ['causal-evidence'], tags: ['violent-crime'] });
 assert(crime.some(source => source.sourceId === 'campbell-crime-justice'), 'crime evidence discovery source missing');
 assert(crime.some(source => source.sourceId === 'openalex-works'), 'research graph discovery source missing');
+const core = SOURCE_REGISTRY.find(source => source.sourceId === 'core-works');
+assert.ok(core, 'CORE alternative literature provider missing');
+assert.equal(core.requestIntervalMs, 2000, 'CORE requests must remain bounded by the registered interval');
+assert.match(core.licensePolicy, /commercial-approval-required/i, 'CORE must retain the commercial-use approval boundary');
+assert(crime.some(source => source.sourceId === 'core-works'), 'CORE must be discoverable as an international literature source');
 const semanticScholar = SOURCE_REGISTRY.find(source => source.sourceId === 'semantic-scholar-papers');
 const openAire = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
 const crossref = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');

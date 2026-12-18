@@ -33,7 +33,7 @@ function classifyDiscoveryFailure(error) {
     return { class: status === 429 ? 'rate-limited' : (status >= 500 ? 'upstream-5xx' : 'upstream-4xx'), stage: 'retrieval', terminal: (status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429) || (status === 429 && Number(error?.retryAfterMs) > 30000) };
   }
   if (/timeout|timed out|abort|socket|fetch failed|ECONN|ENET|EAI_AGAIN/i.test(message)) return { class: 'transport-retryable', stage: 'retrieval', terminal: false };
-  if (/fetch-unavailable|data-gov-api-key-required|datagov-api-key-required|openalex-api-key-required/i.test(message)) return { class: 'acquisition-config', stage: 'configuration', terminal: true };
+  if (/fetch-unavailable|data-gov-api-key-required|datagov-api-key-required|openalex-api-key-required|core-api-key-required|core-commercial-use-not-approved/i.test(message)) return { class: 'acquisition-config', stage: 'configuration', terminal: true };
   if (/upstream-content-too-large/i.test(message)) return { class: 'response-size-limit', stage: 'retrieval', terminal: true };
   if (/response-not-json/i.test(message)) return { class: 'response-parse', stage: 'retrieval', terminal: true };
   if (/upstream-error/i.test(message)) return { class: 'upstream-response', stage: 'retrieval', terminal: true };
@@ -1141,6 +1141,29 @@ function buildSemanticScholarInterventionSearchUrl(source, query, { rows = 10 } 
   url.searchParams.set('fields', 'title,abstract,year,externalIds');
   return url.toString();
 }
+function buildCoreInterventionSearchUrl(source, query, { rows = 10 } = {}) {
+  if (!source || source.sourceId !== 'core-works') throw new Error('unsupported-core-intervention-source');
+  if (!String(query || '').trim()) throw new Error('source-driven-query-required');
+  if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid');
+  const url = new URL(source.url);
+  url.searchParams.set('q', String(query).trim());
+  url.searchParams.set('limit', String(rows));
+  url.searchParams.set('offset', '0');
+  return url.toString();
+}
+function normalizeCoreLiteraturePayload(payload) {
+  const rows = Array.isArray(payload?.results) ? payload.results : [];
+  return { results: rows.map(row => ({
+    id: row?.id !== undefined && row?.id !== null ? String(row.id) : null,
+    doi: row?.doi || null,
+    display_name: row?.title || '',
+    abstract_text: row?.abstract || ''
+  })) };
+}
+function extractCoreInterventionLeads(payload, source, problem, workspace = 'municipal', query = '') {
+  // Use abstract metadata only. Full text is neither fetched nor retained by this adapter.
+  return extractOpenAlexInterventionLeads(normalizeCoreLiteraturePayload(payload), source, problem, workspace, query);
+}
 function buildOpenAlexInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'openalex-works') throw new Error('unsupported-openalex-intervention-source');
   const url = new URL(source.url);
@@ -1780,14 +1803,15 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       if (coverage.missingFamilies.length === 0) break;
     }
   }
-  const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
+  const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
     const healthProblem = /\b(health|hospital|patient|medical|clinical|disease|mental health|healthcare|emergency department|waiting times|disability|opioid|maternal|public health)\b/i.test(String(problem || ''));
-     const literatureSources = ['openaire-graph','openalex-works','crossref-works','europe-pmc'].filter(sourceId => sourceId !== 'europe-pmc' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'openaire-graph' || Boolean((process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET) || process.env.OPENAIRE_API_TOKEN)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
+     const literatureSources = ['core-works','openaire-graph','openalex-works','crossref-works','europe-pmc'].filter(sourceId => sourceId !== 'europe-pmc' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'core-works' || Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')).filter(source => source.sourceId !== 'openaire-graph' || Boolean((process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET) || process.env.OPENAIRE_API_TOKEN)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
     if (literatureSources.length) {
       const literatureQueries = buildLiteratureFallbackQueries(problem, workspace);
       for (const source of literatureSources) {
-        const sourceQueries = source.sourceId === 'crossref-works'
+        const sourceQueries = source.sourceId === 'core-works' ? literatureQueries.slice(0, 6)
+          : source.sourceId === 'crossref-works'
           ? buildCrossrefInterventionFallbackQueries(problem, workspace, coverage)
           : source.sourceId === 'semantic-scholar-papers' ? literatureQueries.slice(0, 6)
           : source.sourceId === 'openaire-graph' ? literatureQueries.slice(0, 8)
@@ -1806,7 +1830,9 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             break;
           }
           try {
-            const url = source.sourceId === 'semantic-scholar-papers'
+            const url = source.sourceId === 'core-works'
+              ? buildCoreInterventionSearchUrl(source, query, { rows: Math.min(50, Math.max(20, rows)) })
+              : source.sourceId === 'semantic-scholar-papers'
               ? buildSemanticScholarInterventionSearchUrl(source, query, { rows: Math.max(20, rows) })
               : source.sourceId === 'openalex-works'
                 ? buildOpenAlexInterventionSearchUrl(source, query, { rows: Math.max(20, rows) })
@@ -1818,7 +1844,9 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             const snapshot = await retrieveEvidenceWithRetry({...source, url},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{}),...(signal?{signal}:{})});
             const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
             if (payload.format !== 'json') throw new Error('intervention-literature-response-not-json');
-            const leads = source.sourceId === 'semantic-scholar-papers'
+            const leads = source.sourceId === 'core-works'
+              ? extractCoreInterventionLeads(payload.value, source, problem, workspace, query)
+              : source.sourceId === 'semantic-scholar-papers'
               ? extractSemanticScholarInterventionLeads(payload.value, source, problem, workspace, query)
               : source.sourceId === 'openalex-works'
                 ? extractOpenAlexInterventionLeads(payload.value, source, problem, workspace, query)
@@ -1830,7 +1858,9 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             rawCandidates.push(...leads);
             const interim = deduplicateInterventionLeads(rawCandidates);
             const interimCoverage = discoveryCoverage(problem, workspace, interim);
-            const records = source.sourceId === 'semantic-scholar-papers'
+            const records = source.sourceId === 'core-works'
+              ? payload.value?.results
+              : source.sourceId === 'semantic-scholar-papers'
               ? payload.value?.data
               : ['openalex-works','openaire-graph'].includes(source.sourceId)
                 ? payload.value?.results
@@ -1989,4 +2019,4 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   universe.stoppingReason=sourceSearches.length===0?'no-source-searches':sourceSearches.every(s=>s.status==='search-failed')?'all-sources-failed':candidates.length===0?'no-intervention-candidates':coverage.missingFamilies.length?'candidate-universe-incomplete':'candidate-universe-discovered';
   return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { businessProblemProfile, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };
+module.exports = { businessProblemProfile, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };

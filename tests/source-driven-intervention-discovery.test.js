@@ -1479,3 +1479,98 @@ test('high-volume intervention discovery skips OpenAIRE unless a registered serv
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
   assert.equal(openAireCalls, 0, 'unauthenticated OpenAIRE must not be used in a high-volume battery');
 });
+
+
+test('CORE literature adapter builds bounded v3 work searches and normalizes metadata only', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'core-works');
+  assert.ok(source, 'CORE must be registered as an international literature source');
+  const url = new URL(mod.buildCoreInterventionSearchUrl(source, 'violent crime violence interruption', { rows: 500 }));
+  assert.equal(url.origin + url.pathname, 'https://api.core.ac.uk/v3/search/works/');
+  assert.equal(url.searchParams.get('q'), 'violent crime violence interruption');
+  assert.equal(url.searchParams.get('limit'), '100');
+  assert.equal(url.searchParams.get('offset'), '0');
+  const normalized = mod.normalizeCoreLiteraturePayload({ results: [{
+    id: 12345, doi: '10.1234/core-example',
+    title: 'Community violence intervention and serious violence reduction',
+    abstract: 'This evaluation examines community violence intervention programmes and their implementation.'
+  }] });
+  assert.equal(normalized.results[0].id, '12345');
+  assert.equal(normalized.results[0].doi, '10.1234/core-example');
+  assert.match(normalized.results[0].abstract_text, /implementation/);
+  assert.equal(Object.hasOwn(normalized.results[0], 'full_text'), false,
+    'the adapter must not import or retain CORE full text');
+});
+
+test('CORE literature extraction reuses the existing evidence relevance and actionability gates', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'core-works');
+  const leads = mod.extractCoreInterventionLeads({ results: [{
+    id: 456, doi: '10.4567/example',
+    title: 'Community violence intervention programmes and serious violence reduction',
+    abstract: 'The study evaluates community violence intervention and street outreach implementation to reduce violent crime in urban communities.'
+  }] }, source, 'reduce violent crime', 'municipal', 'reduce violent crime community violence intervention');
+  assert.ok(leads.some(lead => /community violence intervention/i.test(lead.name)));
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+test('CORE is not called until both API credentials and commercial-use approval are explicitly configured', async () => {
+  const previousKey = process.env.CORE_API_KEY;
+  const previousApproval = process.env.CORE_COMMERCIAL_USE_APPROVED;
+  delete process.env.CORE_API_KEY;
+  delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+  let coreCalls = 0;
+  try {
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce violent crime', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'api.core.ac.uk') coreCalls += 1;
+        return mockResponse({ result: { results: [] } });
+      }
+    });
+  } finally {
+    if (previousKey === undefined) delete process.env.CORE_API_KEY;
+    else process.env.CORE_API_KEY = previousKey;
+    if (previousApproval === undefined) delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
+  }
+  assert.equal(coreCalls, 0, 'CORE must remain gated until both required settings are present');
+});
+
+
+test('CORE retrieval requires approved commercial access and sends its API key as a bearer token', async () => {
+  const { retrieve } = require('../js/data-acquisition');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'core-works');
+  const previousKey = process.env.CORE_API_KEY;
+  const previousApproval = process.env.CORE_COMMERCIAL_USE_APPROVED;
+  let requestHeaders;
+  const fetchImpl = async (_url, options) => {
+    requestHeaders = options.headers;
+    return mockResponse({ results: [] });
+  };
+  try {
+    delete process.env.CORE_API_KEY;
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    await assert.rejects(
+      () => retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }),
+      /core-api-key-required/
+    );
+    process.env.CORE_API_KEY = 'test-core-token';
+    delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    await assert.rejects(
+      () => retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }),
+      /core-commercial-use-not-approved/
+    );
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    await retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
+    assert.equal(requestHeaders.authorization, 'Bearer test-core-token');
+  } finally {
+    if (previousKey === undefined) delete process.env.CORE_API_KEY;
+    else process.env.CORE_API_KEY = previousKey;
+    if (previousApproval === undefined) delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
+  }
+});
