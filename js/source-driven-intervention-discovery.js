@@ -495,6 +495,8 @@ function businessProblemProfile(problem) {
         'real-time delivery tracking','last-mile network redesign','delivery capacity planning',
         'contingency and backup routing','regional micro-fulfilment','cross-docking','dynamic rerouting',
         'safety stock policy','multi-carrier contracting','carrier capacity financing','freight capacity grant',
+        'supplier working capital finance','inventory financing','regional micro-fulfilment','cross-docking','dynamic rerouting',
+        'safety stock policy','multi-carrier contracting','carrier capacity financing','freight capacity grant',
         'supplier working capital finance','inventory financing'
       ]
     }
