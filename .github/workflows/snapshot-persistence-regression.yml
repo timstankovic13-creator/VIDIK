@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/snapshot-payload-guardrails
+      - feat/snapshot-payload-retrieval
     paths:
       - .github/workflows/snapshot-persistence-regression.yml
       - scripts/managed-persistence.js

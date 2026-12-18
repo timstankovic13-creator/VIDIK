@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { gzipSync } = require('node:zlib');
+const { gzipSync, gunzipSync } = require('node:zlib');
 const { normalizeVerifiedIdentity, assertRole } = require('./authenticated-identity');
 const { SOURCE_REGISTRY } = require('../js/source-registry');
 
@@ -225,6 +225,51 @@ function createManagedPersistence(options = {}) {
           [snapshotId]
         );
         return result.rows[0] || null;
+      });
+    },
+
+    async getSourceSnapshotPayload(snapshotId) {
+      if (!snapshotId || typeof snapshotId !== 'string') fail('invalid-snapshot-id');
+      return withTenantTransaction(pool, identityInput, async client => {
+        const result = await client.query(
+          `SELECT s.id, s.source_id, s.content_sha256, s.payload_state,
+                  p.compressed_payload, p.compressed_sha256
+             FROM vidik_source_snapshots s
+             JOIN vidik_source_snapshot_payloads p
+               ON p.tenant_id = s.tenant_id AND p.snapshot_id = s.id
+            WHERE s.id = $1::uuid AND s.payload_state = 'compressed'`,
+          [snapshotId]
+        );
+        const row = result.rows[0];
+        if (!row) return null;
+        const compressed = row.compressed_payload;
+        const actualHash = crypto.createHash('sha256').update(compressed).digest('hex');
+        if (actualHash !== row.compressed_sha256) fail('snapshot-compressed-hash-mismatch');
+        let decoded;
+        try {
+          decoded = gunzipSync(compressed, { maxOutputLength: maxSnapshotUncompressedBytes });
+        } catch (error) {
+          if (error && (error.code === 'ERR_BUFFER_TOO_LARGE' || error.code === 'Z_BUF_ERROR')) {
+            fail('snapshot-decompressed-size-limit');
+          }
+          fail('snapshot-payload-decompression-failed');
+        }
+        let payload;
+        try {
+          payload = JSON.parse(decoded.toString('utf8'));
+        } catch {
+          fail('snapshot-payload-invalid-json');
+        }
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+          fail('snapshot-payload-invalid-shape');
+        }
+        return {
+          snapshotId: row.id,
+          sourceId: row.source_id,
+          payload,
+          compressedBytes: compressed.length,
+          uncompressedBytes: decoded.length
+        };
       });
     },
 
