@@ -35,8 +35,9 @@ for (const [id, expectedJurisdiction, expectedAccess, expectedEnabled] of [
   assert.equal(source.accessMethod, expectedAccess, `${id} access method drifted`);
   assert.equal(source.enabled !== false, expectedEnabled, `${id} enabled policy drifted`);
 
-  const row = seed.split(new RegExp(`^\\s*\\('${id.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}'\\s*,`, 'm'))[1];
-  assert.ok(row, `database seed missing row for ${id}`);
+  const rowStart = seed.indexOf(`('${id}',`);
+  assert.notEqual(rowStart, -1, `database seed missing row for ${id}`);
+  const row = seed.slice(rowStart + id.length + 3);
   const firstRow = row.split(/\n\s*,\s*\(/, 1)[0];
   assert.ok(firstRow.includes(`'${expectedJurisdiction}'`), `database jurisdiction drifted for ${id}`);
   assert.ok(firstRow.includes(`'${expectedAccess}'`), `database access method drifted for ${id}`);
