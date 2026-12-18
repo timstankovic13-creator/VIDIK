@@ -1131,8 +1131,20 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
     // Post-testing and executive-summary records can describe historical programmes without offering them as interventions.
     // Other record-like titles may still contain concrete intervention descriptions, so preserve that recovery path.
     const historicalProgrammeReport = /\b(post[- ]testing|executive summaries?)\b/i.test(title);
+    const seniorCommunityProgramme = workspace === 'community' &&
+      /social isolation among seniors|social isolation|loneliness among older adults/i.test(problem) &&
+      /\b(seniors? active living centre|seniors? community grants)\b/i.test(title) &&
+      /\b(provides?|supports?|deliver|delivers|offers?|offer)\b/i.test(notes) &&
+      /\b(older adults|aged? 50|age 55|reduce isolation|healthy living|community groups)\b/i.test(notes);
+    const seniorProgrammeName = seniorCommunityProgramme
+      ? (/active living centre/i.test(title) ? 'senior active living centre programs' : 'seniors community grants')
+      : null;
     const descriptionExtracted = historicalProgrammeReport ? [] : extractConcreteInterventionFromDescription(problem, workspace, notes + ' ' + tags.join(' '));
-    const names = titleActionable ? [{ name: title, family: classification.families, basis: classification.reason }] : descriptionExtracted.map(name => ({ name, family: inferInterventionFamily(name + ' ' + notes), basis: 'description-extracted-intervention' }));
+    const names = titleActionable
+      ? [{ name: title, family: classification.families, basis: classification.reason }]
+      : (seniorProgrammeName
+        ? [{ name: seniorProgrammeName, family: inferInterventionFamily(seniorProgrammeName + ' ' + notes), basis: 'description-extracted-intervention' }]
+        : descriptionExtracted.map(name => ({ name, family: inferInterventionFamily(name + ' ' + notes), basis: 'description-extracted-intervention' })));
     const extracted = names.map((item, extractedIndex) => {
       const canonicalName = normalizeInterventionName(item.name);
       if (!canonicalName) return null;
