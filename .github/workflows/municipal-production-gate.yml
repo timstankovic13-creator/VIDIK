@@ -51,6 +51,10 @@ jobs:
         run: npm run test:municipal-live
       - name: Municipal operational lifecycle
         run: npm run test:municipal-operational-lifecycle
+      - name: Install Playwright Chromium for municipal lifecycle browser acceptance
+        run: npx playwright install chromium
+      - name: Three-city municipal lifecycle browser acceptance (desktop and mobile)
+        run: npx playwright test tests/e2e/municipal-lifecycle-10.spec.js
       - name: Municipal retrospective shadow
         run: npm run test:municipal-retrospective-shadow
       - name: Hostile engine and production readiness
