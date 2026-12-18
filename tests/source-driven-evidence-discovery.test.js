@@ -314,7 +314,7 @@ test('Europe PMC and OpenAIRE use documented free public search endpoints', () =
 
   const openaire = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openaire-graph' });
   const openaireUrl = new URL(EvidenceDriven.buildEvidenceSearchUrl(openaire, 'community violence intervention'));
-  assert.equal(openaireUrl.pathname, '/graph/v3/research-products');
+  assert.equal(openaireUrl.pathname, '/graph/v4/research-products');
   assert.equal(openaireUrl.searchParams.get('type'), 'publication');
   assert.equal(openaireUrl.searchParams.get('format'), 'json');
   assert.equal(openaireUrl.searchParams.get('search'), 'community violence intervention');
