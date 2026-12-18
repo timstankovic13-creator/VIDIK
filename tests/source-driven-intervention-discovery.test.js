@@ -1682,6 +1682,19 @@ test('distinct intervention families recognize congestion pricing, permit levers
   assert.ok(inferInterventionFamily('rent bank').includes('economic-support'));
 });
 
+test('business retention, occupational safety, and emergency command candidates retain their distinct intervention families', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  for (const candidate of ['customer retention program', 'customer success management', 'customer loyalty program']) {
+    assert.ok(inferInterventionFamily(candidate).includes('economic-support'), candidate);
+  }
+  for (const candidate of ['safety training', 'engineering control', 'ergonomic assessment', 'near miss program']) {
+    assert.ok(inferInterventionFamily(candidate).includes('public-safety'), candidate);
+  }
+  for (const candidate of ['emergency response coordination', 'incident command', 'emergency operations centre', 'mutual aid coordination']) {
+    assert.ok(inferInterventionFamily(candidate).includes('infrastructure'), candidate);
+  }
+});
+
 test('construction-permitting discovery admits complementary land-use, infrastructure, incentive, fee, and public-land interventions', () => {
   const { discoveryRecallTerms, interventionClassCoverage } = require('../js/source-driven-intervention-discovery');
   const problem = 'reduce construction permitting delays';
