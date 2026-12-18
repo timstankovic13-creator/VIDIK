@@ -244,6 +244,11 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     const readBackSnapshot = await snapshotStore.getSourceSnapshot(persistedSnapshot.snapshot.id);
     assert.equal(readBackSnapshot.source_id, 'au-austender-ocds');
     assert.equal(readBackSnapshot.payload_state, 'compressed');
+    const readBackPayload = await snapshotStore.getSourceSnapshotPayload(persistedSnapshot.snapshot.id);
+    assert.deepEqual(readBackPayload.payload, { releases: [{ id: 'CN-ACCEPTANCE' }] });
+    assert.equal(readBackPayload.sourceId, 'au-austender-ocds');
+    assert.equal(await b.getSourceSnapshotPayload(persistedSnapshot.snapshot.id), null,
+      'tenant B must not retrieve tenant A compressed snapshot payload');
     const expiredPayloads = await snapshotStore.releaseExpiredSourceSnapshotPayloads({ now: '2027-02-01T00:00:00Z' });
     assert.equal(expiredPayloads.deletedPayloads, 1, 'tenant-scoped retention API must remove expired payloads');
     assert.equal((await snapshotStore.getSourceSnapshot(persistedSnapshot.snapshot.id)).payload_state, 'metadata-only');
