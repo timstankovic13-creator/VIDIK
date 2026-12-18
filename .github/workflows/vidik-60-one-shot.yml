@@ -3,12 +3,19 @@ name: VIDIK One-Shot Focused + 60-Case Certification
 # Recovery validation: retain the full validated Crossref query set while reprioritizing missing families.
 # Re-run certification after the baseline-aware family-priority assertion correction.
 on:
+  pull_request:
+    branches:
+      - feat/pubmed-biomedical-fallback
+    paths:
+      - .github/workflows/vidik-60-one-shot.yml
+      - tests/discovery-quality-60-baseline.test.js
   push:
     branches:
       - fix/evidence-retrieval-abort
       - integration/source-catalogue-provider-recovery
       - fix/restore-validated-discovery-recall
       - feat/pubmed-biomedical-fallback
+      - test/60-case-crossref-queue-contention
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -40,7 +47,7 @@ concurrency:
 
 jobs:
   focused-then-60:
-    if: github.event_name == 'push' || github.event.pull_request.number == 333
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:

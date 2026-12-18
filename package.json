@@ -44,7 +44,7 @@
     "test:acquisition-canonical-integration": "node tests/acquisition-canonical-integration.test.js",
     "test:source-acquisition-runner": "node tests/source-acquisition-runner.test.js",
     "test:evidence-acquisition-orchestrator": "node tests/evidence-acquisition-orchestrator.test.js",
-    "test:source-registry": "node tests/source-registry.test.js",
+    "test:source-registry": "node tests/source-registry.test.js && node tests/source-catalogue-consistency.test.js",
     "test:research-discovery": "node tests/research-discovery.test.js",
     "test:decision-discovery-orchestration": "node tests/decision-discovery-orchestrator.test.js",
     "test:decision-discovery-execution": "node tests/decision-discovery-execution.test.js",
