@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 // Snapshot retention is intentionally allowlist-only and bounded before compression.
+// Regressions cover metadata-only fallback so rejected payloads do not disappear silently.
 const { gunzipSync } = require('node:zlib');
 const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
 
