@@ -167,7 +167,7 @@ const SOURCE_REGISTRY = Object.freeze([
   },
   {
     sourceId: 'europe-pmc', provider: 'Europe PMC', jurisdiction: 'international',
-    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'rest-literature-search-api',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'rest-literature-search-api', requestIntervalMs: 1000,
     url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
     discoveryTags: ['research','clinical','health','mental-health','opioid','public-health','hospital','patient','disability','accessibility','implementation']
   },
