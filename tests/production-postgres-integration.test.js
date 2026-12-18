@@ -44,8 +44,13 @@ async function adminClient() {
 async function setupDatabase(admin) {
   const schema = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '001_vidik_core.sql'), 'utf8');
   const snapshots = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '003_source_catalogue_snapshots.sql'), 'utf8');
+  const campbellEligibility = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '006_disable_unverified_campbell_sources.sql'), 'utf8');
   await admin.query(schema);
   await admin.query(snapshots);
+  await admin.query(campbellEligibility);
+  const campbellSources = await admin.query("SELECT source_id, enabled FROM vidik_source_catalogue WHERE source_id IN ('campbell-evidence', 'campbell-crime-justice') ORDER BY source_id");
+  assert.equal(campbellSources.rows.length, 2, 'both Campbell catalogue entries must remain documented in PostgreSQL');
+  assert.ok(campbellSources.rows.every(source => source.enabled === false), 'both Campbell sources must be disabled in PostgreSQL runtime selection');
   await admin.query(`DROP ROLE IF EXISTS ${APP_ROLE}`);
   await admin.query(`CREATE ROLE ${APP_ROLE} LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
   await admin.query(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
