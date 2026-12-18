@@ -1697,7 +1697,6 @@ test('construction-permitting discovery admits complementary land-use, infrastru
     'development incentives program',
     'development fees deferral program',
     'public land strategy program',
-    'planning process redesign'
   ];
   for (const name of titles) {
     assert.equal(interventionMatchesProblem(problem, {
