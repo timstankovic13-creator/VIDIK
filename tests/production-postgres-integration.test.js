@@ -9,6 +9,8 @@ const { gzipSync } = require('node:zlib');
 const { Client, Pool } = require('pg');
 const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
 const { SOURCE_REGISTRY } = require('../js/source-registry');
+const coreRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'core-works');
+const pubmedRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'pubmed-eutils');
 
 const DATABASE_URL = process.env.VIDIK_TEST_DATABASE_URL;
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
