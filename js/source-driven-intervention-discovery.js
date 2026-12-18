@@ -1645,7 +1645,14 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
       'concurrent application review', 'delegated planning approvals',
       'pre-approved building plans', 'AI plan precheck'
     ];
-    if (!permitMechanisms.some(term => normalizeText(candidate?.name || '').toLowerCase().includes(term))) return false;
+    const permitMechanismHit = permitMechanisms.some(term =>
+      normalizeText(candidate?.name || '').toLowerCase().includes(term)
+    );
+    if (!permitMechanismHit) return false;
+    // A title-matched, explicit permit mechanism is already a domain-specific
+    // relevance signal. Do not require generic token overlap with the problem
+    // statement (which drops valid mechanisms such as AI plan prechecks).
+    return true;
   }
   if (/\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\b/i.test(String(problem || ''))) {
     const floodTitle = normalizeText(candidate?.name || '').toLowerCase();
