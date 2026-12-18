@@ -1693,6 +1693,7 @@ test('construction-permitting discovery admits complementary land-use, infrastru
   const titles = [
     'zoning reform program',
     'development standards reform program',
+    'permit process redesign program',
     'infrastructure sequencing program',
     'development incentives program',
     'development fees deferral program',
