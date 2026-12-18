@@ -160,7 +160,7 @@ const SOURCE_REGISTRY = Object.freeze([
   {
     sourceId: 'openaire-graph', provider: 'OpenAIRE Graph', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'graph-v4-search-api',
-    url: 'https://api.openaire.eu/graph/v4/research-products',
+    url: 'https://api.openaire.eu/graph/v3/research-products',
     requestIntervalMs: 60000,
     license: 'CC-BY OpenAIRE metadata; attribution required; raw graph data must not be redistributed',
     discoveryTags: ['research','literature','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business','mobility','climate','accessibility','procurement']
