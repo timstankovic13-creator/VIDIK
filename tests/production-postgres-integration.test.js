@@ -255,6 +255,56 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     assert.equal(expiredPayloads.deletedPayloads, 1, 'tenant-scoped retention API must remove expired payloads');
     assert.equal((await snapshotStore.getSourceSnapshot(persistedSnapshot.snapshot.id)).payload_state, 'metadata-only');
 
+    // Force the quota-controlled payload insert to fail after metadata creation.
+    // The enclosing persistence transaction must roll back both metadata and usage,
+    // and a subsequent retry must succeed once the transient storage failure clears.
+    await admin.query(`
+      CREATE OR REPLACE FUNCTION public.vidik_acceptance_reject_snapshot_payload()
+      RETURNS trigger LANGUAGE plpgsql AS $
+      BEGIN
+        RAISE EXCEPTION 'acceptance-snapshot-payload-write-failed';
+      END;
+      $;
+    `);
+    await admin.query('DROP TRIGGER IF EXISTS vidik_acceptance_reject_snapshot_payload ON vidik_source_snapshot_payloads');
+    await admin.query(`
+      CREATE TRIGGER vidik_acceptance_reject_snapshot_payload
+      BEFORE INSERT ON vidik_source_snapshot_payloads
+      FOR EACH ROW EXECUTE FUNCTION public.vidik_acceptance_reject_snapshot_payload()
+    `);
+    const recoveryInput = {
+      sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
+      queryFingerprint: 'e'.repeat(64), requestFingerprint: 'f'.repeat(64),
+      retrievalStatus: 'success', httpStatus: 200, retrievedAt: '2026-12-16T00:00:00Z',
+      adapterVersion: '1', contentType: 'application/json',
+      payload: Buffer.from(JSON.stringify({ releases: [{ id: 'CN-RECOVERY' }] })),
+      expiresAt: '2027-01-15T00:00:00Z'
+    };
+    try {
+      await assert.rejects(
+        () => snapshotStore.storeSourceSnapshot(recoveryInput),
+        /acceptance-snapshot-payload-write-failed/,
+        'payload storage failure must surface to the caller'
+      );
+    } finally {
+      await admin.query('DROP TRIGGER IF EXISTS vidik_acceptance_reject_snapshot_payload ON vidik_source_snapshot_payloads');
+      await admin.query('DROP FUNCTION IF EXISTS public.vidik_acceptance_reject_snapshot_payload()');
+    }
+    const rolledBackMetadata = await withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT count(*)::int AS count FROM vidik_source_snapshots WHERE request_fingerprint = $1', [recoveryInput.requestFingerprint])).rows[0].count
+    );
+    const usageAfterFailedStore = await withTenantTransaction(pool, IDENTITY_A, async client =>
+      (await client.query('SELECT used_bytes FROM vidik_tenant_snapshot_usage WHERE tenant_id = $1', [TENANT_A])).rows[0].used_bytes
+    );
+    assert.equal(rolledBackMetadata, 0, 'failed payload persistence must not leave orphan snapshot metadata');
+    assert.equal(Number(usageAfterFailedStore), 0, 'failed payload persistence must not consume tenant quota');
+
+    const recoveredSnapshot = await snapshotStore.storeSourceSnapshot(recoveryInput);
+    assert.equal(recoveredSnapshot.payloadStored, true, 'a transient payload-storage failure must be recoverable on retry');
+    const recoveredExpiry = await snapshotStore.releaseExpiredSourceSnapshotPayloads({ now: '2027-02-01T00:00:00Z' });
+    assert.equal(recoveredExpiry.deletedPayloads, 1, 'recovered payload must remain subject to tenant-scoped retention');
+    assert.equal((await snapshotStore.getSourceSnapshot(recoveredSnapshot.snapshot.id)).payload_state, 'metadata-only');
+
     const outcomeA = await a.recordOutcome({ decisionId: decisionA.id, parameterName: 'expected-effect', checkpoint: '6-month', predicted: 10, observed: 8, decisionAt: '2026-01-01T00:00:00Z', outcomeAt: '2026-07-01T00:00:00Z' });
     assert.equal(outcomeA.tenant_id, TENANT_A);
     assert.equal(outcomeA.error, -2);
