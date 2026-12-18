@@ -1,10 +1,13 @@
 name: VIDIK One-Shot Focused + 60-Case Certification
 # Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
+# Recovery validation: retain the full validated Crossref query set while reprioritizing missing families.
+# Re-run certification after the baseline-aware family-priority assertion correction.
 on:
   push:
     branches:
       - fix/evidence-retrieval-abort
       - integration/source-catalogue-provider-recovery
+      - fix/restore-validated-discovery-recall
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -20,6 +23,7 @@ on:
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
       - tests/discovery-quality-60-baseline.test.js
+      - tests/discovery-quality-timeout-diagnostics.test.js
       - tests/discovery-quality-blocked-diagnostics.test.js
       - tests/source-registry.test.js
       - tests/source-snapshot-schema-contract.test.js
@@ -35,7 +39,7 @@ concurrency:
 
 jobs:
   focused-then-60:
-    if: github.event_name == 'push' || github.event.pull_request.number == 331 || github.event.pull_request.number == 332
+    if: github.event_name == 'push' || github.event.pull_request.number == 333
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -43,6 +47,8 @@ jobs:
       OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
       CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
       OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

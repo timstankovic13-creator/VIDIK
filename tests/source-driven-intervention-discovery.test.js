@@ -48,16 +48,25 @@ test('Crossref intervention fallback is skipped only when OpenAlex meets candida
   ), true, 'Crossref remains available when required intervention-family coverage is weak');
 });
 
-test('Crossref fallback is bounded and targets only missing intervention families', () => {
+test('Crossref fallback preserves the validated 18-query recall budget and prioritizes missing families', () => {
   const mod = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce emergency department overcrowding';
+  const baselineQueries = mod.buildLiteratureFallbackQueries(problem, 'municipal');
   const queries = mod.buildCrossrefInterventionFallbackQueries(
-    'reduce emergency department overcrowding',
+    problem,
     'municipal',
     { missingFamilies: ['health-service'] }
   );
-  assert.ok(queries.length <= 5, 'Crossref must not replay the full 18-query literature budget');
-  assert.equal(queries[0], 'reduce emergency department overcrowding');
-  assert.ok(queries.some(query => query !== queries[0]), 'missing-family vocabulary must be represented');
+  assert.equal(queries.length, baselineQueries.length,
+    'prioritizing missing families must not expand or shrink the validated query set');
+  assert.deepEqual(new Set(queries), new Set(baselineQueries),
+    'Crossref must retain every baseline recall, class, taxonomy, and mechanism query');
+  assert.equal(queries[0], problem);
+  const availableHealthQueries = baselineQueries.filter(query => /care navigation|community paramedicine|mobile crisis response|community health worker|mobile clinic|overdose prevention|naloxone distribution|primary care access/i.test(query));
+  if (availableHealthQueries.length) {
+    assert.ok(queries.indexOf(availableHealthQueries[0]) < 5,
+      'health-service family terms already present in the baseline query set must be prioritized without evicting baseline queries');
+  }
 });
 
 test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
@@ -113,6 +122,64 @@ test('hiring success accepts a concrete structured-screening intervention and cl
   assert.equal(interventionMatchesProblem('improve hiring success', candidate, 'business'), true);
   const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
   assert.ok(inferInterventionFamily(candidate.name).includes('employment'));
+});
+
+test('family classification covers the validated school, logistics, and procurement intervention vocabulary', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const cases = [
+    ['attendance mentoring', 'education'],
+    ['school attendance intervention', 'education'],
+    ['student attendance support', 'education'],
+    ['school transportation support', 'education'],
+    ['childcare subsidy', 'education'],
+    ['child care assistance', 'education'],
+    ['route optimization', 'infrastructure'],
+    ['delivery scheduling', 'infrastructure'],
+    ['fleet optimization', 'infrastructure'],
+    ['dispatch optimization', 'infrastructure'],
+    ['delivery tracking', 'infrastructure'],
+    ['warehouse process automation', 'infrastructure'],
+    ['delivery capacity planning', 'infrastructure'],
+    ['supplier diversification', 'economic-support'],
+    ['carrier diversification', 'economic-support'],
+    ['procurement process redesign', 'regulatory'],
+    ['procurement workflow automation', 'regulatory'],
+    ['e-procurement', 'regulatory'],
+    ['digital procurement', 'regulatory'],
+    ['purchase order automation', 'regulatory']
+  ];
+
+  for (const [name, expectedFamily] of cases) {
+    assert.ok(
+      inferInterventionFamily(name).includes(expectedFamily),
+      name + ' should be classified as ' + expectedFamily
+    );
+  }
+});
+
+test('domain inference does not mistake generic delays for mobility or childcare for health services', () => {
+  const construction = inferWorkspaceDomains('reduce construction permitting delays', 'municipal');
+  assert.ok(construction.includes('governance'));
+  assert.ok(!construction.includes('mobility'), 'generic permitting delays are not a mobility problem');
+  assert.ok(!expectedInterventionFamilies('reduce construction permitting delays', 'municipal').includes('mobility-safety'));
+
+  const childcare = inferWorkspaceDomains('improve access to affordable childcare', 'municipal');
+  assert.ok(childcare.includes('education'));
+  assert.ok(!childcare.includes('health'), 'childcare is not automatically a health-service problem');
+  assert.ok(!expectedInterventionFamilies('improve access to affordable childcare', 'municipal').includes('health-service'));
+});
+
+test('municipal education taxonomy supplies class terms for attendance and childcare discovery', () => {
+  const attendance = taxonomyTerms('reduce school absenteeism', 'municipal');
+  const childcare = taxonomyTerms('improve access to affordable childcare', 'municipal');
+  assert.ok(attendance.includes('school attendance'));
+  assert.ok(attendance.includes('attendance mentoring'));
+  assert.ok(childcare.includes('childcare subsidy'));
+  assert.ok(childcare.includes('child care assistance'));
+
+  const food = taxonomyTerms('evaluate interventions for food insecurity', 'municipal');
+  assert.ok(food.includes('food voucher'));
+  assert.ok(food.includes('community food hub'));
 });
 
 test('flood relevance excludes heat and smoke interventions while retaining concrete flood mechanisms', () => {
@@ -824,6 +891,18 @@ test('business problem profiles use problem-specific classes for energy, hiring 
     assert.ok(queries.every(query => query.startsWith(problem + ' ')));
     assert.ok(!queries.some(query => /customer retention|generic retention/i.test(query)));
   }
+});
+
+test('business economic taxonomy covers small-business survival financing and continuity options', () => {
+  const terms = taxonomyTerms('improve small business survival', 'business');
+  for (const term of [
+    'small business grant',
+    'small business loan',
+    'small business financing',
+    'business continuity support',
+    'business retention program',
+    'business advisory service'
+  ]) assert.ok(terms.includes(term), 'missing business survival taxonomy term: ' + term);
 });
 
 test('business discovery preserves implementation pivots for arbitrary operational problems', () => {

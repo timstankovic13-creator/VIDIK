@@ -118,7 +118,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   releaseSecondOpenAlex();
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
-  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireOAuthToken = process.env.OPENAIRE_API_TOKEN;
   delete process.env.OPENAIRE_API_TOKEN;
   const openAireClock = { value: 0 };
   const openAireWaits = [];
@@ -144,8 +144,8 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   const openAireRelease4 = await openAireAuthenticatedSlot(openAireSource, openAireSource.url);
   openAireRelease4();
   assert.deepStrictEqual(openAireAuthenticatedWaits, [1000], 'authenticated OpenAIRE service access must stay below 7200 requests/hour');
-  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
-  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  if (previousOpenAireOAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthToken;
   const cooldownState = new Map();
   let rateLimitedFetchCalls = 0;
   const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
@@ -355,6 +355,45 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(openAireHeaders.authorization, 'Bearer test-openaire-service-token');
   if (previousOpenAireAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireAuthToken;
+
+  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  const previousOpenAireOAuthTokenBeforeClientFlow = process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_CLIENT_ID = 'test-openaire-client';
+  process.env.OPENAIRE_CLIENT_SECRET = 'test-openaire-secret';
+  delete process.env.OPENAIRE_API_TOKEN;
+  let tokenEndpointCalls = 0;
+  let oauthResourceHeaders;
+  const openAireOAuthFetch = async (url, options) => {
+    if (String(url).includes('/oidc/token')) {
+      tokenEndpointCalls += 1;
+      assert.strictEqual(options.method, 'POST');
+      assert.strictEqual(options.body, 'grant_type=client_credentials');
+      assert.match(options.headers.authorization, /^Basic /);
+      return { ok: true, status: 200, json: async () => ({ access_token: 'renewed-openaire-token', expires_in: 3600 }) };
+    }
+    oauthResourceHeaders = options.headers;
+    return fakeFetch();
+  };
+  const oauthOpenAireSource = {
+    ...source,
+    sourceId: 'openaire-graph',
+    url: 'https://api.openaire.eu/graph/v4/research-products',
+    requestIntervalMs: 0
+  };
+  await Acquisition.retrieve(oauthOpenAireSource, {
+    fetchImpl: openAireOAuthFetch,
+    providerRequestSlot: async () => () => {}
+  });
+  await Acquisition.retrieve(oauthOpenAireSource, {
+    fetchImpl: openAireOAuthFetch,
+    providerRequestSlot: async () => () => {}
+  });
+  assert.strictEqual(tokenEndpointCalls, 1, 'OpenAIRE service credentials must acquire and cache a reusable access token');
+  assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
+  if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
+  if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
+  if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
