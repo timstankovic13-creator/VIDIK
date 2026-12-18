@@ -379,7 +379,7 @@ test('OpenAIRE aggregator overlap is not counted as an independent evidence fami
     { id: 'openaire:W1', sourceId: 'openaire-graph', sourceFamily: 'open-literature-index', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/shared-study' } }
   ]);
   assert.equal(leads.length, 1, 'same DOI across aggregators must collapse to one evidence record');
-  assert.deepEqual(leads[0].sourceIds.sort(), ['openalex-works', 'openaire-graph']);
+  assert.deepEqual(leads[0].sourceIds.sort(), ['openaire-graph', 'openalex-works']);
   const result = EvidenceDriven.assessEvidenceSufficiency({
     sourceSearches: [
       { sourceId: 'openalex-works', status: 'evidence-leads-found' },
