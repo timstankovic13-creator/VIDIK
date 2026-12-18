@@ -1658,7 +1658,7 @@ test('targeted discovery pivots cover congestion, permitting, eviction, and rese
   }
 
   const permitting = discoveryRecallTerms('reduce construction permitting delays', 'municipal');
-  for (const term of ['integrated case management', 'parallel permitting review', 'infrastructure sequencing']) {
+  for (const term of ['integrated case management', 'parallel permitting review', 'infrastructure sequencing', 'infrastructure coordination', 'development fee deferral', 'permit fee deferral', 'public land strategy']) {
     assert.ok(permitting.includes(term), 'permitting recall must include ' + term);
   }
 
@@ -1746,7 +1746,10 @@ test('affordable-housing discovery includes community ownership and shared-equit
     'shared-equity homeownership',
     'permanently affordable housing development',
     'community-owned affordable housing',
-    'limited-equity cooperative housing'
+    'limited-equity cooperative housing',
+    'community land trust',
+    'housing cooperative',
+    'shared equity housing'
   ]) {
     assert.ok(recall.includes(term), 'affordable-housing recall must include ' + term);
   }
