@@ -416,10 +416,9 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
   },
   business: {
     employment: ['retention program','career pathway','manager training','flexible scheduling','employee assistance','skills training','internal mobility'],
-    economic: ['customer retention program','loyalty program','pricing intervention','price stabilization support','working capital support','supplier diversification','inventory buffer'],
+    economic: ['customer retention program','loyalty program','pricing intervention','price stabilization support','working capital support','supplier diversification','inventory buffer','small business grant','small business loan','small business financing','business continuity support','business retention program','business advisory service'],
     infrastructure: ['preventive maintenance','asset management','capacity expansion','redundancy','route optimization','warehouse automation','emergency response coordination','incident command','business continuity response'],
     safety: ['safety training','engineering control','near miss program','ergonomic assessment','safety incentive'],
-    infrastructure: ['preventive maintenance','route optimization','warehouse automation','capacity expansion','redundancy'],
     accessibility: ['accessible design','assistive technology','accommodation program','inclusive customer service'],
     governance: ['compliance automation','internal controls','data governance program','procurement reform']
   },

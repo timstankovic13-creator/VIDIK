@@ -893,6 +893,18 @@ test('business problem profiles use problem-specific classes for energy, hiring 
   }
 });
 
+test('business economic taxonomy covers small-business survival financing and continuity options', () => {
+  const terms = taxonomyTerms('improve small business survival', 'business');
+  for (const term of [
+    'small business grant',
+    'small business loan',
+    'small business financing',
+    'business continuity support',
+    'business retention program',
+    'business advisory service'
+  ]) assert.ok(terms.includes(term), 'missing business survival taxonomy term: ' + term);
+});
+
 test('business discovery preserves implementation pivots for arbitrary operational problems', () => {
   const { buildDiscoveryQueries } = require('../js/source-driven-intervention-discovery');
   const queries = buildDiscoveryQueries('improve small business survival', 'business');
