@@ -34,6 +34,34 @@ assert.ok(sql.includes("'sa-open-data-program-discovery'"), 'South Australian ca
 assert.ok(sql.includes("'vic-open-data-program-discovery'"), 'Victorian catalogue must be seeded');
 assert.ok(sql.includes("'au-open-data-program-discovery'") && sql.includes("'au-data-gov', 'respect', false)"), 'unavailable Australian federal catalogue must be disabled');
 assert.match(sql, /\('openalex-works',[\s\S]*?'public', NULL, 1000, 'openalex'/, 'OpenAlex must be seeded as public with an optional key kept out of the catalogue');
+
+const { SOURCE_REGISTRY } = require('../js/source-registry');
+const coreRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'core-works');
+const pubmedRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'pubmed-eutils');
+assert.ok(coreRuntime && pubmedRuntime, 'CORE and PubMed must both exist in the runtime registry');
+assert.equal(coreRuntime.jurisdiction, 'international');
+assert.equal(coreRuntime.domain, 'causal-evidence');
+assert.equal(coreRuntime.accessMethod, 'core-v3-works-search-api');
+assert.equal(coreRuntime.url, 'https://api.core.ac.uk/v3/search/works/');
+assert.equal(coreRuntime.requestIntervalMs, 2000);
+assert.match(coreRuntime.licensePolicy, /commercial-approval-required/i);
+const coreSeed = sql.split('\n').find(line => line.includes("('core-works',"));
+assert.ok(coreSeed, 'CORE must be seeded in the PostgreSQL source catalogue');
+for (const value of ["'international'", "'causal-evidence'", "'core-v3-works-search-api'", "'https://api.core.ac.uk'", "'api-key', 'env:CORE_API_KEY', 2000, 'core', 'respect', true"]) {
+  assert.ok(coreSeed.includes(value), `CORE database seed missing runtime contract value: ${value}`);
+}
+assert.equal(pubmedRuntime.jurisdiction, 'international');
+assert.equal(pubmedRuntime.domain, 'causal-evidence');
+assert.equal(pubmedRuntime.accessMethod, 'eutils-api');
+assert.equal(pubmedRuntime.url, 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=');
+assert.equal(pubmedRuntime.requestIntervalMs, 1000);
+assert.match(pubmedRuntime.licensePolicy, /NLM\/record-level reuse terms/i);
+const pubmedSeed = sql.split('\n').find(line => line.includes("('pubmed-eutils',"));
+assert.ok(pubmedSeed, 'PubMed must be seeded in the PostgreSQL source catalogue');
+for (const value of ["'international'", "'causal-evidence'", "'eutils-api'", "'https://eutils.ncbi.nlm.nih.gov'", "'Public bibliographic metadata; abstracts subject to NLM/record-level reuse terms'", "'public', NULL, 1000, 'pubmed', 'respect', true"]) {
+  assert.ok(pubmedSeed.includes(value), `PubMed database seed missing runtime contract value: ${value}`);
+}
+
 assert.ok(semanticScholarMigration.includes("'semantic-scholar-papers'"), 'Semantic Scholar source ID must be seeded');
 assert.ok(semanticScholarMigration.includes("'https://api.semanticscholar.org'"), 'Semantic Scholar endpoint origin must be seeded');
 assert.ok(semanticScholarMigration.includes("'Default API terms are non-commercial; disabled pending expanded commercial license'"), 'Semantic Scholar licence restriction must be explicit');
