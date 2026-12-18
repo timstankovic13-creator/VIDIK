@@ -1520,7 +1520,7 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   // manufacture a candidate. The source record still has to pass actionable filtering.
   // Youth-violence relevance is title-gated: generic education or mentoring context in a long abstract
   // must not make an unrelated "school attendance" record a violence-prevention intervention.
-  if (/\\byouth violence\\b/i.test(p)) {
+  if (/\byouth violence\b/i.test(p)) {
     const youthViolenceMechanisms = [
       'violence prevention', 'community violence intervention', 'violence interruption',
       'focused deterrence', 'hot spot policing', 'hot spots policing', 'problem-oriented policing',
