@@ -114,7 +114,6 @@ function buildEvidenceSearchUrl(source, query) {
     url.searchParams.set('pageSize', '20');
   } else if (source.sourceId === 'openaire-graph') {
     url.searchParams.set('search', query);
-    url.searchParams.set('type', 'publication');
     url.searchParams.set('page_size', '20');
     url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
   } else url.searchParams.set('search', query);
@@ -245,12 +244,13 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
       : Array.isArray(payload?.resultList?.result) ? payload.resultList.result
       : [];
     return rows.slice(0, 20).map(row => {
-      const titleValue = row.title || row.metadata?.title || row.mainTitle || '';
+      const titleValue = row.mainTitle || row.title || row.metadata?.title || '';
       const title = String(Array.isArray(titleValue) ? (titleValue[0]?.value || titleValue[0] || '') : (titleValue?.value || titleValue)).trim();
-      const abstract = String(row.description || row.abstract || row.metadata?.description || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const descriptions = Array.isArray(row.descriptions) ? row.descriptions.map(item => typeof item === 'string' ? item : item?.description || item?.value || '').filter(Boolean).join(' ') : '';
+      const abstract = String(descriptions || row.description || row.abstract || row.metadata?.description || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
       const searchable = `${title} ${abstract}`.trim();
       const pids = Array.isArray(row.pids) ? row.pids : [];
-      const doi = row.doi || pids.find(pid => String(pid.scheme || '').toLowerCase() === 'doi')?.value || null;
+      const doi = row.doi || row.ids?.doi || pids.find(pid => String(pid.scheme || '').toLowerCase() === 'doi')?.value || null;
       const externalId = doi || row.id || row.openaireId || null;
       const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
       return {
