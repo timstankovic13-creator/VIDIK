@@ -258,14 +258,10 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     // Force the quota-controlled payload insert to fail after metadata creation.
     // The enclosing persistence transaction must roll back both metadata and usage,
     // and a subsequent retry must succeed once the transient storage failure clears.
-    await admin.query(`
-      CREATE OR REPLACE FUNCTION public.vidik_acceptance_reject_snapshot_payload()
-      RETURNS trigger LANGUAGE plpgsql AS $
-      BEGIN
-        RAISE EXCEPTION 'acceptance-snapshot-payload-write-failed';
-      END;
-      $;
-    `);
+    await admin.query(
+      "CREATE OR REPLACE FUNCTION public.vidik_acceptance_reject_snapshot_payload() " +
+      "RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''acceptance-snapshot-payload-write-failed''; END;'"
+    );
     await admin.query('DROP TRIGGER IF EXISTS vidik_acceptance_reject_snapshot_payload ON vidik_source_snapshot_payloads');
     await admin.query(`
       CREATE TRIGGER vidik_acceptance_reject_snapshot_payload
