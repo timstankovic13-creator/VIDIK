@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { gunzipSync } = require('node:zlib');
 const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
@@ -129,4 +130,69 @@ test('transaction rolls back on persistence failure and always releases the clie
   await assert.rejects(() => withTenantTransaction(makePool(client), identity(), async () => 'unreachable'), { code: 'db-failure' });
   assert.equal(client.queries.at(-1).text, 'ROLLBACK');
   assert.equal(client.released, true);
+});
+
+test('snapshot payloads retain only approved evidence fields and strip sensitive or unknown fields', async () => {
+  const client = makeClient([
+    { rows: [{ id: DECISION, tenant_id: TENANT, source_id: 'au-austender-ocds', retrieval_status: 'success', payload_state: 'metadata-only' }] },
+    { rows: [{ stored: true }] }
+  ]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await store.storeSourceSnapshot({
+    sourceId: 'au-austender-ocds', queryFingerprint: 'a'.repeat(64),
+    requestFingerprint: 'b'.repeat(64), retrievalStatus: 'success', adapterVersion: '1',
+    payload: Buffer.from(JSON.stringify({
+      releases: [{ id: 'R-1', tender: { title: 'Road repair', description: 'Public works', contact: 'private@example.test' },
+        supplier: { name: 'Public Supplier', email: 'private@example.test' }, access_token: 'do-not-store',
+        rawResponse: { secret: 'never' } }],
+      headers: { Authorization: 'Bearer hidden' }, unknownProviderBlob: 'discard-me'
+    }))
+  });
+  const quota = client.queries.find(q => q.text.includes('vidik_store_source_snapshot_payload'));
+  assert.ok(quota, 'filtered evidence payload should be sent to the quota-controlled store');
+  const retained = JSON.parse(gunzipSync(quota.params[1]).toString('utf8'));
+  assert.deepEqual(retained, {
+    releases: [{ id: 'R-1', tender: { title: 'Road repair', description: 'Public works' }, supplier: { name: 'Public Supplier' } }]
+  });
+});
+
+test('oversized uncompressed snapshot is retained as metadata-only before gzip', async () => {
+  const client = makeClient([
+    { rows: [{ id: DECISION, tenant_id: TENANT, source_id: 'au-austender-ocds', retrieval_status: 'success', payload_state: 'metadata-only' }] }
+  ]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity(), maxSnapshotUncompressedBytes: 64 });
+  const result = await store.storeSourceSnapshot({
+    sourceId: 'au-austender-ocds', queryFingerprint: 'a'.repeat(64),
+    requestFingerprint: 'b'.repeat(64), retrievalStatus: 'success', adapterVersion: '1',
+    payload: Buffer.from(JSON.stringify({ releases: [{ title: 'x'.repeat(100) }] }))
+  });
+  assert.equal(result.payloadStored, false);
+  assert.equal(result.rejectionReason, 'snapshot-payload-too-large');
+  assert.equal(result.compressedBytes, 0, 'oversized content must not be compressed');
+  const insert = client.queries.find(q => q.text.includes('INSERT INTO vidik_source_snapshots'));
+  assert.equal(insert.params[14], 'snapshot-payload-too-large', 'the metadata row must expose the payload rejection reason');
+  assert.equal(client.queries.some(q => q.text.includes('vidik_store_source_snapshot_payload')), false);
+});
+
+test('invalid JSON and payloads with no approved fields remain metadata-only', async () => {
+  for (const [payload, expected] of [
+    [Buffer.from('not-json'), 'snapshot-payload-invalid-json'],
+    [Buffer.from(JSON.stringify({ api_response: { secret: 'x' }, headers: {} })), 'snapshot-payload-no-approved-fields']
+  ]) {
+    const client = makeClient([{ rows: [{ id: DECISION, tenant_id: TENANT, source_id: 'test', retrieval_status: 'success', payload_state: 'metadata-only' }] }]);
+    const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+    const result = await store.storeSourceSnapshot({
+      sourceId: 'test', queryFingerprint: 'a'.repeat(64), requestFingerprint: 'b'.repeat(64),
+      retrievalStatus: 'success', adapterVersion: '1', payload
+    });
+    assert.equal(result.payloadStored, false);
+    assert.equal(result.rejectionReason, expected);
+    assert.equal(client.queries.some(q => q.text.includes('vidik_store_source_snapshot_payload')), false);
+  }
+});
+
+test('snapshot uncompressed size limit rejects invalid configuration', () => {
+  assert.throws(() => createManagedPersistence({
+    pool: makePool(makeClient()), identity: identity(), maxSnapshotUncompressedBytes: 0
+  }), { code: 'invalid-snapshot-uncompressed-size-limit' });
 });
