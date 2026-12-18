@@ -1858,6 +1858,19 @@ test('hospital waiting-time discovery classifies clinical flow and capacity alte
   }
 });
 
+test('senior social-isolation discovery prioritizes community connection interventions', () => {
+  const { discoveryRecallTerms, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce social isolation among seniors';
+  const terms = discoveryRecallTerms(problem, 'community');
+  for (const term of ['social prescribing','befriending service','community connector program','senior centre activities']) {
+    assert.ok(terms.includes(term), 'senior social-connection recall should include ' + term);
+  }
+  const plan = buildDiscoveryQueryPlan(problem, 'community');
+  for (const term of ['social prescribing','befriending service','community connector program']) {
+    assert.ok(plan.some(item => item.query.includes(term)), 'bounded query plan should retain ' + term);
+  }
+});
+
 test('delivery-delay discovery expands beyond routing into resilience and financing alternatives', () => {
   const problem = 'reduce delivery delays';
   const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
