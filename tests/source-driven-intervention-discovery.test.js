@@ -157,6 +157,22 @@ test('family classification covers the validated school, logistics, and procurem
   }
 });
 
+test('domain inference uses whole terms so bushfire and small business do not become bus mobility problems', () => {
+  const smoke = inferWorkspaceDomains('reduce bushfire smoke exposure', 'municipal');
+  assert.ok(smoke.includes('climate'));
+  assert.ok(!smoke.includes('mobility'));
+  assert.ok(!expectedInterventionFamilies('reduce bushfire smoke exposure', 'municipal').includes('mobility-safety'));
+
+  const business = inferWorkspaceDomains('improve small business survival', 'business');
+  assert.ok(business.includes('economic'));
+  assert.ok(!business.includes('mobility'));
+  assert.ok(!expectedInterventionFamilies('improve small business survival', 'business').includes('mobility-safety'));
+
+  const transit = inferWorkspaceDomains('improve bus service reliability', 'municipal');
+  assert.ok(transit.includes('mobility'), 'a real bus-service problem must still activate mobility');
+  assert.ok(expectedInterventionFamilies('improve bus service reliability', 'municipal').includes('mobility-safety'));
+});
+
 test('domain inference does not mistake generic delays for mobility or childcare for health services', () => {
   const construction = inferWorkspaceDomains('reduce construction permitting delays', 'municipal');
   assert.ok(construction.includes('governance'));
