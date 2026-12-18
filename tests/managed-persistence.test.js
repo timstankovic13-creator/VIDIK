@@ -198,3 +198,22 @@ test('snapshot uncompressed size limit rejects invalid configuration', () => {
     pool: makePool(makeClient()), identity: identity(), maxSnapshotUncompressedBytes: 0
   }), { code: 'invalid-snapshot-uncompressed-size-limit' });
 });
+
+test('snapshot URLs drop credential-bearing query parameters and fragments', async () => {
+  const client = makeClient([
+    { rows: [{ id: DECISION, tenant_id: TENANT, source_id: 'test', retrieval_status: 'success', payload_state: 'metadata-only' }] },
+    { rows: [{ stored: true }] }
+  ]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await store.storeSourceSnapshot({
+    sourceId: 'test', queryFingerprint: 'a'.repeat(64), requestFingerprint: 'b'.repeat(64),
+    retrievalStatus: 'success', adapterVersion: '1',
+    payload: Buffer.from(JSON.stringify({
+      title: 'Evidence record',
+      url: 'https://evidence.example.org/item?id=123&access_token=do-not-retain&signature=private&view=full#fragment'
+    }))
+  });
+  const quota = client.queries.find(q => q.text.includes('vidik_store_source_snapshot_payload'));
+  const retained = JSON.parse(gunzipSync(quota.params[1]).toString('utf8'));
+  assert.equal(retained.url, 'https://evidence.example.org/item?id=123&view=full');
+});
