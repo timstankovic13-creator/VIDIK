@@ -11,6 +11,7 @@ const { createManagedPersistence, withTenantTransaction, sha256 } = require('../
 const { SOURCE_REGISTRY } = require('../js/source-registry');
 const coreRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'core-works');
 const pubmedRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'pubmed-eutils');
+const openAireRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
 
 const DATABASE_URL = process.env.VIDIK_TEST_DATABASE_URL;
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
@@ -205,10 +206,10 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
       `SELECT source_id, jurisdiction, domain, access_method, endpoint_origin, license,
               auth_requirement, auth_reference, rate_limit_min_interval_ms, enabled
        FROM vidik_source_catalogue
-       WHERE source_id IN ('core-works', 'pubmed-eutils')
+       WHERE source_id IN ('core-works', 'pubmed-eutils', 'openaire-graph')
        ORDER BY source_id`
     );
-    assert.equal(providerRows.rows.length, 2, 'live PostgreSQL migration must persist both CORE and PubMed catalogue records');
+    assert.equal(providerRows.rows.length, 3, 'live PostgreSQL migration must persist CORE, PubMed and OpenAIRE catalogue records');
     const coreRow = providerRows.rows.find(row => row.source_id === 'core-works');
     assert.ok(coreRow, 'CORE catalogue row must exist in PostgreSQL');
     assert.equal(coreRow.jurisdiction, 'international');
@@ -231,6 +232,12 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     assert.equal(pubmedRow.auth_reference, null);
     assert.equal(Number(pubmedRow.rate_limit_min_interval_ms), 1000);
     assert.equal(pubmedRow.enabled, true);
+    const openAireRow = providerRows.rows.find(row => row.source_id === 'openaire-graph');
+    assert.ok(openAireRow, 'OpenAIRE catalogue row must exist in PostgreSQL');
+    assert.equal(openAireRow.access_method, openAireRuntime.accessMethod);
+    assert.equal(openAireRow.endpoint_origin, 'https://api.openaire.eu');
+    assert.equal(Number(openAireRow.rate_limit_min_interval_ms), 60000);
+    assert.equal(openAireRow.enabled, true);
 
     const persistedSnapshot = await snapshotStore.storeSourceSnapshot({
       sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
