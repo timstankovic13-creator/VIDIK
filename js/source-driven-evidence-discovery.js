@@ -2,10 +2,12 @@
 
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
 const { SOURCE_REGISTRY } = require('./source-registry');
-const EVIDENCE_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils', 'crossref-works']);
+const EVIDENCE_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils', 'crossref-works', 'europe-pmc', 'openaire-graph']);
 const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
   'openalex-works': 'open-literature-index',
+  'openaire-graph': 'open-literature-index',
   'pubmed-eutils': 'biomedical-index',
+  'europe-pmc': 'biomedical-index',
   'crossref-works': 'bibliographic-metadata-index'
 });
 const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils']);
@@ -93,7 +95,31 @@ function extractPubmedAbstracts(xml) {
   }
   return out;
 }
-function buildEvidenceSearchUrl(source, query) { if (!source || !EVIDENCE_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-evidence-source'); const url = new URL(source.url); if (source.sourceId === 'crossref-works' && process.env.CROSSREF_MAILTO) url.searchParams.set('mailto', process.env.CROSSREF_MAILTO); if (source.sourceId === 'pubmed-eutils') { url.searchParams.set('term', query); url.searchParams.set('retmode', 'json'); } else if (source.sourceId === 'crossref-works') { url.searchParams.set('query.bibliographic', query); url.searchParams.set('rows', '20'); url.searchParams.set('select', 'DOI,title,abstract,type,published,URL'); } else url.searchParams.set('search', query); return url.toString(); }
+function buildEvidenceSearchUrl(source, query) {
+  if (!source || !EVIDENCE_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-evidence-source');
+  const url = new URL(source.url);
+  if (source.sourceId === 'crossref-works' && process.env.CROSSREF_MAILTO) url.searchParams.set('mailto', process.env.CROSSREF_MAILTO);
+  if (source.sourceId === 'pubmed-eutils') {
+    url.searchParams.set('term', query);
+    url.searchParams.set('retmode', 'json');
+  } else if (source.sourceId === 'crossref-works') {
+    url.searchParams.set('query.bibliographic', query);
+    url.searchParams.set('rows', '20');
+    url.searchParams.set('select', 'DOI,title,abstract,type,published,URL');
+  } else if (source.sourceId === 'europe-pmc') {
+    url.searchParams.set('query', query);
+    url.searchParams.set('format', 'json');
+    url.searchParams.set('resultType', 'core');
+    url.searchParams.set('pageSize', '20');
+  } else if (source.sourceId === 'openaire-graph') {
+    url.searchParams.set('search', query);
+    url.searchParams.set('type', 'publication');
+    url.searchParams.set('page', '1');
+    url.searchParams.set('pageSize', '20');
+    url.searchParams.set('format', 'json');
+  } else url.searchParams.set('search', query);
+  return url.toString();
+}
 function canonicalEvidenceSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceIsAuthoritative(source) {
   const canonical = canonicalEvidenceSource(source);
@@ -193,6 +219,52 @@ function openAlexAbstractText(row) {
   return terms.sort((a, b) => a[0] - b[0]).map(([, word]) => word).join(' ').trim();
 }
 function extractEvidenceLeads(payload, source, candidate, problem) {
+  if (source.sourceId === 'europe-pmc') {
+    const rows = Array.isArray(payload?.resultList?.result) ? payload.resultList.result : [];
+    return rows.slice(0, 20).map(row => {
+      const title = String(row.title || '').trim();
+      const abstract = String(row.abstractText || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const searchable = `${title} ${abstract}`.trim();
+      const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
+      const externalId = row.doi || row.pmid || row.id || null;
+      return {
+        id: `evidence:${source.sourceId}:${externalId || title}`,
+        candidateId: candidate.id, problem, sourceId: source.sourceId,
+        sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId],
+        sourceRole: 'supporting-literature-index',
+        sourceType: 'biomedical-literature-aggregator',
+        title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
+        relevanceStatus,
+        provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId, contentBasis: abstract ? 'title-and-abstract' : 'title-only', recordSource: row.source || null }
+      };
+    }).filter(row => row.title && Boolean(row.relevanceStatus));
+  }
+  if (source.sourceId === 'openaire-graph') {
+    const rows = Array.isArray(payload?.results) ? payload.results
+      : Array.isArray(payload?.result?.results) ? payload.result.results
+      : Array.isArray(payload?.resultList?.result) ? payload.resultList.result
+      : [];
+    return rows.slice(0, 20).map(row => {
+      const titleValue = row.title || row.metadata?.title || row.mainTitle || '';
+      const title = String(Array.isArray(titleValue) ? (titleValue[0]?.value || titleValue[0] || '') : (titleValue?.value || titleValue)).trim();
+      const abstract = String(row.description || row.abstract || row.metadata?.description || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const searchable = `${title} ${abstract}`.trim();
+      const pids = Array.isArray(row.pids) ? row.pids : [];
+      const doi = row.doi || pids.find(pid => String(pid.scheme || '').toLowerCase() === 'doi')?.value || null;
+      const externalId = doi || row.id || row.openaireId || null;
+      const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
+      return {
+        id: `evidence:${source.sourceId}:${externalId || title}`,
+        candidateId: candidate.id, problem, sourceId: source.sourceId,
+        sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId],
+        sourceRole: 'supporting-literature-index',
+        sourceType: 'open-literature-aggregator',
+        title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
+        relevanceStatus,
+        provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId, contentBasis: abstract ? 'title-and-abstract' : 'title-only' }
+      };
+    }).filter(row => row.title && Boolean(row.relevanceStatus));
+  }
   if (source.sourceId === 'crossref-works') {
     const rows = Array.isArray(payload?.message?.items) ? payload.message.items : [];
     return rows.slice(0, 20).map(row => {
@@ -214,7 +286,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
   }
   if (source.sourceId === 'openalex-works') {
     const rows = Array.isArray(payload?.results) ? payload.results : [];
-    return rows.slice(0, 20).map(row => { const title = String(row.display_name || row.title || '').trim(); const abstract = openAlexAbstractText(row); const searchable = `${title} ${abstract}`.trim(); const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem); return { id: `evidence:${source.sourceId}:${row.id || row.doi || row.display_name || row.title}`, candidateId: candidate.id, problem, sourceId: source.sourceId, sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId], sourceRole: 'causal-research-index', sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId], sourceRole: 'causal-research-index', sourceType: 'independent-causal-research', title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false, relevanceStatus, provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: row.id || row.doi || null, contentBasis: abstract ? 'title-and-abstract' : 'title-only' } }; }).filter(row => row.title && Boolean(row.relevanceStatus));
+    return rows.slice(0, 20).map(row => { const title = String(row.display_name || row.title || '').trim(); const abstract = openAlexAbstractText(row); const searchable = `${title} ${abstract}`.trim(); const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem); return { id: `evidence:${source.sourceId}:${row.id || row.doi || row.display_name || row.title}`, candidateId: candidate.id, problem, sourceId: source.sourceId, sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId], sourceRole: 'causal-research-index', sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId], sourceRole: 'causal-research-index', sourceType: 'independent-causal-research', title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false, relevanceStatus, provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: row.doi || row.id || null, contentBasis: abstract ? 'title-and-abstract' : 'title-only' } }; }).filter(row => row.title && Boolean(row.relevanceStatus));
   }
   const ids = Array.isArray(payload?.esearchresult?.idlist) ? payload.esearchresult.idlist : [];
   const summaries = payload?._vidikSummaries || {}; const abstracts = payload?._vidikAbstracts || {};
@@ -225,13 +297,37 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
   }).filter(Boolean);
 }
 function sanitizeEvidenceLead(lead) { const safe = { ...lead }; for (const key of ['effect','causalEffect','estimatedImpact','effectSize','recommendationEligible','recommendation','productionEffect']) delete safe[key]; safe.evidenceLeadOnly = true; safe.causalEffectImported = false; return safe; }
-function deduplicateEvidenceLeads(leads = []) { const seen = new Map(); for (const lead of leads) { const safe = sanitizeEvidenceLead(lead); const key = String(safe.id || '').toLowerCase(); if (!key) continue; const existing = seen.get(key); if (!existing) seen.set(key, { ...safe, sourceIds: [safe.sourceId] }); else existing.sourceIds = [...new Set([...existing.sourceIds, safe.sourceId])]; } return [...seen.values()]; }
+function evidenceLeadIdentityKey(lead) {
+  const externalId = String(lead?.provenance?.externalId || '').trim();
+  const doi = externalId.match(/10\\.\\d{4,9}\\/.+/i)?.[0] || externalId.match(/doi\\.org\\/(10\\.\\d{4,9}\\/.+)/i)?.[1] || null;
+  if (doi) return 'doi:' + doi.toLowerCase().replace(/[.,;]+$/, '');
+  if (['pubmed-eutils', 'europe-pmc'].includes(lead?.sourceId) && externalId) return 'pmid:' + externalId.toLowerCase();
+  return String(lead?.id || '').toLowerCase();
+}
+function deduplicateEvidenceLeads(leads = []) {
+  const seen = new Map();
+  for (const lead of leads) {
+    const safe = sanitizeEvidenceLead(lead);
+    const key = evidenceLeadIdentityKey(safe);
+    if (!key) continue;
+    const existing = seen.get(key);
+    if (!existing) {
+      seen.set(key, { ...safe, sourceIds: [safe.sourceId], sourceProvenance: [{ sourceId: safe.sourceId, provenance: safe.provenance || null }] });
+    } else {
+      existing.sourceIds = [...new Set([...existing.sourceIds, safe.sourceId])];
+      if (!existing.sourceProvenance.some(item => item.sourceId === safe.sourceId)) existing.sourceProvenance.push({ sourceId: safe.sourceId, provenance: safe.provenance || null });
+      if ((!existing.provenance?.contentBasis || existing.provenance.contentBasis === 'title-only') && safe.provenance?.contentBasis === 'title-and-abstract') existing.provenance = safe.provenance;
+    }
+  }
+  return [...seen.values()];
+}
 function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], requiredEvidence = ['causal','implementation','cost','equity'] } = {}) {
   const usable = sourceSearches.filter(search => search.status !== 'search-failed'); const failed = sourceSearches.filter(search => search.status === 'search-failed'); const uniqueLeads = deduplicateEvidenceLeads(evidenceLeads);
   const relevantLeads = uniqueLeads.filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified');
-  const independentSourceCount = new Set(relevantLeads.map(lead => lead.sourceId)).size;
-  const independentSourceFamilyCount = new Set(relevantLeads.map(lead => lead.sourceFamily || EVIDENCE_SOURCE_FAMILIES[lead.sourceId] || lead.sourceId)).size;
-  const causalSourceCount = new Set(relevantLeads.filter(lead => EVIDENCE_CAUSAL_SOURCE_IDS.has(lead.sourceId)).map(lead => lead.sourceId)).size;
+  const contributingSourceIds = lead => lead.sourceIds || [lead.sourceId];
+  const independentSourceCount = new Set(relevantLeads.flatMap(contributingSourceIds)).size;
+  const independentSourceFamilyCount = new Set(relevantLeads.flatMap(lead => contributingSourceIds(lead).map(sourceId => EVIDENCE_SOURCE_FAMILIES[sourceId] || sourceId))).size;
+  const causalSourceCount = new Set(relevantLeads.flatMap(contributingSourceIds).filter(sourceId => EVIDENCE_CAUSAL_SOURCE_IDS.has(sourceId))).size;
   // Crossref can improve provider diversity and recall, but it is a bibliographic
   // metadata index, not causal identification. Completion therefore requires at
   // least one causal provider plus two independent provider families.
@@ -322,7 +418,19 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   }
   const evidenceLeads = deduplicateEvidenceLeads(rawLeads);
   const sufficiency = assessEvidenceSufficiency({ sourceSearches: searches, evidenceLeads, requiredEvidence: candidate.requiredEvidence || ['causal','implementation','cost','equity'] });
-  const sourceDiagnostics = Object.fromEntries(selected.map(source => [source.sourceId, { sourceFamily:EVIDENCE_SOURCE_FAMILIES[source.sourceId] || source.sourceId, sourceRole:EVIDENCE_CAUSAL_SOURCE_IDS.has(source.sourceId)?'causal-research-index':'supporting-literature-index', attempted: searches.filter(s => s.sourceId === source.sourceId).length, failed: searches.filter(s => s.sourceId === source.sourceId && s.status === 'search-failed').length, leads: evidenceLeads.filter(l => l.sourceId === source.sourceId).length, candidateMatches: evidenceLeads.filter(l => l.sourceId === source.sourceId && ['candidate-match','verified'].includes(l.relevanceStatus)).length }]));
+  const sourceDiagnostics = Object.fromEntries(selected.map(source => {
+    const providerLeads = evidenceLeads.filter(lead => (lead.sourceIds || [lead.sourceId]).includes(source.sourceId));
+    return [source.sourceId, {
+      sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId] || source.sourceId,
+      sourceRole: EVIDENCE_CAUSAL_SOURCE_IDS.has(source.sourceId) ? 'causal-research-index' : 'supporting-literature-index',
+      attempted: searches.filter(search => search.sourceId === source.sourceId).length,
+      failed: searches.filter(search => search.sourceId === source.sourceId && search.status === 'search-failed').length,
+      rawLeads: rawLeads.filter(lead => lead.sourceId === source.sourceId).length,
+      uniqueLeads: providerLeads.length,
+      candidateMatches: providerLeads.filter(lead => ['candidate-match','verified'].includes(lead.relevanceStatus)).length,
+      duplicatesMerged: Math.max(0, rawLeads.filter(lead => lead.sourceId === source.sourceId).length - providerLeads.length)
+    }];
+  }));
   return { schemaVersion: 'vidik.source-driven-evidence-discovery.v5', problem, candidateId: candidate.id, query, diversifiedQueries, sourceDiagnostics, sourceSearches: searches, evidenceLeads, evidenceSufficiency: sufficiency, evidenceComplete: sufficiency.evidenceComplete === true, recommendationEligible: false, effectsImported: false, discoveryHash: sha256({ problem, candidateId: candidate.id, searches, evidenceLeads }) };
 }
 async function discoverCandidateUniverseEvidence({ problem, candidates = [], sources = null, fetchImpl, now = new Date(), rows = 10, maxCandidates = 3, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE, runCandidate = (_candidate, callback) => callback(), providerRequestSlot, signal } = {}) {
