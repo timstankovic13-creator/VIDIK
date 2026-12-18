@@ -35,24 +35,41 @@ const APPROVED_SNAPSHOT_FIELDS = new Set([
 ]);
 const SENSITIVE_SNAPSHOT_FIELD = /(?:authorization|cookie|credential|password|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|email|phone|contact|address)/i;
 
-function sanitizeSnapshotEvidence(value, depth = 0, budget = { nodes: 0 }) {
+function sanitizeSnapshotEvidence(value, depth = 0, budget = { nodes: 0 }, fieldName = null) {
   if (depth > 12) fail('snapshot-payload-depth-limit');
   budget.nodes += 1;
   if (budget.nodes > 20000) fail('snapshot-payload-complexity-limit');
   if (Array.isArray(value)) {
-    return value.slice(0, 5000).map(item => sanitizeSnapshotEvidence(item, depth + 1, budget))
+    return value.slice(0, 5000).map(item => sanitizeSnapshotEvidence(item, depth + 1, budget, fieldName))
       .filter(item => item !== undefined);
   }
   if (value && typeof value === 'object') {
     const clean = {};
     for (const [key, item] of Object.entries(value)) {
       if (!APPROVED_SNAPSHOT_FIELDS.has(key) || SENSITIVE_SNAPSHOT_FIELD.test(key)) continue;
-      const safe = sanitizeSnapshotEvidence(item, depth + 1, budget);
+      const safe = sanitizeSnapshotEvidence(item, depth + 1, budget, key);
       if (safe !== undefined) clean[key] = safe;
     }
     return clean;
   }
-  if (typeof value === 'string') return value.length <= 20000 ? value : undefined;
+  if (typeof value === 'string') {
+    if (value.length > 20000) return undefined;
+    if (fieldName === 'url' || fieldName === 'uri') {
+      try {
+        const parsed = new URL(value);
+        for (const key of [...parsed.searchParams.keys()]) {
+          if (/(?:authorization|credential|password|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|signature|^sig$)/i.test(key)) {
+            parsed.searchParams.delete(key);
+          }
+        }
+        parsed.hash = '';
+        return parsed.toString();
+      } catch {
+        return undefined;
+      }
+    }
+    return value;
+  }
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value === 'boolean' || value === null) return value;
   return undefined;
