@@ -1574,3 +1574,49 @@ test('CORE retrieval requires approved commercial access and sends its API key a
     else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
   }
 });
+
+test('PubMed biomedical fallback uses bounded global E-utilities search and extracts abstracts without promoting effects', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'pubmed-eutils');
+  assert.equal(source.jurisdiction, 'international', 'PubMed indexes international literature, not only US studies');
+  const url = new URL(mod.buildPubMedInterventionSearchUrl(source, 'opioid treatment retention', { rows: 500 }));
+  assert.equal(url.searchParams.get('db'), 'pubmed');
+  assert.equal(url.searchParams.get('retmode'), 'json');
+  assert.equal(url.searchParams.get('retmax'), '30');
+  assert.equal(url.searchParams.get('tool'), 'VIDIK');
+  const normalized = mod.normalizePubMedXml(`<?xml version="1.0"?><PubmedArticle><MedlineCitation><PMID>12345</PMID><Article><ArticleTitle>Community treatment and opioid recovery outcomes</ArticleTitle><Abstract><AbstractText Label="BACKGROUND">This study evaluates community treatment retention and recovery support.</AbstractText><AbstractText Label="METHODS">A controlled evaluation.</AbstractText></Abstract></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="doi">10.1234/pubmed</ArticleId></ArticleIdList></PubmedData></PubmedArticle>`);
+  assert.equal(normalized.results.length, 1);
+  assert.equal(normalized.results[0].id, '12345');
+  assert.match(normalized.results[0].abstract_text, /controlled evaluation/);
+  assert.equal(normalized.results[0].doi, '10.1234/pubmed');
+  assert.equal(Object.hasOwn(normalized.results[0], 'full_text'), false);
+});
+
+test('PubMed is used only for health problems and remains jurisdiction-portable', async () => {
+  const previousKey = process.env.NCBI_API_KEY;
+  delete process.env.NCBI_API_KEY;
+  const seen = [];
+  try {
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce violent crime', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'eutils.ncbi.nlm.nih.gov') seen.push(url);
+        return mockResponse({ esearchresult: { idlist: [] } });
+      }
+    });
+    assert.equal(seen.length, 0, 'non-health problems must not trigger biomedical-only PubMed calls');
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce opioid overdose deaths', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'eutils.ncbi.nlm.nih.gov') seen.push(url);
+        return mockResponse({ esearchresult: { idlist: [] } });
+      }
+    });
+    assert.ok(seen.length > 0, 'PubMed should be eligible for biomedical problems in Canada');
+    assert.ok(seen.every(url => new URL(url).searchParams.get('retmode') === 'json'));
+  } finally {
+    if (previousKey === undefined) delete process.env.NCBI_API_KEY;
+    else process.env.NCBI_API_KEY = previousKey;
+  }
+});
