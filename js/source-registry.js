@@ -179,14 +179,24 @@ const SOURCE_REGISTRY = Object.freeze([
   },
   {
     sourceId: 'campbell-evidence', provider: 'Campbell Collaboration', jurisdiction: 'international',
-    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'review-index',
+    domain: 'causal-evidence', tier: 'secondary_discovery', accessMethod: 'review-index',
     url: 'https://www.campbellcollaboration.org/reviews/',
+    enabled: false,
+    evidenceUnit: 'systematic-review',
+    licensePolicy: 'article-level-cc-by-4.0-verification-required',
+    retrievalStatus: 'no-documented-stable-public-search-api',
+    disabledReason: 'Review-level discovery only; no documented stable public search API or record-level freshness contract verified. Enable only after retrieval, per-record license, and provenance checks.',
     discoveryTags: ['crime','justice','social-welfare','education','climate','disability','business','violence','health','housing','employment']
   },
   {
     sourceId: 'campbell-crime-justice', provider: 'Campbell Collaboration Crime and Justice', jurisdiction: 'international',
-    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'review-index',
+    domain: 'causal-evidence', tier: 'secondary_discovery', accessMethod: 'review-index',
     url: 'https://www.campbellcollaboration.org/crime/reviews/',
+    enabled: false,
+    evidenceUnit: 'systematic-review',
+    licensePolicy: 'article-level-cc-by-4.0-verification-required',
+    retrievalStatus: 'no-documented-stable-public-search-api',
+    disabledReason: 'Review-level discovery only; no documented stable public search API or record-level freshness contract verified. Enable only after retrieval, per-record license, and provenance checks.',
     discoveryTags: ['violent-crime','crime','policing','hot-spots','focused-deterrence','violence','public-safety','justice']
   }
 ]);

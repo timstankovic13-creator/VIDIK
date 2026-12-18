@@ -6,6 +6,7 @@ const path = require('node:path');
 const sql = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/003_source_catalogue_snapshots.sql'), 'utf8');
 const semanticScholarMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/004_semantic_scholar_source.sql'), 'utf8');
 const researchProviderMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/005_research_provider_licensing.sql'), 'utf8');
+const campbellEligibilityMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/006_disable_unverified_campbell_sources.sql'), 'utf8');
 
 function section(name, pattern, message) {
   assert.match(sql, pattern, message || name);
@@ -72,6 +73,8 @@ assert.ok(researchProviderMigration.includes("'openaire-graph'"), 'OpenAIRE lice
 assert.ok(researchProviderMigration.includes('rate_limit_min_interval_ms = 60000'), 'OpenAIRE unauthenticated rate limit must be enforced in the database catalogue');
 assert.ok(researchProviderMigration.includes('CC-BY OpenAIRE metadata'), 'OpenAIRE attribution terms must be recorded');
 assert.ok(researchProviderMigration.includes('CC0 bibliographic metadata'), 'Crossref bibliographic metadata reuse must be recorded separately from abstracts');
+
+assert.ok(campbellEligibilityMigration.includes('SET enabled = false') && campbellEligibilityMigration.includes("WHERE source_id IN ('campbell-evidence', 'campbell-crime-justice')"), 'Campbell must be disabled in the PostgreSQL runtime catalogue as well as the application registry');
 
 console.log('source-snapshot-schema-contract.test.js: PASS');
 
