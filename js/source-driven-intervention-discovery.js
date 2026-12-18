@@ -1196,7 +1196,6 @@ function buildPubMedInterventionSearchUrl(source, query, { rows = 20 } = {}) {
   url.searchParams.set('retmax', String(Math.max(1, Math.min(50, rows))));
   url.searchParams.set('sort', 'relevance');
   url.searchParams.set('tool', 'VIDIK');
-  if (process.env.NCBI_API_KEY) url.searchParams.set('api_key', process.env.NCBI_API_KEY);
   return url.toString();
 }
 function buildPubMedFetchUrl(source, ids) {
@@ -1205,7 +1204,6 @@ function buildPubMedFetchUrl(source, ids) {
   url.searchParams.set('id', ids.join(','));
   url.searchParams.set('retmode', 'xml');
   url.searchParams.set('tool', 'VIDIK');
-  if (process.env.NCBI_API_KEY) url.searchParams.set('api_key', process.env.NCBI_API_KEY);
   return url.toString();
 }
 function decodePubMedXmlText(value) {
