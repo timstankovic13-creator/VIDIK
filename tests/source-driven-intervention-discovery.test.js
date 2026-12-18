@@ -1435,7 +1435,7 @@ test('captured senior social-isolation programme records recover controlled inte
     interventionMatchesProblem('reduce social isolation among seniors', lead, 'community')
   );
   assert.ok(relevant.some(lead => /senior active living centre/i.test(lead.name)),
-    'the audited Senior Active Living Centre programme must be extracted from its description');
+    `the audited Senior Active Living Centre programme must be extracted from its description; leads=${JSON.stringify(leads.map(lead => ({name: lead.name, discoveryText: lead.discoveryText, actionable: require('../js/source-driven-intervention-discovery').isActionableInterventionTitle?.(lead.name, lead.discoveryText, {allowDescriptionSignals:true})})))}, relevant=${JSON.stringify(relevant.map(lead => lead.name))}`);
   assert.ok(relevant.some(lead => /seniors community grants/i.test(lead.name)),
     'the audited Seniors Community Grants programme must be retained as an intervention lead');
   assert.ok(!leads.some(lead => /social support, by age group/i.test(lead.name)),
