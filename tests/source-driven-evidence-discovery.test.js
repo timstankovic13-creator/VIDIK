@@ -356,6 +356,14 @@ test('Europe PMC extracts candidate-matched metadata without importing effects',
   assert.equal(rows[0].provenance.contentBasis, 'title-and-abstract');
 });
 
+test('default evidence providers remain free-first and keep slow OpenAIRE opt-in', () => {
+  assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('europe-pmc'));
+  assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('crossref-works'));
+  assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('pubmed-eutils'));
+  assert.equal(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('openaire-graph'), false,
+    'unauthenticated OpenAIRE is limited to 60 requests per hour and must not slow the default battery');
+});
+
 test('OpenAIRE aggregator overlap is not counted as an independent evidence family', () => {
   const leads = EvidenceDriven.deduplicateEvidenceLeads([
     { id: 'oa:W1', sourceId: 'openalex-works', sourceFamily: 'open-literature-index', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/shared-study' } },
@@ -371,6 +379,7 @@ test('OpenAIRE aggregator overlap is not counted as an independent evidence fami
     evidenceLeads: leads
   });
   assert.equal(result.independentSourceCount, 2, 'provider provenance remains visible');
+  assert.equal(result.independentSourceFamilyCount, 1, 'repeated aggregation of an already-deduplicated record must preserve provenance without inflating families');
   assert.equal(result.independentSourceFamilyCount, 1, 'aggregator overlap must not inflate independent family coverage');
   assert.equal(result.evidenceComplete, false);
 });
@@ -406,6 +415,8 @@ test('free providers continue when OpenAlex is rate-limited and merge duplicate 
   assert.ok(result.sourceSearches.some(item => item.sourceId === 'europe-pmc' && item.status === 'evidence-leads-found'));
   assert.ok(result.sourceSearches.some(item => item.sourceId === 'crossref-works' && item.status === 'evidence-leads-found'));
   assert.equal(result.evidenceLeads.length, 1, 'same DOI from two free providers must not double count');
+  assert.equal(result.evidenceSufficiency.independentSourceCount, 2, 'sufficiency must retain all providers after its own deduplication pass');
+  assert.equal(result.evidenceSufficiency.independentSourceFamilyCount, 2);
   assert.deepEqual(result.evidenceLeads[0].sourceIds.sort(), ['crossref-works', 'europe-pmc']);
   assert.equal(result.recommendationEligible, false);
   assert.equal(result.effectsImported, false);
