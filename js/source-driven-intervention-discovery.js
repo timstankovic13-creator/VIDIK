@@ -1643,7 +1643,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
       'development incentives', 'development fees deferral', 'public land strategy',
       'public land disposition', 'certified professional program', 'phased permitting',
       'concurrent application review', 'delegated planning approvals',
-      'pre-approved building plans', 'AI plan precheck'
+      'pre-approved building plans', 'ai plan precheck'
     ];
     const permitMechanismHit = permitMechanisms.some(term =>
       normalizeText(candidate?.name || '').toLowerCase().includes(term)
