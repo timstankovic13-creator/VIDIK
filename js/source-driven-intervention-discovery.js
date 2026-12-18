@@ -1176,7 +1176,7 @@ function buildOpenAireInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'openaire-graph') throw new Error('unsupported-openaire-intervention-source');
   const url = new URL(source.url);
   url.searchParams.set('search', String(query || '').trim());
-  url.searchParams.set('page_size', String(Math.max(1, Math.min(30, rows))));
+  url.searchParams.set('page_size', String(Math.max(1, Math.min(50, rows))));
   url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
   return url.toString();
 }
@@ -1194,7 +1194,7 @@ function buildPubMedInterventionSearchUrl(source, query, { rows = 20 } = {}) {
   const url = new URL(source.url);
   url.searchParams.set('term', String(query || '').trim());
   url.searchParams.set('retmode', 'json');
-  url.searchParams.set('retmax', String(Math.max(1, Math.min(50, rows))));
+  url.searchParams.set('retmax', String(Math.max(1, Math.min(30, rows))));
   url.searchParams.set('sort', 'relevance');
   url.searchParams.set('tool', 'VIDIK');
   return url.toString();
