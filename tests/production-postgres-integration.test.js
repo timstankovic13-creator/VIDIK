@@ -45,10 +45,8 @@ async function adminClient() {
 async function setupDatabase(admin) {
   const schema = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '001_vidik_core.sql'), 'utf8');
   const snapshots = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '003_source_catalogue_snapshots.sql'), 'utf8');
-  const openAireMigration = fs.readFileSync(path.join(__dirname, '..', 'infra', 'postgres', '007_openaire_graph_v3_access_method.sql'), 'utf8');
   await admin.query(schema);
   await admin.query(snapshots);
-  await admin.query(openAireMigration);
   await admin.query(`DROP ROLE IF EXISTS ${APP_ROLE}`);
   await admin.query(`CREATE ROLE ${APP_ROLE} LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
   await admin.query(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
