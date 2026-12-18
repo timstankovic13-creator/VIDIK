@@ -41,7 +41,7 @@ for (const [id, expectedJurisdiction, expectedAccess, expectedEnabled] of [
   const firstRow = row.split(/\n\s*,\s*\(/, 1)[0];
   assert.ok(firstRow.includes(`'${expectedJurisdiction}'`), `database jurisdiction drifted for ${id}`);
   assert.ok(firstRow.includes(`'${expectedAccess}'`), `database access method drifted for ${id}`);
-  assert.match(firstRow, new RegExp(`, ${expectedEnabled ? 'true' : 'false'}\\),?'use strict';
+  assert.match(firstRow, new RegExp(`, ${expectedEnabled ? 'true' : 'false'}\\)\\s*,?$`), `database enabled policy drifted for ${id}`);
 
 // Static drift guard: the application registry and PostgreSQL seed migration must
 // describe the same source identities. This catches additions/removals that would
