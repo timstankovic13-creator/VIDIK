@@ -1,0 +1,63 @@
+name: Snapshot Persistence Regression
+
+on:
+  push:
+    branches:
+      - feat/snapshot-payload-guardrails
+    paths:
+      - .github/workflows/snapshot-persistence-regression.yml
+      - scripts/managed-persistence.js
+      - tests/managed-persistence.test.js
+      - tests/production-postgres-integration.test.js
+      - tests/source-snapshot-schema-contract.test.js
+      - tests/source-catalogue-consistency.test.js
+      - infra/postgres/003_source_catalogue_snapshots.sql
+  pull_request:
+    branches:
+      - feat/source-catalogue-consistency-guard
+    paths:
+      - .github/workflows/snapshot-persistence-regression.yml
+      - scripts/managed-persistence.js
+      - tests/managed-persistence.test.js
+      - tests/production-postgres-integration.test.js
+      - tests/source-snapshot-schema-contract.test.js
+      - tests/source-catalogue-consistency.test.js
+      - infra/postgres/003_source_catalogue_snapshots.sql
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot-persistence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vidik_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d vidik_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      VIDIK_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vidik_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install --no-package-lock
+      - name: Focused snapshot persistence unit tests
+        run: npm run test:managed-persistence
+      - name: Snapshot schema contract
+        run: node tests/source-snapshot-schema-contract.test.js
+      - name: Source catalogue registry contracts
+        run: npm run test:source-registry
+      - name: Real PostgreSQL tenant and snapshot acceptance
+        run: node --test tests/production-postgres-integration.test.js

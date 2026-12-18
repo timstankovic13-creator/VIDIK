@@ -180,6 +180,34 @@ test('municipal education taxonomy supplies class terms for attendance and child
   const food = taxonomyTerms('evaluate interventions for food insecurity', 'municipal');
   assert.ok(food.includes('food voucher'));
   assert.ok(food.includes('community food hub'));
+
+  const researchFood = taxonomyTerms('evaluate interventions for food insecurity', 'research');
+  assert.ok(researchFood.includes('food voucher'));
+  assert.ok(researchFood.includes('community food hub'));
+  assert.ok(expectedInterventionFamilies('evaluate interventions for food insecurity', 'research').includes('food-access'));
+
+  const ruralMobility = taxonomyTerms('study interventions to improve rural mobility', 'research');
+  assert.ok(ruralMobility.includes('demand responsive transit'));
+  assert.ok(ruralMobility.includes('community transportation'));
+  assert.ok(expectedInterventionFamilies('study interventions to improve rural mobility', 'research').includes('mobility-safety'));
+});
+
+test('youth violence relevance excludes generic school attendance records', () => {
+  assert.equal(
+    interventionMatchesProblem('reduce youth violence', {
+      name: 'school attendance',
+      discoveryText: 'A study of mentoring relationship outcomes and student attendance.'
+    }, 'community'),
+    false,
+    'generic attendance language must not qualify as a youth-violence intervention'
+  );
+  for (const name of ['youth mentoring', 'credible messenger', 'safe passage', 'community violence intervention']) {
+    assert.equal(
+      interventionMatchesProblem('reduce youth violence', { name, discoveryText: name }, 'community'),
+      true,
+      name + ' should remain eligible for youth-violence discovery'
+    );
+  }
 });
 
 test('flood relevance excludes heat and smoke interventions while retaining concrete flood mechanisms', () => {
@@ -1573,4 +1601,176 @@ test('CORE retrieval requires approved commercial access and sends its API key a
     if (previousApproval === undefined) delete process.env.CORE_COMMERCIAL_USE_APPROVED;
     else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
   }
+});
+
+test('PubMed biomedical fallback uses bounded global E-utilities search and extracts abstracts without promoting effects', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'pubmed-eutils');
+  assert.equal(source.jurisdiction, 'international', 'PubMed indexes international literature, not only US studies');
+  const url = new URL(mod.buildPubMedInterventionSearchUrl(source, 'opioid treatment retention', { rows: 500 }));
+  assert.equal(url.searchParams.get('db'), 'pubmed');
+  assert.equal(url.searchParams.get('retmode'), 'json');
+  assert.equal(url.searchParams.get('retmax'), '30');
+  assert.equal(url.searchParams.get('tool'), 'VIDIK');
+  const normalized = mod.normalizePubMedXml(`<?xml version="1.0"?><PubmedArticle><MedlineCitation><PMID>12345</PMID><Article><ArticleTitle>Community treatment and opioid recovery outcomes</ArticleTitle><Abstract><AbstractText Label="BACKGROUND">This study evaluates community treatment retention and recovery support.</AbstractText><AbstractText Label="METHODS">A controlled evaluation.</AbstractText></Abstract></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="doi">10.1234/pubmed</ArticleId></ArticleIdList></PubmedData></PubmedArticle>`);
+  assert.equal(normalized.results.length, 1);
+  assert.equal(normalized.results[0].id, '12345');
+  assert.match(normalized.results[0].abstract_text, /controlled evaluation/);
+  assert.equal(normalized.results[0].doi, '10.1234/pubmed');
+  assert.equal(Object.hasOwn(normalized.results[0], 'full_text'), false);
+});
+
+test('PubMed is used only for health problems and remains jurisdiction-portable', async () => {
+  const previousKey = process.env.NCBI_API_KEY;
+  delete process.env.NCBI_API_KEY;
+  const seen = [];
+  try {
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce violent crime', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'eutils.ncbi.nlm.nih.gov') seen.push(url);
+        return mockResponse({ esearchresult: { idlist: [] } });
+      }
+    });
+    assert.equal(seen.length, 0, 'non-health problems must not trigger biomedical-only PubMed calls');
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce opioid overdose deaths', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'eutils.ncbi.nlm.nih.gov') seen.push(url);
+        return mockResponse({ esearchresult: { idlist: [] } });
+      }
+    });
+    assert.ok(seen.length > 0, 'PubMed should be eligible for biomedical problems in Canada');
+    assert.ok(seen.every(url => new URL(url).searchParams.get('retmode') === 'json'));
+  } finally {
+    if (previousKey === undefined) delete process.env.NCBI_API_KEY;
+    else process.env.NCBI_API_KEY = previousKey;
+  }
+});
+
+
+test('targeted discovery pivots cover congestion, permitting, eviction, and research food gaps', () => {
+  const { discoveryRecallTerms } = require('../js/source-driven-intervention-discovery');
+  const congestion = discoveryRecallTerms('reduce traffic congestion', 'municipal');
+  for (const term of ['congestion pricing', 'road pricing', 'parking pricing', 'intersection redesign']) {
+    assert.ok(congestion.includes(term), 'congestion recall must include ' + term);
+  }
+
+  const permitting = discoveryRecallTerms('reduce construction permitting delays', 'municipal');
+  for (const term of ['integrated case management', 'parallel permitting review', 'infrastructure sequencing', 'infrastructure coordination', 'development fee deferral', 'permit fee deferral', 'public land strategy']) {
+    assert.ok(permitting.includes(term), 'permitting recall must include ' + term);
+  }
+
+  const eviction = discoveryRecallTerms('reduce eviction filings', 'municipal');
+  for (const term of ['rent bank', 'tenant legal assistance', 'eviction mediation']) {
+    assert.ok(eviction.includes(term), 'eviction recall must include ' + term);
+  }
+
+  const researchFood = discoveryRecallTerms('evaluate interventions for food insecurity', 'research');
+  for (const term of ['income supplementation', 'school meal program', 'grocery subsidy']) {
+    assert.ok(researchFood.includes(term), 'research food recall must include ' + term);
+  }
+});
+
+test('distinct intervention families recognize congestion pricing, permit levers, and rent banks', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily('congestion pricing').includes('economic-support'));
+  assert.ok(inferInterventionFamily('permit fee deferral').includes('regulatory'));
+  assert.ok(inferInterventionFamily('permit fee deferral').includes('economic-support'));
+  assert.ok(inferInterventionFamily('permit infrastructure sequencing').includes('infrastructure'));
+  assert.ok(inferInterventionFamily('rent bank').includes('economic-support'));
+});
+
+test('construction-permitting discovery admits complementary land-use, infrastructure, incentive, fee, and public-land interventions', () => {
+  const { discoveryRecallTerms, interventionClassCoverage } = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce construction permitting delays';
+  const recall = discoveryRecallTerms(problem, 'municipal');
+  for (const term of ['zoning reform', 'infrastructure sequencing', 'development incentives', 'development fees deferral', 'public land strategy',
+    'certified professional program', 'phased permitting', 'concurrent application review',
+    'delegated planning approvals', 'pre-approved building plans', 'AI plan precheck']) {
+    assert.ok(recall.includes(term), 'construction-permitting recall must include ' + term);
+  }
+
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily('phased permitting').includes('regulatory'));
+  assert.ok(inferInterventionFamily('concurrent application review').includes('infrastructure'));
+  assert.ok(inferInterventionFamily('delegated planning approvals').includes('regulatory'));
+
+  const verifiedMunicipalPractices = [
+    'certified professional program',
+    'phased permitting program',
+    'concurrent application review program',
+    'delegated planning approvals program',
+    'pre-approved building plans program',
+    'AI plan precheck program'
+  ];
+  for (const name of verifiedMunicipalPractices) {
+    assert.equal(interventionMatchesProblem(problem, {
+      name,
+      discoveryText: 'A municipal development approvals practice designed to shorten construction permit review times.'
+    }, 'municipal'), true, name + ' must remain eligible when a source record supports it');
+  }
+
+  const titles = [
+    'zoning reform program',
+    'development standards reform program',
+    'permit process redesign program',
+    'infrastructure sequencing program',
+    'development incentives program',
+    'development fees deferral program',
+    'public land strategy program',
+  ];
+  for (const name of titles) {
+    assert.equal(interventionMatchesProblem(problem, {
+      name,
+      discoveryText: 'A municipal intervention designed to shorten construction approval delays.'
+    }, 'municipal'), true, name + ' must remain relevant to construction permitting');
+  }
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'transit frequency',
+    discoveryText: 'A transport programme with no permit-processing mechanism.'
+  }, 'municipal'), false, 'unrelated mobility options must remain excluded');
+
+  const coverage = interventionClassCoverage(problem, 'municipal', titles.map(name => ({ name })));
+  assert.deepEqual(coverage.missingClasses, [], 'the distinct municipal permitting levers should cover the expected governance classes');
+});
+
+test('affordable-housing discovery includes community ownership and shared-equity delivery models', () => {
+  const { discoveryRecallTerms, interventionClassCoverage, inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const problem = 'increase access to affordable housing';
+  const recall = discoveryRecallTerms(problem, 'community');
+  for (const term of [
+    'community land trust housing development',
+    'community land trust acquisition',
+    'shared-equity homeownership',
+    'permanently affordable housing development',
+    'community-owned affordable housing',
+    'limited-equity cooperative housing',
+    'community land trust',
+    'housing cooperative',
+    'shared equity housing'
+  ]) {
+    assert.ok(recall.includes(term), 'affordable-housing recall must include ' + term);
+  }
+
+  const candidate = {
+    name: 'community land trust housing development program',
+    discoveryText: 'A community-owned shared-equity model that acquires land and keeps homes permanently affordable.'
+  };
+  assert.equal(interventionMatchesProblem(problem, candidate, 'community'), true);
+  assert.ok(inferInterventionFamily(candidate.name).includes('housing'));
+  const coverage = interventionClassCoverage(problem, 'community', [candidate]);
+  assert.ok(coverage.representedClasses.includes('community land trust'));
+});
+
+test('research food-security topic records are not treated as interventions', () => {
+  assert.equal(interventionMatchesProblem('evaluate interventions for food insecurity', {
+    name: 'food insecurity',
+    discoveryText: 'Food security in London: headline findings from the Survey of Londoners.'
+  }, 'research'), false);
+  assert.equal(interventionMatchesProblem('evaluate interventions for food insecurity', {
+    name: 'food voucher program',
+    discoveryText: 'A targeted food voucher program for low-income households.'
+  }, 'research'), true);
 });

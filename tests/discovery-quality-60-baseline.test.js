@@ -152,8 +152,12 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 8, timeout: 25 * 60 * 1000 }, async (t) => {
-  const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem], index) => {
+// Keep the canonical battery at four concurrent cases: eight simultaneous cases
+// create an artificial Crossref request queue that can exceed each case's 4-minute
+// deadline, unlike normal single-decision production traffic. All 60 cases and every
+// per-case quality assertion remain mandatory; only benchmark contention is bounded.
+test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 4, timeout: 25 * 60 * 1000 }, async (t) => {
+  const results = await mapWithConcurrency(BASELINE_60, 4, async ([workspace, jurisdiction, problem], index) => {
     let result;
     await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
       const fetchImpl = globalThis.fetch;

@@ -143,11 +143,12 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['research','literature','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','health','housing','environment','employment','education','business','mobility','climate','accessibility','procurement']
   },
   {
-    sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'US',
+    sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'eutils-api',
     url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=',
     requestIntervalMs: 1000,
-    discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','housing','violence','employment','education']
+    licensePolicy: 'public bibliographic metadata; abstracts subject to NLM/record-level reuse terms',
+    discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','disease','patient','medical','healthcare','addiction','substance-use','overdose']
   },
   {
     sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international',
@@ -166,7 +167,7 @@ const SOURCE_REGISTRY = Object.freeze([
   },
   {
     sourceId: 'europe-pmc', provider: 'Europe PMC', jurisdiction: 'international',
-    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'rest-literature-search-api',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'rest-literature-search-api', requestIntervalMs: 1000,
     url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
     discoveryTags: ['research','clinical','health','mental-health','opioid','public-health','hospital','patient','disability','accessibility','implementation']
   },
