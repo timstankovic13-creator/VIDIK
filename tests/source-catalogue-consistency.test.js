@@ -33,7 +33,7 @@ for (const [id, jurisdiction, accessMethod, enabled] of [
   assert.ok(row, `database seed missing row for ${id}`);
   assert.ok(row.includes(`'${jurisdiction}'`), `database jurisdiction drifted for ${id}`);
   assert.ok(row.includes(`'${accessMethod}'`), `database access method drifted for ${id}`);
-  assert.match(row, new RegExp(`, ${enabled ? 'true' : 'false'}\\\\),?$`),
+  assert.ok(row.trimEnd().endsWith(enabled ? 'true),' : 'false),'),
     `database enabled policy drifted for ${id}`);
 }
 
