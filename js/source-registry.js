@@ -135,6 +135,14 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['research','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','hot-spots','focused-deterrence','health','housing','environment','employment','education','business']
   },
   {
+    sourceId: 'core-works', provider: 'CORE Open Access Research Aggregator', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'core-v3-works-search-api',
+    url: 'https://api.core.ac.uk/v3/search/works/',
+    requestIntervalMs: 2000,
+    licensePolicy: 'commercial-approval-required; per-record content terms apply',
+    discoveryTags: ['research','literature','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','health','housing','environment','employment','education','business','mobility','climate','accessibility','procurement']
+  },
+  {
     sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'US',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'eutils-api',
     url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=',
