@@ -74,7 +74,7 @@ assert.ok(researchProviderMigration.includes('rate_limit_min_interval_ms = 60000
 assert.ok(researchProviderMigration.includes('CC-BY OpenAIRE metadata'), 'OpenAIRE attribution terms must be recorded');
 assert.ok(researchProviderMigration.includes('CC0 bibliographic metadata'), 'Crossref bibliographic metadata reuse must be recorded separately from abstracts');
 
-assert.match(campbellEligibilityMigration, /SET enabled = false[\\s\\S]*WHERE source_id IN \\('campbell-evidence', 'campbell-crime-justice'\\)/, 'Campbell must be disabled in the PostgreSQL runtime catalogue as well as the application registry');
+assert.ok(campbellEligibilityMigration.includes('SET enabled = false') && campbellEligibilityMigration.includes("WHERE source_id IN ('campbell-evidence', 'campbell-crime-justice')"), 'Campbell must be disabled in the PostgreSQL runtime catalogue as well as the application registry');
 
 console.log('source-snapshot-schema-contract.test.js: PASS');
 
