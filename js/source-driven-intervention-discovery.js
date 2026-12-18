@@ -1888,7 +1888,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             if (source.sourceId === 'pubmed-eutils') {
               if (payload.format !== 'json') throw new Error('pubmed-esearch-response-not-json');
               const ids = payload.value?.esearchresult?.idlist;
-              if (!Array.isArray(ids) || ids.length === 0) payload = { format: 'json', value: { results: [] } };
+              if (!Array.isArray(ids) || ids.length === 0) payload = { format: 'pubmed-xml', value: '' };
               else {
                 const fetchUrl = buildPubMedFetchUrl(source, ids.slice(0, 30));
                 pubmedRetrieval = await retrieveEvidenceWithRetry({ ...source, url: fetchUrl }, { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
