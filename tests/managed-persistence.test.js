@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 // Snapshot retention is intentionally allowlist-only and bounded before compression.
 // Regressions cover metadata-only fallback so rejected payloads do not disappear silently.
-const { gunzipSync } = require('node:zlib');
+const { gunzipSync, gzipSync } = require('node:zlib');
+const crypto = require('node:crypto');
 const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
 
 const TENANT = '11111111-1111-4111-8111-111111111111';
@@ -216,4 +217,37 @@ test('snapshot URLs drop credential-bearing query parameters and fragments', asy
   const quota = client.queries.find(q => q.text.includes('vidik_store_source_snapshot_payload'));
   const retained = JSON.parse(gunzipSync(quota.params[1]).toString('utf8'));
   assert.equal(retained.url, 'https://evidence.example.org/item?id=123&view=full');
+});
+
+test('snapshot payload retrieval verifies compressed hash and returns only tenant-scoped filtered evidence', async () => {
+  const payload = { title: 'Verified record', releases: [{ id: 'R-1' }] };
+  const compressed = gzipSync(Buffer.from(JSON.stringify(payload)));
+  const hash = crypto.createHash('sha256').update(compressed).digest('hex');
+  const client = makeClient([{ rows: [{
+    id: DECISION, source_id: 'au-austender-ocds', payload_state: 'compressed',
+    compressed_payload: compressed, compressed_sha256: hash
+  }] }]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  const result = await store.getSourceSnapshotPayload(DECISION);
+  assert.deepEqual(result.payload, payload);
+  assert.equal(result.snapshotId, DECISION);
+  assert.equal(result.sourceId, 'au-austender-ocds');
+  assert.equal(result.uncompressedBytes, Buffer.byteLength(JSON.stringify(payload)));
+  assert.match(client.queries.find(q => q.text.includes('JOIN vidik_source_snapshot_payloads')).text, /p\.tenant_id = s\.tenant_id/);
+});
+
+test('snapshot payload retrieval fails closed when compressed content hash is wrong', async () => {
+  const compressed = gzipSync(Buffer.from(JSON.stringify({ title: 'tampered' })));
+  const client = makeClient([{ rows: [{
+    id: DECISION, source_id: 'test', payload_state: 'compressed',
+    compressed_payload: compressed, compressed_sha256: '0'.repeat(64)
+  }] }]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await assert.rejects(() => store.getSourceSnapshotPayload(DECISION), { code: 'snapshot-compressed-hash-mismatch' });
+});
+
+test('snapshot payload retrieval returns null for snapshots invisible to the verified tenant', async () => {
+  const client = makeClient([{ rows: [] }]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity('operator', '33333333-3333-4333-8333-333333333333') });
+  assert.equal(await store.getSourceSnapshotPayload(DECISION), null);
 });
