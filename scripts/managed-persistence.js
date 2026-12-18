@@ -23,7 +23,6 @@ function sha256(value) {
 
 const DEFAULT_MAX_SNAPSHOT_UNCOMPRESSED_BYTES = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
-const MAX_SNAPSHOT_READ_BYTES = DEFAULT_MAX_SNAPSHOT_UNCOMPRESSED_BYTES;
 const APPROVED_SNAPSHOT_FIELDS = new Set([
   'abstract', 'amount', 'authors', 'buyer', 'citationCount', 'confidenceInterval',
   'contractValue', 'contracts', 'country', 'currency', 'date', 'description',
@@ -248,7 +247,7 @@ function createManagedPersistence(options = {}) {
         if (actualHash !== row.compressed_sha256) fail('snapshot-compressed-hash-mismatch');
         let decoded;
         try {
-          decoded = gunzipSync(compressed, { maxOutputLength: MAX_SNAPSHOT_READ_BYTES });
+          decoded = gunzipSync(compressed, { maxOutputLength: maxSnapshotUncompressedBytes });
         } catch (error) {
           if (error && (error.code === 'ERR_BUFFER_TOO_LARGE' || error.code === 'Z_BUF_ERROR')) {
             fail('snapshot-decompressed-size-limit');
