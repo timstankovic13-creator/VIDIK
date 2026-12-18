@@ -1686,8 +1686,30 @@ test('construction-permitting discovery admits complementary land-use, infrastru
   const { discoveryRecallTerms, interventionClassCoverage } = require('../js/source-driven-intervention-discovery');
   const problem = 'reduce construction permitting delays';
   const recall = discoveryRecallTerms(problem, 'municipal');
-  for (const term of ['zoning reform', 'infrastructure sequencing', 'development incentives', 'development fees deferral', 'public land strategy']) {
+  for (const term of ['zoning reform', 'infrastructure sequencing', 'development incentives', 'development fees deferral', 'public land strategy',
+    'certified professional program', 'phased permitting', 'concurrent application review',
+    'delegated planning approvals', 'pre-approved building plans', 'AI plan precheck']) {
     assert.ok(recall.includes(term), 'construction-permitting recall must include ' + term);
+  }
+
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily('phased permitting').includes('regulatory'));
+  assert.ok(inferInterventionFamily('concurrent application review').includes('infrastructure'));
+  assert.ok(inferInterventionFamily('delegated planning approvals').includes('regulatory'));
+
+  const verifiedMunicipalPractices = [
+    'certified professional program',
+    'phased permitting program',
+    'concurrent application review program',
+    'delegated planning approvals program',
+    'pre-approved building plans program',
+    'AI plan precheck program'
+  ];
+  for (const name of verifiedMunicipalPractices) {
+    assert.equal(interventionMatchesProblem(problem, {
+      name,
+      discoveryText: 'A municipal development approvals practice designed to shorten construction permit review times.'
+    }, 'municipal'), true, name + ' must remain eligible when a source record supports it');
   }
 
   const titles = [
