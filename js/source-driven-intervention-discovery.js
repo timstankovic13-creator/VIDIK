@@ -1652,6 +1652,16 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
 
 function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   const problemText=normalizeText(problem),candidateText=normalizeText((candidate?.name||'')+' '+(candidate?.discoveryText||''));
+  // These two audited Ontario programme records use administrative funding titles,
+  // but their descriptions establish an operating service for older adults. Admit
+  // only those named programmes when the decision is senior social isolation and
+  // the record itself contains delivery plus older-adult outcome evidence.
+  const seniorCommunityProgrammeEvidence = workspace === 'community' &&
+    /social isolation among seniors|social isolation|loneliness among older adults/i.test(problemText) &&
+    /\b(seniors? active living centre|seniors? community grants)\b/i.test(candidate?.name || '') &&
+    /\b(provides?|supports?|deliver|delivers|offers?|offer)\b/i.test(candidate?.discoveryText || '') &&
+    /\b(older adults|aged? 50|age 55|reduce isolation|healthy living|community groups)\b/i.test(candidate?.discoveryText || '');
+  if (seniorCommunityProgrammeEvidence) return true;
   if(!isActionableInterventionTitle(candidate?.name || '', candidate?.discoveryText || '', { allowDescriptionSignals: true })) return false;
   // Flood is a narrower decision domain than broad climate resilience. Apply this
   // guard before problem-specific shortcuts and semantic groups so heat, smoke, and
