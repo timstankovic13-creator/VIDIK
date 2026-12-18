@@ -8,6 +8,7 @@ on:
       - fix/evidence-retrieval-abort
       - integration/source-catalogue-provider-recovery
       - fix/restore-validated-discovery-recall
+      - feat/pubmed-biomedical-fallback
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
