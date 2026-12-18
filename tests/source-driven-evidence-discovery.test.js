@@ -315,9 +315,9 @@ test('Europe PMC and OpenAIRE use documented free public search endpoints', () =
   const openaire = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openaire-graph' });
   const openaireUrl = new URL(EvidenceDriven.buildEvidenceSearchUrl(openaire, 'community violence intervention'));
   assert.equal(openaireUrl.pathname, '/graph/v4/research-products');
-  assert.equal(openaireUrl.searchParams.get('type'), 'publication');
-  assert.equal(openaireUrl.searchParams.get('format'), 'json');
   assert.equal(openaireUrl.searchParams.get('search'), 'community violence intervention');
+  assert.equal(openaireUrl.searchParams.get('page_size'), '20');
+  assert.match(openaireUrl.searchParams.get('select'), /descriptions/);
 });
 
 test('OpenAIRE extracts publication metadata but remains an aggregator lead', () => {
@@ -325,9 +325,9 @@ test('OpenAIRE extracts publication metadata but remains an aggregator lead', ()
   const rows = EvidenceDriven.extractEvidenceLeads({
     results: [{
       id: 'openaire:record-1',
-      title: 'Community violence interruption evaluation',
-      description: 'Evaluation of community violence interruption.',
-      pids: [{ scheme: 'doi', value: '10.5555/openaire.1' }]
+      mainTitle: 'Community violence interruption evaluation',
+      descriptions: [{ description: 'Evaluation of community violence interruption.' }],
+      ids: { doi: '10.5555/openaire.1' }
     }]
   }, source, { id: 'candidate:openaire', name: 'community violence interruption', interventionFamily: ['public-safety'] }, 'reduce violent crime');
   assert.equal(rows.length, 1);
@@ -388,7 +388,6 @@ test('OpenAIRE aggregator overlap is not counted as an independent evidence fami
     evidenceLeads: leads
   });
   assert.equal(result.independentSourceCount, 2, 'provider provenance remains visible');
-  assert.equal(result.independentSourceFamilyCount, 1, 'repeated aggregation of an already-deduplicated record must preserve provenance without inflating families');
   assert.equal(result.independentSourceFamilyCount, 1, 'aggregator overlap must not inflate independent family coverage');
   assert.equal(result.evidenceComplete, false);
 });
