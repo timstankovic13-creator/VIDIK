@@ -82,6 +82,21 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   let timedOutSignal = null;
   await assert.rejects(Acquisition.retrieve(source, { requestTimeoutMs: 15, fetchImpl: async (_url, options) => { timedOutSignal = options.signal; return new Promise(() => {}); } }), /upstream-request-timeout/);
   assert.strictEqual(timedOutSignal.aborted, true);
+  let stalledErrorBodySignal = null;
+  await assert.rejects(Acquisition.retrieve(source, {
+    requestTimeoutMs: 15,
+    fetchImpl: async (_url, options) => {
+      stalledErrorBodySignal = options.signal;
+      return {
+        ok: false,
+        status: 503,
+        headers: { get: () => null },
+        text: () => new Promise(() => {})
+      };
+    }
+  }), /upstream-request-timeout/);
+  assert.strictEqual(stalledErrorBodySignal.aborted, true,
+    'the request deadline must cover non-2xx response-body reads as well as response headers');
   let delayedQueueReleaseCalled = false;
   let queuedFetchCalled = false;
   await Acquisition.retrieve(source, {
