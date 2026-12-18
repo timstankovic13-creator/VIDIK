@@ -224,7 +224,7 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     assert.equal(pubmedRow.domain, 'causal-evidence');
     assert.equal(pubmedRow.access_method, 'eutils-api');
     assert.equal(pubmedRow.endpoint_origin, 'https://eutils.ncbi.nlm.nih.gov');
-    assert.match(pubmedRow.license, /NLM\/record-level reuse terms/i);
+    assert.equal(pubmedRow.license, pubmedRuntime.licensePolicy, 'PubMed persisted reuse policy must exactly match the runtime registry');
     assert.equal(pubmedRow.auth_requirement, 'public');
     assert.equal(pubmedRow.auth_reference, null);
     assert.equal(Number(pubmedRow.rate_limit_min_interval_ms), 1000);
