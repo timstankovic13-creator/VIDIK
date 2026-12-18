@@ -241,6 +241,9 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       relevanceRatio: Number(relevanceRatio.toFixed(2)),
       expectedClassHits,
       expectedFamilyHits: expectedFamilyHits.length,
+      expectedFamilies,
+      matchedExpectedFamilies: expectedFamilyHits,
+      missingExpectedFamilies: expectedFamilies.filter(family => !families.has(family)),
       expectedFamilyCoverage: expectedFamilies.length
         ? Number((expectedFamilyHits.length / expectedFamilies.length).toFixed(2))
         : 1,
@@ -382,6 +385,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     ).toFixed(2)),
     casesWithExpectedInterventionClassHit: results.filter(result => result.expectedClassHits > 0).length,
     casesWithExpectedFamilyCoverage: results.filter(result => result.expectedFamilyHits > 0).length,
+    casesWithFullExpectedFamilyCoverage: results.filter(result => result.expectedFamilyCoverage === 1).length,
+    casesWithPartialExpectedFamilyCoverage: results.filter(result => result.expectedFamilyCoverage > 0 && result.expectedFamilyCoverage < 1).map(result => ({ workspace: result.workspace, jurisdiction: result.jurisdiction, problem: result.problem, expectedFamilies: result.expectedFamilies, matchedExpectedFamilies: result.matchedExpectedFamilies, missingExpectedFamilies: result.missingExpectedFamilies, observedFamilies: result.interventionFamilies })),
     averageExpectedFamilyCoverage: Number((
       results.reduce((sum, result) => sum + result.expectedFamilyCoverage, 0) / results.length
     ).toFixed(2)),
