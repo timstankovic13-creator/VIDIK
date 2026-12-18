@@ -303,7 +303,8 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
     housing: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention'],
     health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention'],
     climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation'],
-    mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing'],
+    mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing','demand responsive transit','demand-responsive transit','community transportation','rural transit service','transit subsidy','community shuttle','volunteer driver program'],
+    food: ['food insecurity','food access','food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy','food assistance'],
     employment: ['worker transition','redeployment','displacement support','reskilling program','worker displacement','job training','wage subsidy','career pathway'],
     digitalAccess: ['digital inclusion','broadband subsidy','broadband voucher','internet access support','device lending','digital literacy']
   },
@@ -1517,6 +1518,19 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   // Reuse the same controlled recall vocabulary used to retrieve weak/blocked lanes.
   // This keeps retrieval and relevance aligned without allowing arbitrary query text to
   // manufacture a candidate. The source record still has to pass actionable filtering.
+  // Youth-violence relevance is title-gated: generic education or mentoring context in a long abstract
+  // must not make an unrelated "school attendance" record a violence-prevention intervention.
+  if (/\\byouth violence\\b/i.test(p)) {
+    const youthViolenceMechanisms = [
+      'violence prevention', 'community violence intervention', 'violence interruption',
+      'focused deterrence', 'hot spot policing', 'hot spots policing', 'problem-oriented policing',
+      'hospital violence intervention', 'street outreach', 'credible messenger', 'safe passage',
+      'youth mentoring', 'youth employment', 'paid summer employment', 'firearm violence prevention',
+      'youth violence prevention', 'dating violence prevention', 'reentry support'
+    ];
+    return youthViolenceMechanisms.some(term => name.includes(term));
+  }
+
   const recallPack = DISCOVERY_RECALL_PACKS.find(pack => pack.workspace === workspace && pack.match.test(p));
   if (recallPack) {
     const recallHit = recallPack.terms.some(term => name.includes(String(term).toLowerCase()) || text.includes(String(term).toLowerCase()));
