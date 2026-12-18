@@ -320,6 +320,23 @@ test('Europe PMC and OpenAIRE use documented free public search endpoints', () =
   assert.equal(openaireUrl.searchParams.get('search'), 'community violence intervention');
 });
 
+test('OpenAIRE extracts publication metadata but remains an aggregator lead', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openaire-graph' });
+  const rows = EvidenceDriven.extractEvidenceLeads({
+    results: [{
+      id: 'openaire:record-1',
+      title: 'Community violence interruption evaluation',
+      description: 'Evaluation of community violence interruption.',
+      pids: [{ scheme: 'doi', value: '10.5555/openaire.1' }]
+    }]
+  }, source, { id: 'candidate:openaire', name: 'community violence interruption', interventionFamily: ['public-safety'] }, 'reduce violent crime');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].sourceFamily, 'open-literature-index');
+  assert.equal(rows[0].sourceType, 'open-literature-aggregator');
+  assert.equal(rows[0].evidenceLeadOnly, true);
+  assert.equal(rows[0].causalEffectImported, false);
+});
+
 test('Europe PMC extracts candidate-matched metadata without importing effects', () => {
   const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'europe-pmc' });
   const rows = EvidenceDriven.extractEvidenceLeads({
