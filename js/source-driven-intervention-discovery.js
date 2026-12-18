@@ -1144,10 +1144,11 @@ function buildSemanticScholarInterventionSearchUrl(source, query, { rows = 10 } 
 function buildCoreInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'core-works') throw new Error('unsupported-core-intervention-source');
   if (!String(query || '').trim()) throw new Error('source-driven-query-required');
-  if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid');
+  if (!Number.isInteger(rows) || rows < 1) throw new Error('source-driven-page-size-invalid');
+  const boundedRows = Math.min(100, rows);
   const url = new URL(source.url);
   url.searchParams.set('q', String(query).trim());
-  url.searchParams.set('limit', String(rows));
+  url.searchParams.set('limit', String(boundedRows));
   url.searchParams.set('offset', '0');
   return url.toString();
 }
@@ -1175,7 +1176,7 @@ function buildOpenAireInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'openaire-graph') throw new Error('unsupported-openaire-intervention-source');
   const url = new URL(source.url);
   url.searchParams.set('search', String(query || '').trim());
-  url.searchParams.set('page_size', String(Math.max(1, Math.min(50, rows))));
+  url.searchParams.set('page_size', String(Math.max(1, Math.min(30, rows))));
   url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
   return url.toString();
 }
