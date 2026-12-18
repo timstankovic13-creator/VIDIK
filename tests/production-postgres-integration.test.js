@@ -61,7 +61,7 @@ async function setupDatabase(admin) {
   await admin.query(`GRANT SELECT, INSERT, UPDATE ON vidik_audit_events TO ${APP_ROLE}`);
   await admin.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${APP_ROLE}`);
   await admin.query('INSERT INTO vidik_tenants (id, name) VALUES ($1, $2), ($3, $4) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name', [TENANT_A, 'Acceptance Tenant A', TENANT_B, 'Acceptance Tenant B']);
-  await admin.query(`INSERT INTO vidik_source_catalogue (source_id, provider, jurisdiction, domain, capability_classes, access_method, endpoint_origin, adapter_version, concurrency_group) VALUES ('acceptance-source', 'Acceptance Provider', 'CA', 'intervention-universe', ARRAY['intervention-inventory'], 'json-api', 'https://example.test', '1', 'acceptance-provider') ON CONFLICT (source_id) DO NOTHING`);
+  await admin.query(`INSERT INTO vidik_source_catalogue (source_id, provider, jurisdiction, domain, capability_classes, access_method, endpoint_origin, adapter_version, concurrency_group, enabled) VALUES ('acceptance-source', 'Acceptance Provider', 'CA', 'intervention-universe', ARRAY['intervention-inventory'], 'json-api', 'https://example.test', '1', 'acceptance-provider', false) ON CONFLICT (source_id) DO NOTHING`);
 }
 
 async function cleanupDatabase(admin) {
