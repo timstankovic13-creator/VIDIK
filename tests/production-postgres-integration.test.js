@@ -213,7 +213,7 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     assert.equal(coreRow.domain, 'causal-evidence');
     assert.equal(coreRow.access_method, 'core-v3-works-search-api');
     assert.equal(coreRow.endpoint_origin, 'https://api.core.ac.uk');
-    assert.match(coreRow.license, /commercial use requires prior CORE approval/i);
+    assert.equal(coreRow.license, coreRuntime.licensePolicy, 'CORE persisted reuse policy must exactly match the runtime registry');
     assert.equal(coreRow.auth_requirement, 'api-key');
     assert.equal(coreRow.auth_reference, 'env:CORE_API_KEY');
     assert.equal(Number(coreRow.rate_limit_min_interval_ms), 2000);
