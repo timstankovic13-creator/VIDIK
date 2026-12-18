@@ -299,7 +299,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
 function sanitizeEvidenceLead(lead) { const safe = { ...lead }; for (const key of ['effect','causalEffect','estimatedImpact','effectSize','recommendationEligible','recommendation','productionEffect']) delete safe[key]; safe.evidenceLeadOnly = true; safe.causalEffectImported = false; return safe; }
 function evidenceLeadIdentityKey(lead) {
   const externalId = String(lead?.provenance?.externalId || '').trim();
-  const doi = externalId.match(/10\\.\\d{4,9}\\/.+/i)?.[0] || externalId.match(/doi\\.org\\/(10\\.\\d{4,9}\\/.+)/i)?.[1] || null;
+  const doi = externalId.match(/10\.\d{4,9}\/.+/i)?.[0] || externalId.match(/doi\.org\/(10\.\d{4,9}\/.+)/i)?.[1] || null;
   if (doi) return 'doi:' + doi.toLowerCase().replace(/[.,;]+$/, '');
   if (['pubmed-eutils', 'europe-pmc'].includes(lead?.sourceId) && externalId) return 'pmid:' + externalId.toLowerCase();
   return String(lead?.id || '').toLowerCase();
@@ -428,7 +428,8 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
       rawLeads: rawLeads.filter(lead => lead.sourceId === source.sourceId).length,
       uniqueLeads: providerLeads.length,
       candidateMatches: providerLeads.filter(lead => ['candidate-match','verified'].includes(lead.relevanceStatus)).length,
-      duplicatesMerged: Math.max(0, rawLeads.filter(lead => lead.sourceId === source.sourceId).length - providerLeads.length)
+      duplicatesMerged: Math.max(0, rawLeads.filter(lead => lead.sourceId === source.sourceId).length - providerLeads.length),
+      sharedAcrossProviders: providerLeads.filter(lead => (lead.sourceIds || []).length > 1).length
     }];
   }));
   return { schemaVersion: 'vidik.source-driven-evidence-discovery.v5', problem, candidateId: candidate.id, query, diversifiedQueries, sourceDiagnostics, sourceSearches: searches, evidenceLeads, evidenceSufficiency: sufficiency, evidenceComplete: sufficiency.evidenceComplete === true, recommendationEligible: false, effectsImported: false, discoveryHash: sha256({ problem, candidateId: candidate.id, searches, evidenceLeads }) };
