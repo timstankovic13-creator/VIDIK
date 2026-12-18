@@ -38,6 +38,7 @@ assert.match(sql, /\('openalex-works',[\s\S]*?'public', NULL, 1000, 'openalex'/,
 const { SOURCE_REGISTRY } = require('../js/source-registry');
 const coreRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'core-works');
 const pubmedRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'pubmed-eutils');
+const openAireRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
 assert.ok(coreRuntime && pubmedRuntime, 'CORE and PubMed must both exist in the runtime registry');
 assert.equal(coreRuntime.jurisdiction, 'international');
 assert.equal(coreRuntime.domain, 'causal-evidence');
@@ -55,6 +56,8 @@ assert.equal(pubmedRuntime.domain, 'causal-evidence');
 assert.equal(pubmedRuntime.accessMethod, 'eutils-api');
 assert.equal(pubmedRuntime.url, 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=');
 assert.equal(pubmedRuntime.requestIntervalMs, 1000);
+assert.equal(openAireRuntime.accessMethod, 'graph-v4-search-api');
+assert.equal(openAireRuntime.url, 'https://api.openaire.eu/graph/v4/research-products');
 assert.match(pubmedRuntime.licensePolicy, /NLM\/record-level reuse terms/i);
 const pubmedSeed = sql.split('\n').find(line => line.includes("('pubmed-eutils',"));
 assert.ok(pubmedSeed, 'PubMed must be seeded in the PostgreSQL source catalogue');

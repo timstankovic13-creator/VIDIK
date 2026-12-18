@@ -8,6 +8,11 @@ on:
       - feat/pubmed-biomedical-fallback
     paths:
       - .github/workflows/vidik-60-one-shot.yml
+      - js/source-driven-evidence-discovery.js
+      - js/source-registry.js
+      - tests/source-driven-evidence-discovery.test.js
+      - tests/evidence-provider-scope.test.js
+      - tests/source-registry.test.js
       - tests/discovery-quality-60-baseline.test.js
   push:
     branches:
@@ -15,6 +20,7 @@ on:
       - integration/source-catalogue-provider-recovery
       - fix/restore-validated-discovery-recall
       - feat/pubmed-biomedical-fallback
+      - feat/free-first-evidence-resilience
       - test/60-case-crossref-queue-contention
     paths:
       - .github/workflows/vidik-60-one-shot.yml
