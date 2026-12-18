@@ -1651,6 +1651,7 @@ test('PubMed is used only for health problems and remains jurisdiction-portable'
 
 
 test('targeted discovery pivots cover congestion, permitting, eviction, and research food gaps', () => {
+  const { discoveryRecallTerms } = require('../js/source-driven-intervention-discovery');
   const congestion = discoveryRecallTerms('reduce traffic congestion', 'municipal');
   for (const term of ['congestion pricing', 'road pricing', 'parking pricing', 'intersection redesign']) {
     assert.ok(congestion.includes(term), 'congestion recall must include ' + term);
