@@ -148,7 +148,7 @@ const SOURCE_REGISTRY = Object.freeze([
     url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=',
     requestIntervalMs: 1000,
     licensePolicy: 'public bibliographic metadata; abstracts subject to NLM/record-level reuse terms',
-    discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','housing','violence','employment','education']
+    discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','disease','patient','medical','healthcare','addiction','substance-use','overdose']
   },
   {
     sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international',
