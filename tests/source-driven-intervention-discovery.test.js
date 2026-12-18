@@ -1510,7 +1510,7 @@ test('CORE literature extraction reuses the existing evidence relevance and acti
   const leads = mod.extractCoreInterventionLeads({ results: [{
     id: 456, doi: '10.4567/example',
     title: 'Community violence intervention programmes and serious violence reduction',
-    abstract: 'The study evaluates community violence intervention and street outreach implementation in urban communities.'
+    abstract: 'The study evaluates community violence intervention and street outreach implementation to reduce violent crime in urban communities.'
   }] }, source, 'reduce violent crime', 'municipal', 'reduce violent crime community violence intervention');
   assert.ok(leads.some(lead => /community violence intervention/i.test(lead.name)));
   assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
@@ -1537,4 +1537,40 @@ test('CORE is not called until both API credentials and commercial-use approval 
     else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
   }
   assert.equal(coreCalls, 0, 'CORE must remain gated until both required settings are present');
+});
+
+
+test('CORE retrieval requires approved commercial access and sends its API key as a bearer token', async () => {
+  const { retrieve } = require('../js/data-acquisition');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'core-works');
+  const previousKey = process.env.CORE_API_KEY;
+  const previousApproval = process.env.CORE_COMMERCIAL_USE_APPROVED;
+  let requestHeaders;
+  const fetchImpl = async (_url, options) => {
+    requestHeaders = options.headers;
+    return mockResponse({ results: [] });
+  };
+  try {
+    delete process.env.CORE_API_KEY;
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    await assert.rejects(
+      () => retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }),
+      /core-api-key-required/
+    );
+    process.env.CORE_API_KEY = 'test-core-token';
+    delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    await assert.rejects(
+      () => retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }),
+      /core-commercial-use-not-approved/
+    );
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    await retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
+    assert.equal(requestHeaders.authorization, 'Bearer test-core-token');
+  } finally {
+    if (previousKey === undefined) delete process.env.CORE_API_KEY;
+    else process.env.CORE_API_KEY = previousKey;
+    if (previousApproval === undefined) delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
+  }
 });
