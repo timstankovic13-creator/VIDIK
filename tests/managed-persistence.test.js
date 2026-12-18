@@ -251,3 +251,18 @@ test('snapshot payload retrieval returns null for snapshots invisible to the ver
   const store = createManagedPersistence({ pool: makePool(client), identity: identity('operator', '33333333-3333-4333-8333-333333333333') });
   assert.equal(await store.getSourceSnapshotPayload(DECISION), null);
 });
+
+test('snapshot payload retrieval enforces the configured decompression ceiling', async () => {
+  const compressed = gzipSync(Buffer.from(JSON.stringify({ title: 'x'.repeat(256) })));
+  const hash = crypto.createHash('sha256').update(compressed).digest('hex');
+  const client = makeClient([{ rows: [{
+    id: DECISION, source_id: 'test', payload_state: 'compressed',
+    compressed_payload: compressed, compressed_sha256: hash
+  }] }]);
+  const store = createManagedPersistence({
+    pool: makePool(client), identity: identity(), maxSnapshotUncompressedBytes: 64
+  });
+  await assert.rejects(() => store.getSourceSnapshotPayload(DECISION), {
+    code: 'snapshot-decompressed-size-limit'
+  });
+});
