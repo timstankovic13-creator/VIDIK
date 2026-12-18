@@ -301,3 +301,95 @@ test('evidence retry stops immediately when its abort signal is already cancelle
   );
   assert.equal(fetchCalls, 0, 'an aborted evidence case must not issue another provider request');
 });
+
+
+test('Europe PMC and OpenAIRE use documented free public search endpoints', () => {
+  const europe = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'europe-pmc' });
+  const europeUrl = new URL(EvidenceDriven.buildEvidenceSearchUrl(europe, 'community violence intervention'));
+  assert.equal(europeUrl.hostname, 'www.ebi.ac.uk');
+  assert.equal(europeUrl.searchParams.get('format'), 'json');
+  assert.equal(europeUrl.searchParams.get('resultType'), 'core');
+  assert.equal(europeUrl.searchParams.get('pageSize'), '20');
+  assert.equal(europeUrl.searchParams.get('query'), 'community violence intervention');
+
+  const openaire = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openaire-graph' });
+  const openaireUrl = new URL(EvidenceDriven.buildEvidenceSearchUrl(openaire, 'community violence intervention'));
+  assert.equal(openaireUrl.pathname, '/graph/v3/research-products');
+  assert.equal(openaireUrl.searchParams.get('type'), 'publication');
+  assert.equal(openaireUrl.searchParams.get('format'), 'json');
+  assert.equal(openaireUrl.searchParams.get('search'), 'community violence intervention');
+});
+
+test('Europe PMC extracts candidate-matched metadata without importing effects', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'europe-pmc' });
+  const rows = EvidenceDriven.extractEvidenceLeads({
+    resultList: { result: [{
+      id: 'MED/123',
+      source: 'MED',
+      pmid: '12345',
+      doi: '10.5555/vidik.123',
+      title: 'Community violence interruption evaluation',
+      abstractText: 'Evaluation of a community violence interruption program.'
+    }] }
+  }, source, { id: 'candidate:violence', name: 'community violence interruption', interventionFamily: ['public-safety'] }, 'reduce violent crime');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].sourceFamily, 'biomedical-index');
+  assert.equal(rows[0].evidenceLeadOnly, true);
+  assert.equal(rows[0].causalEffectImported, false);
+  assert.equal(rows[0].provenance.contentBasis, 'title-and-abstract');
+});
+
+test('OpenAIRE aggregator overlap is not counted as an independent evidence family', () => {
+  const leads = EvidenceDriven.deduplicateEvidenceLeads([
+    { id: 'oa:W1', sourceId: 'openalex-works', sourceFamily: 'open-literature-index', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/shared-study' } },
+    { id: 'openaire:W1', sourceId: 'openaire-graph', sourceFamily: 'open-literature-index', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/shared-study' } }
+  ]);
+  assert.equal(leads.length, 1, 'same DOI across aggregators must collapse to one evidence record');
+  assert.deepEqual(leads[0].sourceIds.sort(), ['openalex-works', 'openaire-graph']);
+  const result = EvidenceDriven.assessEvidenceSufficiency({
+    sourceSearches: [
+      { sourceId: 'openalex-works', status: 'evidence-leads-found' },
+      { sourceId: 'openaire-graph', status: 'evidence-leads-found' }
+    ],
+    evidenceLeads: leads
+  });
+  assert.equal(result.independentSourceCount, 2, 'provider provenance remains visible');
+  assert.equal(result.independentSourceFamilyCount, 1, 'aggregator overlap must not inflate independent family coverage');
+  assert.equal(result.evidenceComplete, false);
+});
+
+test('free providers continue when OpenAlex is rate-limited and merge duplicate DOI provenance', async () => {
+  const sources = ['openalex-works', 'europe-pmc', 'crossref-works']
+    .map(sourceId => EvidenceDriven.canonicalEvidenceSource({ sourceId }));
+  const result = await EvidenceDriven.discoverCandidateEvidence({
+    problem: 'reduce violent crime',
+    candidate: { id: 'candidate:free-fallback', name: 'community violence interruption', interventionFamily: ['public-safety'] },
+    sources,
+    maxQueriesPerSource: 1,
+    retryAttempts: 0,
+    fetchImpl: async url => {
+      if (url.includes('api.openalex.org')) return {
+        ok: false, status: 429,
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '60' : null },
+        text: async () => JSON.stringify({ error: { message: 'free tier daily limit' } })
+      };
+      if (url.includes('europepmc')) return response({ resultList: { result: [{
+        id: 'MED/123', pmid: '12345', doi: '10.5555/shared-study',
+        title: 'Community violence interruption evaluation',
+        abstractText: 'Community violence interruption evaluation.'
+      }] } });
+      return response({ message: { items: [{
+        DOI: '10.5555/shared-study',
+        title: ['Community violence interruption evaluation'],
+        abstract: 'Community violence interruption evaluation.'
+      }] } });
+    }
+  });
+  assert.equal(result.sourceSearches.find(item => item.sourceId === 'openalex-works').status, 'search-failed');
+  assert.ok(result.sourceSearches.some(item => item.sourceId === 'europe-pmc' && item.status === 'evidence-leads-found'));
+  assert.ok(result.sourceSearches.some(item => item.sourceId === 'crossref-works' && item.status === 'evidence-leads-found'));
+  assert.equal(result.evidenceLeads.length, 1, 'same DOI from two free providers must not double count');
+  assert.deepEqual(result.evidenceLeads[0].sourceIds.sort(), ['crossref-works', 'europe-pmc']);
+  assert.equal(result.recommendationEligible, false);
+  assert.equal(result.effectsImported, false);
+});
