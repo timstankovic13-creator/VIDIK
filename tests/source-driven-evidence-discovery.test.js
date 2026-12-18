@@ -364,6 +364,15 @@ test('default evidence providers remain free-first and keep slow OpenAIRE opt-in
     'unauthenticated OpenAIRE is limited to 60 requests per hour and must not slow the default battery');
 });
 
+test('PubMed and Europe PMC records deduplicate by PMID even when Europe PMC also has a DOI', () => {
+  const leads = EvidenceDriven.deduplicateEvidenceLeads([
+    { id: 'evidence:pubmed-eutils:12345', sourceId: 'pubmed-eutils', relevanceStatus: 'candidate-match', provenance: { externalId: '12345', pmid: '12345' } },
+    { id: 'evidence:europe-pmc:10.5555/shared', sourceId: 'europe-pmc', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/shared', doi: '10.5555/shared', pmid: '12345' } }
+  ]);
+  assert.equal(leads.length, 1);
+  assert.deepEqual(leads[0].sourceIds.sort(), ['europe-pmc', 'pubmed-eutils']);
+});
+
 test('OpenAIRE aggregator overlap is not counted as an independent evidence family', () => {
   const leads = EvidenceDriven.deduplicateEvidenceLeads([
     { id: 'oa:W1', sourceId: 'openalex-works', sourceFamily: 'open-literature-index', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/shared-study' } },
