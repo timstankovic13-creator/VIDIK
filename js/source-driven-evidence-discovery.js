@@ -3,6 +3,7 @@
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
 const { SOURCE_REGISTRY } = require('./source-registry');
 const EVIDENCE_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils', 'crossref-works', 'europe-pmc', 'openaire-graph']);
+const DEFAULT_EVIDENCE_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils', 'crossref-works', 'europe-pmc']);
 const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
   'openalex-works': 'open-literature-index',
   'openaire-graph': 'open-literature-index',
@@ -312,10 +313,14 @@ function deduplicateEvidenceLeads(leads = []) {
     if (!key) continue;
     const existing = seen.get(key);
     if (!existing) {
-      seen.set(key, { ...safe, sourceIds: [safe.sourceId], sourceProvenance: [{ sourceId: safe.sourceId, provenance: safe.provenance || null }] });
+      const sourceIds = [...new Set(safe.sourceIds || [safe.sourceId])];
+      const sourceProvenance = Array.isArray(safe.sourceProvenance) ? safe.sourceProvenance : [{ sourceId: safe.sourceId, provenance: safe.provenance || null }];
+      seen.set(key, { ...safe, sourceIds, sourceProvenance });
     } else {
-      existing.sourceIds = [...new Set([...existing.sourceIds, safe.sourceId])];
-      if (!existing.sourceProvenance.some(item => item.sourceId === safe.sourceId)) existing.sourceProvenance.push({ sourceId: safe.sourceId, provenance: safe.provenance || null });
+      const incomingSourceIds = safe.sourceIds || [safe.sourceId];
+      existing.sourceIds = [...new Set([...existing.sourceIds, ...incomingSourceIds])];
+      const incomingProvenance = Array.isArray(safe.sourceProvenance) ? safe.sourceProvenance : [{ sourceId: safe.sourceId, provenance: safe.provenance || null }];
+      for (const item of incomingProvenance) if (!existing.sourceProvenance.some(existingItem => existingItem.sourceId === item.sourceId)) existing.sourceProvenance.push(item);
       if ((!existing.provenance?.contentBasis || existing.provenance.contentBasis === 'title-only') && safe.provenance?.contentBasis === 'title-and-abstract') existing.provenance = safe.provenance;
     }
   }
@@ -338,7 +343,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   if (!candidate?.id) throw new Error('candidate-required');
   if (!Number.isInteger(maxQueriesPerSource) || maxQueriesPerSource < 1 || maxQueriesPerSource > EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE) throw new Error('evidence-query-limit-invalid');
   const supplied = Array.isArray(sources) ? sources : null;
-  const selected = (supplied ? supplied : SOURCE_REGISTRY.filter(source => EVIDENCE_SOURCE_IDS.has(source.sourceId)))
+  const selected = (supplied ? supplied : SOURCE_REGISTRY.filter(source => DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId)))
     .filter(sourceIsAuthoritative).map(source => canonicalEvidenceSource(source));
   const query = queryFor(candidate, problem);
   const discoveryTerms = evidenceConceptTokens(candidate?.discoveryText).slice(0, 8);
@@ -455,4 +460,4 @@ async function discoverCandidateUniverseEvidence({ problem, candidates = [], sou
     effectsImported: false
   };
 }
-module.exports = { DEFAULT_EVIDENCE_RETRY_ATTEMPTS, DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, isRetryableEvidenceError, retrieveEvidenceWithRetry, EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };
+module.exports = { DEFAULT_EVIDENCE_SOURCE_IDS, DEFAULT_EVIDENCE_RETRY_ATTEMPTS, DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, isRetryableEvidenceError, retrieveEvidenceWithRetry, EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };
