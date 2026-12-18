@@ -354,13 +354,20 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   assert.equal(results.length, 60);
   assert.equal(results.filter(result => result.resultStatus === 'NO-RESULT').length, 0, 'all 60 cases must return a completed result; NO-RESULT is not a passing benchmark');
   assert.ok(results.every(result => result.grade));
-  // Protect the last independently validated live baseline (2026-12-14):
-  // 53 STRONG, 7 USEFUL-INCOMPLETE, and zero BLOCKED. A green workflow must
-  // not silently certify a materially weaker discovery engine.
-  assert.ok(gradeCounts.STRONG >= 53,
-    `discovery recall regressed: expected at least 53 STRONG cases, received ${gradeCounts.STRONG}`);
+  // Lock the independently validated integrated baseline (2026-12-18).
+  // All 60 cases must remain STRONG; no incomplete, blocked, or missing result
+  // may be accepted as a green certification. Quality thresholds are not relaxed.
+  assert.equal(gradeCounts.STRONG, 60,
+    `discovery quality regressed: expected 60 STRONG cases, received ${gradeCounts.STRONG}`);
+  assert.equal(gradeCounts['USEFUL-INCOMPLETE'], 0,
+    `discovery quality regressed: expected zero USEFUL-INCOMPLETE cases, received ${gradeCounts['USEFUL-INCOMPLETE']}`);
   assert.equal(gradeCounts.BLOCKED, 0,
-    `discovery recall regressed: expected zero BLOCKED cases, received ${gradeCounts.BLOCKED}`);
+    `discovery quality regressed: expected zero BLOCKED cases, received ${gradeCounts.BLOCKED}`);
+  assert.equal(gradeCounts['NO-RESULT'], 0,
+    `discovery quality regressed: expected zero NO-RESULT cases, received ${gradeCounts['NO-RESULT']}`);
+  const casesWithExpectedFamilyCoverage = results.filter(result => result.expectedFamilyHits > 0).length;
+  assert.ok(casesWithExpectedFamilyCoverage >= 56,
+    `expected intervention-family coverage regressed: expected at least 56/60 cases, received ${casesWithExpectedFamilyCoverage}/60`);
   console.log(JSON.stringify({
     battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem discovery sweep',
     cases: results.length,
@@ -400,7 +407,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       noCandidateCasesWithSourceFailure: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount > 0).map(result => result.problem),
       noCandidateCasesWithAllSourcesEmpty: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount === 0 && result.sourceEmptyCount >= result.sourceSearchCount && result.sourceSearchCount > 0).map(result => result.problem)
     },
-    note: 'Discovery grades cover all 60 cases. Evidence-depth metrics cover only the fixed 12-case stratified sample; compare evidence metrics only with runs using this same sample. The validated 2026-12-14 floor is 53 STRONG and zero BLOCKED; a green result must meet that floor. Architectural invariants remain strict.'
+    note: 'Discovery grades cover all 60 cases. Evidence-depth metrics cover only the fixed 12-case stratified sample; compare evidence metrics only with runs using this same sample. The validated 2026-12-18 floor is exactly 60 STRONG, zero USEFUL-INCOMPLETE, zero BLOCKED, zero NO-RESULT, and at least 56/60 cases with expected intervention-family coverage. Architectural invariants remain strict.'
   }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 });
