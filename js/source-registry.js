@@ -143,10 +143,11 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['research','literature','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','health','housing','environment','employment','education','business','mobility','climate','accessibility','procurement']
   },
   {
-    sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'US',
+    sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'eutils-api',
     url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=',
     requestIntervalMs: 1000,
+    licensePolicy: 'public bibliographic metadata; abstracts subject to NLM/record-level reuse terms',
     discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','housing','violence','employment','education']
   },
   {
