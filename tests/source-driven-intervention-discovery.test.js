@@ -180,6 +180,34 @@ test('municipal education taxonomy supplies class terms for attendance and child
   const food = taxonomyTerms('evaluate interventions for food insecurity', 'municipal');
   assert.ok(food.includes('food voucher'));
   assert.ok(food.includes('community food hub'));
+
+  const researchFood = taxonomyTerms('evaluate interventions for food insecurity', 'research');
+  assert.ok(researchFood.includes('food voucher'));
+  assert.ok(researchFood.includes('community food hub'));
+  assert.ok(expectedInterventionFamilies('evaluate interventions for food insecurity', 'research').includes('food-access'));
+
+  const ruralMobility = taxonomyTerms('study interventions to improve rural mobility', 'research');
+  assert.ok(ruralMobility.includes('demand responsive transit'));
+  assert.ok(ruralMobility.includes('community transportation'));
+  assert.ok(expectedInterventionFamilies('study interventions to improve rural mobility', 'research').includes('mobility-safety'));
+});
+
+test('youth violence relevance excludes generic school attendance records', () => {
+  assert.equal(
+    interventionMatchesProblem('reduce youth violence', {
+      name: 'school attendance',
+      discoveryText: 'A study of mentoring relationship outcomes and student attendance.'
+    }, 'community'),
+    false,
+    'generic attendance language must not qualify as a youth-violence intervention'
+  );
+  for (const name of ['youth mentoring', 'credible messenger', 'safe passage', 'community violence intervention']) {
+    assert.equal(
+      interventionMatchesProblem('reduce youth violence', { name, discoveryText: name }, 'community'),
+      true,
+      name + ' should remain eligible for youth-violence discovery'
+    );
+  }
 });
 
 test('flood relevance excludes heat and smoke interventions while retaining concrete flood mechanisms', () => {
