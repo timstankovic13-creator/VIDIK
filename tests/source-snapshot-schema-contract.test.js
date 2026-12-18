@@ -58,7 +58,7 @@ assert.equal(pubmedRuntime.requestIntervalMs, 1000);
 assert.match(pubmedRuntime.licensePolicy, /NLM\/record-level reuse terms/i);
 const pubmedSeed = sql.split('\n').find(line => line.includes("('pubmed-eutils',"));
 assert.ok(pubmedSeed, 'PubMed must be seeded in the PostgreSQL source catalogue');
-for (const value of ["'international'", "'causal-evidence'", "'eutils-api'", "'https://eutils.ncbi.nlm.nih.gov'", "'Public bibliographic metadata; abstracts subject to NLM/record-level reuse terms'", "'public', NULL, 1000, 'pubmed', 'respect', true"]) {
+for (const value of ["'international'", "'causal-evidence'", "'eutils-api'", "'https://eutils.ncbi.nlm.nih.gov'", "'public bibliographic metadata; abstracts subject to NLM/record-level reuse terms'", "'public', NULL, 1000, 'pubmed', 'respect', true"]) {
   assert.ok(pubmedSeed.includes(value), `PubMed database seed missing runtime contract value: ${value}`);
 }
 
