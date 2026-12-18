@@ -9,6 +9,7 @@ on:
       - integration/source-catalogue-provider-recovery
       - fix/restore-validated-discovery-recall
       - feat/pubmed-biomedical-fallback
+      - test/60-case-crossref-queue-contention
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
