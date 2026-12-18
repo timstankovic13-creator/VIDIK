@@ -1806,3 +1806,79 @@ test('research food-security topic records are not treated as interventions', ()
     discoveryText: 'A targeted food voucher program for low-income households.'
   }, 'research'), true);
 });
+
+test('youth violence discovery includes evidence-backed school and education alternatives', () => {
+  const problem = 'reduce youth violence';
+  const { inferInterventionFamily, discoveryRecallTerms } = require('../js/source-driven-intervention-discovery');
+  const expected = expectedInterventionFamilies(problem, 'community');
+  assert.ok(expected.includes('education'), 'youth violence should include the education intervention family');
+  const terms = taxonomyTerms(problem, 'community');
+  for (const term of [
+    'whole-school violence prevention',
+    'restorative practices',
+    'positive behavioral interventions and supports',
+    'social-emotional learning',
+    'student belonging program',
+    'bullying prevention program',
+    'youth life skills training',
+    'school health services',
+    'parenting program'
+  ]) {
+    assert.ok(terms.includes(term), 'community education alternatives should include ' + term);
+    assert.equal(interventionMatchesProblem(problem, { name: term, discoveryText: term }, 'community'), true, term + ' should pass the youth-violence title gate');
+    assert.ok(inferInterventionFamily(term).includes('education'), term + ' should be classified as education');
+  }
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'school attendance statistics',
+    discoveryText: 'A dataset describing student attendance and school performance.'
+  }, 'community'), false, 'school data must not become an intervention');
+});
+
+test('hospital waiting-time discovery classifies clinical flow and capacity alternatives as health services', () => {
+  const problem = 'evaluate ways to reduce hospital waiting times';
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(expectedInterventionFamilies(problem, 'research').includes('health-service'));
+  const terms = taxonomyTerms(problem, 'research');
+  for (const term of [
+    'patient flow management',
+    'triage redesign',
+    'discharge coordination',
+    'elective care capacity expansion',
+    'diagnostic capacity expansion',
+    'same-day access program',
+    'patient initiated follow-up',
+    'virtual ward',
+    'community diagnostic centre',
+    'straight-to-test pathway',
+    'outpatient pathway redesign',
+    'theatre utilization optimization'
+  ]) {
+    assert.ok(terms.includes(term), 'clinical flow alternatives should include ' + term);
+    assert.ok(inferInterventionFamily(term).includes('health-service'), term + ' should be classified as health-service');
+  }
+});
+
+test('delivery-delay discovery expands beyond routing into resilience and financing alternatives', () => {
+  const problem = 'reduce delivery delays';
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const terms = taxonomyTerms(problem, 'business');
+  for (const term of [
+    'inventory positioning',
+    'carrier diversification',
+    'last-mile network redesign',
+    'contingency and backup routing',
+    'regional micro-fulfilment',
+    'cross-docking',
+    'dynamic rerouting',
+    'safety stock policy',
+    'multi-carrier contracting',
+    'carrier capacity financing',
+    'freight capacity grant',
+    'supplier working capital finance',
+    'inventory financing'
+  ]) {
+    assert.ok(terms.includes(term), 'delivery resilience alternatives should include ' + term);
+  }
+  assert.ok(inferInterventionFamily('carrier capacity financing').includes('economic-support'));
+  assert.ok(inferInterventionFamily('last-mile network redesign').includes('infrastructure'));
+});
