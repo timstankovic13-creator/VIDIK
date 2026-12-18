@@ -1140,10 +1140,10 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
       ? (/active living centre/i.test(title) ? 'senior active living centre programs' : 'seniors community grants')
       : null;
     const descriptionExtracted = historicalProgrammeReport ? [] : extractConcreteInterventionFromDescription(problem, workspace, notes + ' ' + tags.join(' '));
-    const names = titleActionable
-      ? [{ name: title, family: classification.families, basis: classification.reason }]
-      : (seniorProgrammeName
-        ? [{ name: seniorProgrammeName, family: inferInterventionFamily(seniorProgrammeName + ' ' + notes), basis: 'description-extracted-intervention' }]
+    const names = seniorProgrammeName
+      ? [{ name: seniorProgrammeName, family: inferInterventionFamily(seniorProgrammeName + ' ' + notes), basis: 'description-extracted-intervention' }]
+      : (titleActionable
+        ? [{ name: title, family: classification.families, basis: classification.reason }]
         : descriptionExtracted.map(name => ({ name, family: inferInterventionFamily(name + ' ' + notes), basis: 'description-extracted-intervention' })));
     const extracted = names.map((item, extractedIndex) => {
       const canonicalName = normalizeInterventionName(item.name);
