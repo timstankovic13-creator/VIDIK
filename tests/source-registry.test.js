@@ -30,6 +30,7 @@ assert.equal(openAire.requestIntervalMs, 60000, 'unauthenticated OpenAIRE must o
 assert.match(openAire.url, /\\/graph\\/v3\\/research-products$/, 'OpenAIRE must use the stable Graph v3 search endpoint');
 const europePmc = SOURCE_REGISTRY.find(source => source.sourceId === 'europe-pmc');
 assert.ok(europePmc, 'Europe PMC must remain available as a free biomedical literature aggregator');
+assert.equal(europePmc.requestIntervalMs, 1000, 'Europe PMC public requests must be paced conservatively');
 assert.match(openAire.license, /CC-BY.*attribution/i);
 assert.match(crossref.license, /CC0.*abstracts remain/i);
 assert.ok(semanticScholar, 'Semantic Scholar adapter should remain documented for future licensed use');
