@@ -198,6 +198,38 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     const catalogueCheck = await snapshotStore.verifySourceCatalogue();
     assert.equal(catalogueCheck.consistent, true, JSON.stringify(catalogueCheck));
     assert.equal(catalogueCheck.expectedCount, SOURCE_REGISTRY.filter(source => source.enabled !== false).length, 'catalogue verification must cover every enabled runtime source');
+
+    const providerRows = await admin.query(
+      `SELECT source_id, jurisdiction, domain, access_method, endpoint_origin, license,
+              auth_requirement, auth_reference, rate_limit_min_interval_ms, enabled
+       FROM vidik_source_catalogue
+       WHERE source_id IN ('core-works', 'pubmed-eutils')
+       ORDER BY source_id`
+    );
+    assert.equal(providerRows.rows.length, 2, 'live PostgreSQL migration must persist both CORE and PubMed catalogue records');
+    const coreRow = providerRows.rows.find(row => row.source_id === 'core-works');
+    assert.ok(coreRow, 'CORE catalogue row must exist in PostgreSQL');
+    assert.equal(coreRow.jurisdiction, 'international');
+    assert.equal(coreRow.domain, 'causal-evidence');
+    assert.equal(coreRow.access_method, 'core-v3-works-search-api');
+    assert.equal(coreRow.endpoint_origin, 'https://api.core.ac.uk');
+    assert.match(coreRow.license, /commercial use requires prior CORE approval/i);
+    assert.equal(coreRow.auth_requirement, 'api-key');
+    assert.equal(coreRow.auth_reference, 'env:CORE_API_KEY');
+    assert.equal(Number(coreRow.rate_limit_min_interval_ms), 2000);
+    assert.equal(coreRow.enabled, true);
+    const pubmedRow = providerRows.rows.find(row => row.source_id === 'pubmed-eutils');
+    assert.ok(pubmedRow, 'PubMed catalogue row must exist in PostgreSQL');
+    assert.equal(pubmedRow.jurisdiction, 'international');
+    assert.equal(pubmedRow.domain, 'causal-evidence');
+    assert.equal(pubmedRow.access_method, 'eutils-api');
+    assert.equal(pubmedRow.endpoint_origin, 'https://eutils.ncbi.nlm.nih.gov');
+    assert.match(pubmedRow.license, /NLM\/record-level reuse terms/i);
+    assert.equal(pubmedRow.auth_requirement, 'public');
+    assert.equal(pubmedRow.auth_reference, null);
+    assert.equal(Number(pubmedRow.rate_limit_min_interval_ms), 1000);
+    assert.equal(pubmedRow.enabled, true);
+
     const persistedSnapshot = await snapshotStore.storeSourceSnapshot({
       sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
       queryFingerprint: 'c'.repeat(64), requestFingerprint: 'd'.repeat(64),
