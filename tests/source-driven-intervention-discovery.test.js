@@ -1682,6 +1682,63 @@ test('distinct intervention families recognize congestion pricing, permit levers
   assert.ok(inferInterventionFamily('rent bank').includes('economic-support'));
 });
 
+test('construction-permitting discovery admits complementary land-use, infrastructure, incentive, fee, and public-land interventions', () => {
+  const { discoveryRecallTerms, interventionClassCoverage } = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce construction permitting delays';
+  const recall = discoveryRecallTerms(problem, 'municipal');
+  for (const term of ['zoning reform', 'infrastructure sequencing', 'development incentives', 'development fees deferral', 'public land strategy']) {
+    assert.ok(recall.includes(term), 'construction-permitting recall must include ' + term);
+  }
+
+  const titles = [
+    'zoning reform program',
+    'development standards reform program',
+    'infrastructure sequencing program',
+    'development incentives program',
+    'development fees deferral program',
+    'public land strategy program',
+    'planning process redesign'
+  ];
+  for (const name of titles) {
+    assert.equal(interventionMatchesProblem(problem, {
+      name,
+      discoveryText: 'A municipal intervention designed to shorten construction approval delays.'
+    }, 'municipal'), true, name + ' must remain relevant to construction permitting');
+  }
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'transit frequency',
+    discoveryText: 'A transport programme with no permit-processing mechanism.'
+  }, 'municipal'), false, 'unrelated mobility options must remain excluded');
+
+  const coverage = interventionClassCoverage(problem, 'municipal', titles.map(name => ({ name })));
+  assert.deepEqual(coverage.missingClasses, [], 'the distinct municipal permitting levers should cover the expected governance classes');
+});
+
+test('affordable-housing discovery includes community ownership and shared-equity delivery models', () => {
+  const { discoveryRecallTerms, interventionClassCoverage, inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const problem = 'increase access to affordable housing';
+  const recall = discoveryRecallTerms(problem, 'community');
+  for (const term of [
+    'community land trust housing development',
+    'community land trust acquisition',
+    'shared-equity homeownership',
+    'permanently affordable housing development',
+    'community-owned affordable housing',
+    'limited-equity cooperative housing'
+  ]) {
+    assert.ok(recall.includes(term), 'affordable-housing recall must include ' + term);
+  }
+
+  const candidate = {
+    name: 'community land trust housing development program',
+    discoveryText: 'A community-owned shared-equity model that acquires land and keeps homes permanently affordable.'
+  };
+  assert.equal(interventionMatchesProblem(problem, candidate, 'community'), true);
+  assert.ok(inferInterventionFamily(candidate.name).includes('housing'));
+  const coverage = interventionClassCoverage(problem, 'community', [candidate]);
+  assert.ok(coverage.representedClasses.includes('community land trust'));
+});
+
 test('research food-security topic records are not treated as interventions', () => {
   assert.equal(interventionMatchesProblem('evaluate interventions for food insecurity', {
     name: 'food insecurity',
