@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+// Snapshot retention is intentionally allowlist-only and bounded before compression.
 const { gunzipSync } = require('node:zlib');
 const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
 
