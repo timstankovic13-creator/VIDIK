@@ -1693,6 +1693,9 @@ test('business retention, occupational safety, and emergency command candidates 
   for (const candidate of ['emergency response coordination', 'incident command', 'emergency operations centre', 'mutual aid coordination']) {
     assert.ok(inferInterventionFamily(candidate).includes('infrastructure'), candidate);
   }
+  for (const candidate of ['supplier diversification', 'business retention program', 'working capital support']) {
+    assert.ok(inferInterventionFamily(candidate).includes('economic-support'), candidate);
+  }
 });
 
 test('construction-permitting discovery admits complementary land-use, infrastructure, incentive, fee, and public-land interventions', () => {
