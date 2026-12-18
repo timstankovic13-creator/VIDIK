@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: npm ci
+      - run: npm install --no-package-lock
       - name: Focused snapshot persistence unit tests
         run: npm run test:managed-persistence
       - name: Snapshot schema contract
