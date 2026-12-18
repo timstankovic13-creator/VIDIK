@@ -115,9 +115,8 @@ function buildEvidenceSearchUrl(source, query) {
   } else if (source.sourceId === 'openaire-graph') {
     url.searchParams.set('search', query);
     url.searchParams.set('type', 'publication');
-    url.searchParams.set('page', '1');
-    url.searchParams.set('pageSize', '20');
-    url.searchParams.set('format', 'json');
+    url.searchParams.set('page_size', '20');
+    url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
   } else url.searchParams.set('search', query);
   return url.toString();
 }
