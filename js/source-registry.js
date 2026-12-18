@@ -179,7 +179,7 @@ const SOURCE_REGISTRY = Object.freeze([
   },
   {
     sourceId: 'campbell-evidence', provider: 'Campbell Collaboration', jurisdiction: 'international',
-    domain: 'causal-evidence', tier: 'secondary_evidence_synthesis', accessMethod: 'review-index',
+    domain: 'causal-evidence', tier: 'secondary_discovery', accessMethod: 'review-index',
     url: 'https://www.campbellcollaboration.org/reviews/',
     enabled: false,
     evidenceUnit: 'systematic-review',
@@ -190,7 +190,7 @@ const SOURCE_REGISTRY = Object.freeze([
   },
   {
     sourceId: 'campbell-crime-justice', provider: 'Campbell Collaboration Crime and Justice', jurisdiction: 'international',
-    domain: 'causal-evidence', tier: 'secondary_evidence_synthesis', accessMethod: 'review-index',
+    domain: 'causal-evidence', tier: 'secondary_discovery', accessMethod: 'review-index',
     url: 'https://www.campbellcollaboration.org/crime/reviews/',
     enabled: false,
     evidenceUnit: 'systematic-review',
