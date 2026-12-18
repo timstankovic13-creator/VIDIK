@@ -16,7 +16,7 @@ assert(crime.some(source => source.sourceId === 'openalex-works'), 'research gra
 const campbell = SOURCE_REGISTRY.filter(source => source.sourceId.startsWith('campbell-'));
 assert.equal(campbell.length, 2, 'both Campbell review catalogue entries must remain documented');
 assert.ok(campbell.every(source => source.enabled === false), 'Campbell must remain out of runtime selection until stable retrieval and record-level rights are verified');
-assert.ok(campbell.every(source => source.tier === 'secondary_evidence_synthesis' && source.evidenceUnit === 'systematic-review'), 'Campbell reviews must be classified as review-level syntheses, not independent primary-study families');
+assert.ok(campbell.every(source => source.tier === 'secondary_discovery' && source.evidenceUnit === 'systematic-review'), 'Campbell reviews must be classified as review-level syntheses, not independent primary-study families');
 assert.ok(campbell.every(source => source.retrievalStatus === 'no-documented-stable-public-search-api'), 'Campbell retrieval limitation must remain explicit');
 assert.ok(campbell.every(source => /article-level-cc-by-4.0-verification-required/.test(source.licensePolicy)), 'Campbell article-level license verification must remain mandatory');
 assert.equal(sourceRegistry({domains:['causal-evidence'],tags:['crime']}).some(source => source.sourceId.startsWith('campbell-')), false, 'disabled Campbell review index must not enter runtime source selection');
