@@ -117,6 +117,44 @@ test('full-capacity live discovery passes the requested workspace into source qu
     'live source requests must include business-specific operational discovery vocabulary');
 });
 
+test('full-capacity live discovery preserves enterprise and community workspace query plans', async () => {
+  const scenarios = [
+    {
+      workspace: 'enterprise',
+      problem: 'improve enterprise operational efficiency',
+      expected: /process improvement/i
+    },
+    {
+      workspace: 'community',
+      problem: 'improve disability-inclusive recreation access',
+      expected: /accessible recreation programming|inclusive recreation design|adaptive recreation|accessible transit|paratransit|travel training|door-to-door transportation/i
+    }
+  ];
+
+  for (const scenario of scenarios) {
+    const requestedUrls = [];
+    await executeFullCapacityDecision({
+      problem: scenario.problem,
+      requiredSourceTypes: ['intervention-library'],
+      fetchImpl: async url => {
+        requestedUrls.push(String(url));
+        return fakeFetch(url);
+      },
+      statusQuo: { explicit: true },
+      decisionContext: { jurisdiction: 'Toronto, Canada', workspace: scenario.workspace }
+    });
+
+    const queries = requestedUrls.map(value => {
+      try {
+        const url = new URL(value);
+        return url.searchParams.get('q') || url.searchParams.get('query') || '';
+      } catch { return ''; }
+    });
+    assert.ok(queries.some(query => scenario.expected.test(query)),
+      'live source requests must preserve ' + scenario.workspace + '-specific discovery vocabulary');
+  }
+});
+
 test('full-capacity discovery does not promote a data-only record into an intervention', async () => {
   const run = await executeFullCapacityDecision({
     problem: 'worker displacement from automation',
