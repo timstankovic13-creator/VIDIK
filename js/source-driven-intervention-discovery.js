@@ -982,12 +982,25 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
   // entirely on the first family. This guarantees a bounded retrieval attempt
   // for each expected family when the decision has multiple domains.
   const familyQueries = [];
+  const familyQuerySeen = new Set();
+  const nextFamilyTermIndexes = familyTermLists.map(() => 0);
   for (let round = 0; round < Math.max(0, ...familyTermLists.map(terms => terms.length)); round++) {
-    for (const terms of familyTermLists) {
-      if (terms[round]) familyQueries.push(original + ' ' + terms[round]);
+    for (let familyIndex = 0; familyIndex < familyTermLists.length; familyIndex++) {
+      const terms = familyTermLists[familyIndex];
+      let termIndex = nextFamilyTermIndexes[familyIndex];
+      while (termIndex < terms.length && familyQuerySeen.has(
+        normalizeText(original + ' ' + terms[termIndex]).toLowerCase()
+      )) termIndex += 1;
+      if (termIndex >= terms.length) continue;
+      const query = normalizeText(original + ' ' + terms[termIndex]);
+      nextFamilyTermIndexes[familyIndex] = termIndex + 1;
+      const key = query.toLowerCase();
+      if (familyQuerySeen.has(key)) continue;
+      familyQuerySeen.add(key);
+      familyQueries.push(query);
     }
   }
-  lanes.set('family-expansion', [...new Set(familyQueries)]);
+  lanes.set('family-expansion', familyQueries);
 
   const taxonomy = taxonomyTerms(original, workspace);
   const domains = inferWorkspaceDomains(original, workspace);
