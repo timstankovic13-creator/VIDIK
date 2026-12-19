@@ -78,7 +78,25 @@ test('blind discovery works across unseen jurisdiction/problem combinations with
 
     assert.deepEqual(run.sourcesSelected, [scenario.sourceId]);
     assert.equal(run.sourceApplicability.rejectedSuppliedSources.length, 0);
-    assert.ok(run.candidates.length >= 2, `${scenario.jurisdiction}: discovery returned too few actionable leads`);
+    assert.ok(
+      run.candidates.length >= 2,
+      `${scenario.jurisdiction}: discovery returned too few actionable leads; ${JSON.stringify({
+        sourceSearches: run.sourceSearches.map(search => ({
+          sourceId: search.sourceId,
+          status: search.status,
+          failureReason: search.failureReason,
+          attempts: search.attempts.map(attempt => ({
+            status: attempt.status,
+            failureReason: attempt.failureReason,
+            recordsConsidered: attempt.recordsConsidered,
+            extractedCandidates: attempt.extractedCandidates,
+            rejectedByRelevance: attempt.rejectedByRelevance,
+            extractionDiagnostics: attempt.extractionDiagnostics
+          }))
+        })),
+        candidates: run.candidates.map(candidate => candidate.name)
+      })}`
+    );
     assert.ok(run.candidates.every(candidate => candidate.discovery.leadOnly === true));
     assert.ok(run.candidates.every(candidate => candidate.discovery.effectsImported === false));
     assert.ok(run.candidates.every(candidate => candidate.discovery.provenance.every(item => item.jurisdiction === scenario.jurisdiction)));
