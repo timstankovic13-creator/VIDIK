@@ -983,9 +983,11 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
       ...workspaceTerms,
       ...recallTermsForFamily,
       ...(INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])
-    ])].filter(term =>
-      !previouslyPlannedQueries.has(normalizeText(original + ' ' + term).toLowerCase())
-    );
+    ])].filter(term => {
+      const termKey = normalizeText(term).toLowerCase();
+      const queryKey = normalizeText(original + ' ' + term).toLowerCase();
+      return !previouslyPlannedQueries.has(termKey) && !previouslyPlannedQueries.has(queryKey);
+    });
     const familySpecificTerms = terms.filter(term => {
       const matchingExpectedFamilies = inferInterventionFamily(term)
         .filter(candidateFamily => expected.includes(candidateFamily));
