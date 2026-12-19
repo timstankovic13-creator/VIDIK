@@ -5,7 +5,7 @@ const { discoverSourceDrivenInterventions } = require('../js/source-driven-inter
 const { discoverCandidateEvidence } = require('../js/source-driven-evidence-discovery');
 const CA = { sourceId: 'ca-program-discovery', jurisdiction: 'CA', domain: 'intervention-universe', url: 'https://open.canada.ca/data/en/api/3/action/package_search?q=' };
 const OPENALEX = { sourceId: 'openalex-works', jurisdiction: 'international', domain: 'causal-evidence', url: 'https://api.openalex.org/works?search=' };
-const PUBMED = { sourceId: 'pubmed-eutils', jurisdiction: 'US', domain: 'causal-evidence', url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=' };
+const PUBMED = { sourceId: 'pubmed-eutils', jurisdiction: 'international', domain: 'causal-evidence', url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=' };
 function response(value) { const bytes = Buffer.from(JSON.stringify(value)); return { ok: true, status: 200, headers: { get: k => k === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes }; }
 
 test('arbitrary problem produces a bounded candidate universe then evidence leads without recommendation leakage', async () => {
