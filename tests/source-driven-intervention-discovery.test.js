@@ -1906,21 +1906,25 @@ test('delivery-delay discovery expands beyond routing into resilience and financ
 
 test('bounded family expansion allocates a query to every expected family before taking a second query', () => {
   const cases = [
-    ['reduce delivery delays', 'business', 'carrier diversification', 'warehouse process automation'],
-    ['reduce youth violence', 'community', 'violence interruption', 'school-based restorative justice'],
-    ['evaluate ways to reduce hospital waiting times', 'research', 'elective surgery scheduling', 'waiting-list management']
+    ['reduce delivery delays', 'business'],
+    ['reduce youth violence', 'community'],
+    ['evaluate ways to reduce hospital waiting times', 'research']
   ];
-  for (const [problem, workspace, firstFamilyTerm, secondFamilyTerm] of cases) {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  for (const [problem, workspace] of cases) {
+    const expectedFamilies = expectedInterventionFamilies(problem, workspace);
     const plan = buildDiscoveryQueryPlan(problem, workspace);
     const familyQueries = plan
       .filter(item => item.queryLayer === 'family-expansion')
       .map(item => item.query.toLowerCase());
     assert.equal(familyQueries.length, 2, workspace + '/' + problem + ' must retain the existing two-query family budget');
-    assert.ok(familyQueries.some(query => query.includes(firstFamilyTerm)),
-      workspace + '/' + problem + ' must search its first expected family; expected=' +
-      JSON.stringify(expectedInterventionFamilies(problem, workspace)) + '; familyQueries=' + JSON.stringify(familyQueries));
-    assert.ok(familyQueries.some(query => query.includes(secondFamilyTerm)),
-      workspace + '/' + problem + ' must also search its second expected family');
+    for (const family of expectedFamilies) {
+      assert.ok(familyQueries.some(query => {
+        const familyTerm = query.slice(problem.toLowerCase().length).trim();
+        return inferInterventionFamily(familyTerm).includes(family);
+      }), workspace + '/' + problem + ' must search expected family ' + family +
+        '; expected=' + JSON.stringify(expectedFamilies) + '; familyQueries=' + JSON.stringify(familyQueries));
+    }
   }
 });
 
