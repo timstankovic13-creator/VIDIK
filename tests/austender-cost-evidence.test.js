@@ -33,6 +33,13 @@ assert.equal(result.boundaries.currencyConversionPerformed, false);
 assert.equal(result.boundaries.outcomeEvidence, false);
 assert.equal(result.boundaries.causalEvidence, false);
 assert.equal(result.observations[0].provenance.contentHash, 'sha256:fixture');
+assert.equal(result.supplierTotals.find(x => x.supplierId === 's1').supplierName, 'Supplier One');
+const duplicate = { ...acquisition, records: [acquisition.records[0], acquisition.records[0]] };
+const deduped = buildAusTenderCostEvidence(duplicate);
+assert.equal(deduped.observationCount, 1);
+assert.equal(deduped.excluded[0].reason, 'duplicate-procurement-record');
+const invalidAmount = { ...acquisition, records: [{ ...acquisition.records[0], valueAmount: -5 }] };
+assert.equal(buildAusTenderCostEvidence(invalidAmount).observationCount, 0);
 assert.throws(() => buildAusTenderCostEvidence({ ...acquisition, outcomeEvidence: true }), /boundary-invalid/);
 assert.throws(() => buildAusTenderCostEvidence({ ...acquisition, schemaVersion: 'other' }), /schema-unsupported/);
 
