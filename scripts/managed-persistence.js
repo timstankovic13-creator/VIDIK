@@ -64,6 +64,8 @@ function createManagedPersistence(options = {}) {
         const rows = new Map(result.rows.map(row => [row.source_id, row]));
         const missing = [];
         const mismatched = [];
+        const expectedIds = new Set(sources.map(source => source.sourceId));
+        const unexpected = [...rows.keys()].filter(sourceId => !expectedIds.has(sourceId)).sort();
         for (const source of sources) {
           const actual = rows.get(source.sourceId);
           if (!actual) { missing.push(source.sourceId); continue; }
@@ -78,7 +80,7 @@ function createManagedPersistence(options = {}) {
           const differences = Object.keys(expected).filter(key => (actual[key] ?? null) !== (expected[key] ?? null));
           if (differences.length) mismatched.push({ sourceId: source.sourceId, fields: differences });
         }
-        return { consistent: missing.length === 0 && mismatched.length === 0, expectedCount: sources.length, databaseCount: rows.size, missing, mismatched };
+        return { consistent: missing.length === 0 && mismatched.length === 0 && unexpected.length === 0, expectedCount: sources.length, databaseCount: rows.size, missing, mismatched, unexpected };
       });
     },
 
