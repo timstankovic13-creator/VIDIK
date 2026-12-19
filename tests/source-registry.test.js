@@ -109,6 +109,24 @@ console.log('source-registry.test.js: PASS');
     releases: [{ id: 'TENDER-ONLY', tender: { value: { amount: 999 } } }]
   });
   assert.equal(tenderOnly[0].valueAmount, null, 'tender-only values must not be promoted into awarded contract costs');
+  const multiAward = extractAusTenderProcurementRecords({
+    releases: [{
+      id: 'CN-MULTI',
+      awards: [
+        { id: 'AWARD-A', value: { amount: 100, currency: 'AUD' }, suppliers: [{ name: 'Supplier A' }] },
+        { id: 'AWARD-B', value: { amount: 250, currency: 'AUD' }, suppliers: [{ name: 'Supplier B' }] }
+      ],
+      contracts: [
+        { id: 'CONTRACT-A', awardID: 'AWARD-A', value: { amount: 110, currency: 'AUD' } },
+        { id: 'CONTRACT-B', awardID: 'AWARD-B', value: { amount: 260, currency: 'AUD' } }
+      ]
+    }]
+  });
+  assert.equal(multiAward.length, 2, 'multi-award releases must remain separate records');
+  assert.deepEqual(multiAward.map(record => record.valueAmount), [110, 260], 'each linked contract must retain its own awarded value');
+  assert.deepEqual(multiAward.map(record => record.contractId), ['CONTRACT-A', 'CONTRACT-B']);
+  assert.deepEqual(multiAward.map(record => record.suppliers[0].name), ['Supplier A', 'Supplier B']);
+
   await assert.rejects(
     acquireAusTenderProcurementWindow({
       from: '2026-10-01T00:00:00Z',
