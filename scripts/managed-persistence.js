@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { gzipSync } = require('node:zlib');
+const { gzipSync, gunzipSync } = require('node:zlib');
 const { normalizeVerifiedIdentity, assertRole } = require('./authenticated-identity');
 const { SOURCE_REGISTRY } = require('../js/source-registry');
 
@@ -142,6 +142,44 @@ function createManagedPersistence(options = {}) {
           [snapshotId]
         );
         return result.rows[0] || null;
+      });
+    },
+
+    async getSourceSnapshotPayload(snapshotId, { maxOutputBytes = 2097152 } = {}) {
+      if (!snapshotId || typeof snapshotId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(snapshotId)) fail('invalid-snapshot-id');
+      if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > 2097152) fail('invalid-snapshot-output-limit');
+      return withTenantTransaction(pool, identityInput, async client => {
+        const result = await client.query(
+          `SELECT s.id, s.content_sha256, s.uncompressed_bytes, s.payload_state,
+                  p.compressed_payload, p.compressed_sha256
+             FROM vidik_source_snapshots s
+             LEFT JOIN vidik_source_snapshot_payloads p
+               ON p.tenant_id = s.tenant_id AND p.snapshot_id = s.id
+            WHERE s.id = $1::uuid
+              AND (s.expires_at IS NULL OR s.expires_at > now())`,
+          [snapshotId]
+        );
+        const row = result.rows[0];
+        if (!row) return null;
+        if (!row.compressed_payload) {
+          if (row.payload_state === 'compressed') fail('snapshot-payload-missing');
+          return { snapshotId: row.id, stored: false, payload: null, reason: 'metadata-only' };
+        }
+        const compressed = Buffer.from(row.compressed_payload);
+        const compressedHash = crypto.createHash('sha256').update(compressed).digest('hex');
+        if (!row.compressed_sha256 || compressedHash !== row.compressed_sha256) fail('snapshot-compressed-hash-mismatch');
+        let payload;
+        try {
+          payload = gunzipSync(compressed, { maxOutputLength: maxOutputBytes });
+        } catch (error) {
+          if (error?.code === 'ERR_BUFFER_TOO_LARGE') fail('snapshot-output-size-limit');
+          fail('snapshot-payload-decompression-failed');
+        }
+        if (payload.length > maxOutputBytes) fail('snapshot-output-size-limit');
+        if (row.uncompressed_bytes !== null && row.uncompressed_bytes !== undefined && Number(row.uncompressed_bytes) !== payload.length) fail('snapshot-uncompressed-size-mismatch');
+        const contentHash = crypto.createHash('sha256').update(payload).digest('hex');
+        if (!row.content_sha256 || contentHash !== row.content_sha256) fail('snapshot-content-hash-mismatch');
+        return { snapshotId: row.id, stored: true, payload, contentSha256: contentHash, compressedSha256: compressedHash };
       });
     },
 

@@ -78,6 +78,57 @@ test('supplied snapshot content hash must match raw payload before opening a tra
   assert.equal(client.queries.length, 0, 'invalid content provenance must fail before a database transaction');
 });
 
+test('snapshot payload read-back verifies compressed and raw hashes within a bounded output size', async () => {
+  const { gzipSync } = require('node:zlib');
+  const crypto = require('node:crypto');
+  const raw = Buffer.from('verified source snapshot payload');
+  const compressed = gzipSync(raw, { mtime: 0 });
+  const compressedSha256 = crypto.createHash('sha256').update(compressed).digest('hex');
+  const contentSha256 = crypto.createHash('sha256').update(raw).digest('hex');
+  const response = { rows: [{
+    id: DECISION, content_sha256: contentSha256, uncompressed_bytes: raw.length,
+    payload_state: 'compressed', compressed_payload: compressed,
+    compressed_sha256: compressedSha256
+  }] };
+  // The same snapshot is queried twice: once for successful read-back and once
+  // with a deliberately smaller output bound. Keep both mock responses identical.
+  const client = makeClient([response, response]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  const result = await store.getSourceSnapshotPayload(DECISION);
+  assert.equal(result.stored, true);
+  assert.deepEqual(result.payload, raw);
+  assert.match(client.queries.find(q => q.text.includes('LEFT JOIN vidik_source_snapshot_payloads')).text, /p\.tenant_id = s\.tenant_id AND p\.snapshot_id = s\.id/);
+  await assert.rejects(() => store.getSourceSnapshotPayload(DECISION, { maxOutputBytes: raw.length - 1 }), { code: 'snapshot-output-size-limit' });
+});
+
+test('metadata-only snapshot payload read-back remains explicit', async () => {
+  const client = makeClient([{ rows: [{ id: DECISION, payload_state: 'metadata-only', compressed_payload: null }] }]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  const result = await store.getSourceSnapshotPayload(DECISION);
+  assert.deepEqual(result, { snapshotId: DECISION, stored: false, payload: null, reason: 'metadata-only' });
+});
+
+test('snapshot payload read-back rejects malformed snapshot IDs before database access', async () => {
+  const client = makeClient();
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await assert.rejects(() => store.getSourceSnapshotPayload('not-a-uuid'), { code: 'invalid-snapshot-id' });
+  assert.equal(client.queries.length, 0);
+});
+
+test('snapshot payload read-back rejects a compressed payload hash mismatch', async () => {
+  const { gzipSync } = require('node:zlib');
+  const raw = Buffer.from('verified source snapshot payload');
+  const client = makeClient([{
+    rows: [{
+      id: DECISION, content_sha256: 'a'.repeat(64), uncompressed_bytes: raw.length,
+      payload_state: 'compressed', compressed_payload: gzipSync(raw),
+      compressed_sha256: 'b'.repeat(64)
+    }]
+  }]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await assert.rejects(() => store.getSourceSnapshotPayload(DECISION), { code: 'snapshot-compressed-hash-mismatch' });
+});
+
 test('invalid snapshot metadata fails before opening a transaction', async () => {
   const client = makeClient();
   const store = createManagedPersistence({ pool: makePool(client), identity: identity() });

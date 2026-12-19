@@ -100,14 +100,16 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     assert.equal(decisionB.tenant_id, TENANT_B);
 
     const fingerprint = 'a'.repeat(64);
+    const rawSnapshotPayload = Buffer.from('accepted evidence snapshot');
+    const rawSnapshotContentHash = crypto.createHash('sha256').update(rawSnapshotPayload).digest('hex');
     const snapshotA = await withTenantTransaction(pool, IDENTITY_A, async client => {
       const result = await client.query(
         `INSERT INTO vidik_source_snapshots
           (source_id, query_fingerprint, request_fingerprint, retrieval_status, http_status,
            retrieved_at, content_sha256, uncompressed_bytes, record_count, adapter_version)
-         VALUES ('acceptance-source', $1, $2, 'success', 200, now(), $3, 18, 1, '1')
+         VALUES ('acceptance-source', $1, $2, 'success', 200, now(), $3, $4, 1, '1')
          RETURNING id`,
-        [fingerprint, fingerprint, fingerprint]
+        [fingerprint, fingerprint, rawSnapshotContentHash, rawSnapshotPayload.length]
       );
       return result.rows[0];
     });
@@ -121,7 +123,7 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
       /permission denied/,
       'application role must not forge compressed payload state on metadata insert'
     );
-    const compressedPayload = gzipSync(Buffer.from('accepted evidence snapshot'));
+    const compressedPayload = gzipSync(rawSnapshotPayload);
     const compressedHash = crypto.createHash('sha256').update(compressedPayload).digest('hex');
     await assert.rejects(
       () => withTenantTransaction(pool, IDENTITY_A, client => client.query(
@@ -143,6 +145,13 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     );
     assert.equal(await storePayload(), true, 'tenant A should store a bounded, hash-verified payload');
     assert.equal(await storePayload(), true, 'replaying the same snapshot payload must be idempotent');
+    const snapshotPersistence = createManagedPersistence({ pool, identity: IDENTITY_A });
+    const snapshotPayloadRead = await snapshotPersistence.getSourceSnapshotPayload(snapshotA.id);
+    assert.equal(snapshotPayloadRead.stored, true, 'tenant A must read back its stored payload');
+    assert.deepEqual(snapshotPayloadRead.payload, Buffer.from('accepted evidence snapshot'), 'payload read-back must verify and reproduce original bytes');
+    const tenantBPayloadRead = await b.getSourceSnapshotPayload(snapshotA.id);
+    assert.equal(tenantBPayloadRead, null, 'tenant B must not read tenant A snapshot payload bytes');
+
     const usageAfterStore = await withTenantTransaction(pool, IDENTITY_A, async client =>
       (await client.query('SELECT used_bytes FROM vidik_tenant_snapshot_usage WHERE tenant_id = $1', [TENANT_A])).rows[0].used_bytes
     );
