@@ -157,6 +157,22 @@ test('family classification covers the validated school, logistics, and procurem
   }
 });
 
+test('domain inference uses whole terms so bushfire and small business do not become bus mobility problems', () => {
+  const smoke = inferWorkspaceDomains('reduce bushfire smoke exposure', 'municipal');
+  assert.ok(smoke.includes('climate'));
+  assert.ok(!smoke.includes('mobility'));
+  assert.ok(!expectedInterventionFamilies('reduce bushfire smoke exposure', 'municipal').includes('mobility-safety'));
+
+  const business = inferWorkspaceDomains('improve small business survival', 'business');
+  assert.ok(business.includes('economic'));
+  assert.ok(!business.includes('mobility'));
+  assert.ok(!expectedInterventionFamilies('improve small business survival', 'business').includes('mobility-safety'));
+
+  const transit = inferWorkspaceDomains('improve bus service reliability', 'municipal');
+  assert.ok(transit.includes('mobility'), 'a real bus-service problem must still activate mobility');
+  assert.ok(expectedInterventionFamilies('improve bus service reliability', 'municipal').includes('mobility-safety'));
+});
+
 test('domain inference does not mistake generic delays for mobility or childcare for health services', () => {
   const construction = inferWorkspaceDomains('reduce construction permitting delays', 'municipal');
   assert.ok(construction.includes('governance'));
@@ -770,6 +786,14 @@ test('production actionability accepts description-supported interventions witho
   assert.equal(isActionableInterventionTitle('Waste statistics report', 'A household food waste prevention program that provides compost bins.', { allowDescriptionSignals: true }), false, 'artifact rejection must take precedence over description signals');
 });
 
+test('traffic congestion discovery expands across active transport, transit, and travel-demand mechanisms', () => {
+  const plan = buildDiscoveryQueryPlan('reduce traffic congestion', 'municipal');
+  const queries = plan.map(item => item.query.toLowerCase());
+  for (const term of ['active transportation infrastructure','cycling network expansion','transit service improvement','bus priority','travel demand management']) {
+    assert.ok(queries.some(query => query.includes(term)), 'traffic congestion plan must include ' + term);
+  }
+});
+
 test('concrete traffic-management options pass the actionable-intervention gate', () => {
   const { isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
   for (const title of ['Traffic signal timing', 'Adaptive signal control', 'Signal timing', 'Congestion pricing']) {
@@ -915,12 +939,17 @@ test('business problem profiles use problem-specific classes for energy, hiring 
     const queries = mod.missingInterventionClassSearchQueries(problem, 'business', []);
     assert.ok(queries.length >= 6 && queries.length <= 8, 'business profiles must search a broad, bounded slice of their intervention classes');
     assert.ok(classes.length >= 9, 'coverage must retain the complete intervention profile');
-    assert.ok(queries.some(query => /utility bill assistance|home energy assistance|work-sample assessments|dispatch optimization|warehouse process automation/i.test(query)), 'search must include concrete intervention mechanisms beyond generic profile labels');
+    assert.ok(queries.some(query => /utility bill assistance|home energy assistance|work-sample assessments|dispatch optimization|warehouse process automation|carrier capacity financing|supplier working capital finance|freight capacity grant|inventory financing|trade credit finance|supply chain finance|invoice factoring/i.test(query)), 'search must include concrete intervention mechanisms beyond generic profile labels');
     assert.ok(queries.every(query => query.startsWith(problem + ' ')));
     assert.ok(!queries.some(query => /customer retention|generic retention/i.test(query)));
   }
+  const deliveryPlan = mod.buildDiscoveryQueryPlan('reduce delivery delays', 'business');
+  const familyQueries = deliveryPlan.filter(item => item.queryLayer === 'family-expansion').map(item => item.query);
+  assert.ok(familyQueries.some(query => /carrier capacity financing|supplier working capital finance|freight capacity grant|inventory financing|trade credit finance|supply chain finance|invoice factoring/i.test(query)),
+    'the bounded economic-support family slot must prioritize delivery-relevant financing mechanisms');
+  assert.ok(!familyQueries.some(query => /small business grant|customer retention program/i.test(query)),
+    'delivery family expansion must not spend its economic-support slot on unrelated generic business classes');
 });
-
 test('business economic taxonomy covers small-business survival financing and continuity options', () => {
   const terms = taxonomyTerms('improve small business survival', 'business');
   for (const term of [
@@ -1390,10 +1419,17 @@ test('research workspace classifies energy poverty and hospital waiting-time dom
   assert.ok(hospitalDomains.includes('publicService'), 'hospital waiting times must also map to public-service delivery');
 });
 
-test('senior social-isolation decisions receive an expected health-service family for coverage measurement', () => {
-  const families = expectedInterventionFamilies('reduce social isolation among seniors', 'community');
+test('senior social-isolation decisions require health-service and accessibility coverage', () => {
+  const problem = 'reduce social isolation among seniors';
+  const families = expectedInterventionFamilies(problem, 'community');
   assert.ok(families.includes('health-service'),
-    'senior isolation must activate the health-service family so recovered peer-support and senior-program options can register coverage');
+    'senior isolation must activate the health-service family for peer-support and senior-program options');
+  assert.ok(families.includes('accessibility'),
+    'senior isolation must retain accessibility as a distinct intervention family');
+  const terms = taxonomyTerms(problem, 'community');
+  for (const term of ['social prescribing','befriending service','community connector program','age-friendly community design','accessible senior transportation']) {
+    assert.ok(terms.includes(term), 'senior social-isolation taxonomy must include ' + term);
+  }
 });
 
 test('captured senior social-isolation programme records recover controlled interventions from descriptions', () => {
@@ -1419,7 +1455,7 @@ test('captured senior social-isolation programme records recover controlled inte
     interventionMatchesProblem('reduce social isolation among seniors', lead, 'community')
   );
   assert.ok(relevant.some(lead => /senior active living centre/i.test(lead.name)),
-    'the audited Senior Active Living Centre programme must be extracted from its description');
+    'the audited Senior Active Living Centre programme must pass description-backed relevance');
   assert.ok(relevant.some(lead => /seniors community grants/i.test(lead.name)),
     'the audited Seniors Community Grants programme must be retained as an intervention lead');
   assert.ok(!leads.some(lead => /social support, by age group/i.test(lead.name)),
@@ -1682,6 +1718,22 @@ test('distinct intervention families recognize congestion pricing, permit levers
   assert.ok(inferInterventionFamily('rent bank').includes('economic-support'));
 });
 
+test('business retention, occupational safety, and emergency command candidates retain their distinct intervention families', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  for (const candidate of ['customer retention program', 'customer success management', 'customer loyalty program']) {
+    assert.ok(inferInterventionFamily(candidate).includes('economic-support'), candidate);
+  }
+  for (const candidate of ['safety training', 'engineering control', 'ergonomic assessment', 'near miss program']) {
+    assert.ok(inferInterventionFamily(candidate).includes('public-safety'), candidate);
+  }
+  for (const candidate of ['emergency response coordination', 'incident command', 'emergency operations centre', 'mutual aid coordination']) {
+    assert.ok(inferInterventionFamily(candidate).includes('infrastructure'), candidate);
+  }
+  for (const candidate of ['supplier diversification', 'business retention program', 'working capital support']) {
+    assert.ok(inferInterventionFamily(candidate).includes('economic-support'), candidate);
+  }
+});
+
 test('construction-permitting discovery admits complementary land-use, infrastructure, incentive, fee, and public-land interventions', () => {
   const { discoveryRecallTerms, interventionClassCoverage } = require('../js/source-driven-intervention-discovery');
   const problem = 'reduce construction permitting delays';
@@ -1773,4 +1825,139 @@ test('research food-security topic records are not treated as interventions', ()
     name: 'food voucher program',
     discoveryText: 'A targeted food voucher program for low-income households.'
   }, 'research'), true);
+});
+
+test('youth violence discovery includes evidence-backed school and education alternatives', () => {
+  const problem = 'reduce youth violence';
+  const { inferInterventionFamily, discoveryRecallTerms } = require('../js/source-driven-intervention-discovery');
+  const expected = expectedInterventionFamilies(problem, 'community');
+  assert.ok(expected.includes('education'), 'youth violence should include the education intervention family');
+  const terms = taxonomyTerms(problem, 'community');
+  for (const term of [
+    'whole-school violence prevention',
+    'restorative practices',
+    'positive behavioral interventions and supports',
+    'social-emotional learning',
+    'student belonging program',
+    'bullying prevention program',
+    'youth life skills training',
+    'school health services',
+    'parenting program'
+  ]) {
+    assert.ok(terms.includes(term), 'community education alternatives should include ' + term);
+    assert.equal(interventionMatchesProblem(problem, { name: term, discoveryText: term }, 'community'), true, term + ' should pass the youth-violence title gate');
+    assert.ok(inferInterventionFamily(term).includes('education'), term + ' should be classified as education');
+  }
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'school attendance statistics',
+    discoveryText: 'A dataset describing student attendance and school performance.'
+  }, 'community'), false, 'school data must not become an intervention');
+});
+
+test('hospital waiting-time discovery classifies clinical flow and capacity alternatives as health services', () => {
+  const problem = 'evaluate ways to reduce hospital waiting times';
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(expectedInterventionFamilies(problem, 'research').includes('health-service'));
+  const terms = taxonomyTerms(problem, 'research');
+  for (const term of [
+    'patient flow management',
+    'triage redesign',
+    'discharge coordination',
+    'elective care capacity expansion',
+    'diagnostic capacity expansion',
+    'same-day access program',
+    'patient initiated follow-up',
+    'virtual ward',
+    'community diagnostic centre',
+    'straight-to-test pathway',
+    'outpatient pathway redesign',
+    'theatre utilization optimization'
+  ]) {
+    assert.ok(terms.includes(term), 'clinical flow alternatives should include ' + term);
+    assert.ok(inferInterventionFamily(term).includes('health-service'), term + ' should be classified as health-service');
+  }
+});
+
+test('senior social-isolation discovery prioritizes community connection interventions', () => {
+  const { discoveryRecallTerms, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce social isolation among seniors';
+  const terms = discoveryRecallTerms(problem, 'community');
+  for (const term of ['social prescribing','befriending service','community connector program','senior centre activities']) {
+    assert.ok(terms.includes(term), 'senior social-connection recall should include ' + term);
+  }
+  const plan = buildDiscoveryQueryPlan(problem, 'community');
+  for (const term of ['social prescribing','befriending service','community connector program']) {
+    assert.ok(plan.some(item => item.query.includes(term)), 'bounded query plan should retain ' + term);
+  }
+});
+
+test('delivery-delay discovery expands beyond routing into resilience and financing alternatives', () => {
+  const problem = 'reduce delivery delays';
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const terms = taxonomyTerms(problem, 'business');
+  for (const term of [
+    'inventory positioning',
+    'carrier diversification',
+    'last-mile network redesign',
+    'contingency and backup routing',
+    'regional micro-fulfilment',
+    'cross-docking',
+    'dynamic rerouting',
+    'safety stock policy',
+    'multi-carrier contracting',
+    'carrier capacity financing',
+    'freight capacity grant',
+    'supplier working capital finance',
+    'inventory financing'
+  ]) {
+    assert.ok(terms.includes(term), 'delivery resilience alternatives should include ' + term);
+  }
+  assert.ok(inferInterventionFamily('carrier capacity financing').includes('economic-support'));
+  assert.ok(inferInterventionFamily('last-mile network redesign').includes('infrastructure'));
+});
+
+
+test('bounded family expansion allocates a query to every expected family before taking a second query', () => {
+  const cases = [
+    ['reduce delivery delays', 'business'],
+    ['reduce youth violence', 'community'],
+    ['evaluate ways to reduce hospital waiting times', 'research']
+  ];
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  for (const [problem, workspace] of cases) {
+    const expectedFamilies = expectedInterventionFamilies(problem, workspace);
+    const plan = buildDiscoveryQueryPlan(problem, workspace);
+    const familyQueries = plan
+      .filter(item => item.queryLayer === 'family-expansion')
+      .map(item => item.query.toLowerCase());
+    assert.equal(familyQueries.length, 2, workspace + '/' + problem + ' must retain the existing two-query family budget');
+    for (const family of expectedFamilies) {
+      assert.ok(familyQueries.some(query => {
+        const familyTerm = query.slice(problem.toLowerCase().length).trim();
+        return inferInterventionFamily(familyTerm).includes(family);
+      }), workspace + '/' + problem + ' must search expected family ' + family +
+        '; expected=' + JSON.stringify(expectedFamilies) + '; familyQueries=' + JSON.stringify(familyQueries));
+    }
+  }
+});
+
+
+test('senior social-isolation accessibility interventions are actionable and relevant without admitting demographic reports', () => {
+  const problem = 'reduce social isolation among seniors';
+  const { inferInterventionFamily, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
+  const options = [
+    { name: 'Age-friendly community design', discoveryText: 'Design changes improve older adults access to community spaces and social participation.' },
+    { name: 'Accessible senior transportation', discoveryText: 'Accessible transport connects older adults to community activities and social services.' }
+  ];
+  for (const candidate of options) {
+    assert.ok(inferInterventionFamily(candidate.name).includes('accessibility'));
+    assert.equal(interventionMatchesProblem(problem, candidate, 'community'), true);
+  }
+  const plan = buildDiscoveryQueryPlan(problem, 'community');
+  assert.ok(plan.some(item => item.query.includes('age-friendly community design')),
+    'bounded family expansion must allocate a query to senior accessibility');
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'Senior population census report',
+    discoveryText: 'A demographic report on the age distribution of the senior population.'
+  }, 'community'), false, 'demographic reporting must not become an intervention');
 });

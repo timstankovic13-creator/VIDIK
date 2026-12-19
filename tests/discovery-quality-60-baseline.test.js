@@ -241,6 +241,21 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       relevanceRatio: Number(relevanceRatio.toFixed(2)),
       expectedClassHits,
       expectedFamilyHits: expectedFamilyHits.length,
+      expectedFamilies,
+      matchedExpectedFamilies: expectedFamilyHits,
+      missingExpectedFamilies: expectedFamilies.filter(family => !families.has(family)),
+      expectedFamilyCandidates: Object.fromEntries(expectedFamilies.map(family => [
+        family,
+        candidates.filter(candidate => (candidate.interventionFamily || []).includes(family)).map(candidate => candidate.name)
+      ])),
+      nonRelevantCandidateDetails: candidates
+        .filter(candidate => !interventionMatchesProblem(problem, candidate, workspace))
+        .map(candidate => ({
+          name: candidate.name,
+          interventionFamily: candidate.interventionFamily || [],
+          source: candidate.discovery?.source || null,
+          discoveryText: String(candidate.discoveryText || '').slice(0, 300)
+        })),
       expectedFamilyCoverage: expectedFamilies.length
         ? Number((expectedFamilyHits.length / expectedFamilies.length).toFixed(2))
         : 1,
@@ -316,6 +331,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       expectedClassHits: 0,
       expectedFamilyHits: 0,
       expectedFamilyCoverage: 0,
+      expectedFamilyCandidates: {},
+      nonRelevantCandidateDetails: [],
       interventionFamilies: [],
       evidenceLeads: 0,
       independentEvidenceSources: 0,
@@ -346,21 +363,48 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   const evidenceBackedCases = results.filter(
     result => result.independentEvidenceSources >= 2 && result.evidenceLeads > 0
   ).length;
+  const casesWithExpectedFamilyCoverage = results.filter(result => result.expectedFamilyHits > 0).length;
+  const casesWithFullExpectedFamilyCoverage = results.filter(result => result.expectedFamilyCoverage === 1).length;
+  const averageExpectedFamilyCoverage = results.reduce((sum, result) => sum + result.expectedFamilyCoverage, 0) / results.length;
+  const casesWithPerfectProductionRelevance = results.filter(
+    result => result.candidateCount > 0 && result.productionRelevanceRatio === 1
+  ).length;
+  const totalCandidateQualityDefects = results.reduce((sum, result) => sum + result.candidateQualityDefects, 0);
+  const casesWithExpectedInterventionClassHit = results.filter(result => result.expectedClassHits > 0).length;
 
   console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
   // Emit actionable per-case quality diagnostics before hard benchmark assertions,
   // so a recall regression can be traced without weakening the certification gate.
-  console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries })) }, null, 2));
+  console.log(JSON.stringify({ battery: 'VIDIK pre-assert quality summary', cases: results.length, gradeCounts, casesWithExpectedInterventionClassHit, casesWithExpectedFamilyCoverage, casesWithFullExpectedFamilyCoverage, averageExpectedFamilyCoverage: Number(averageExpectedFamilyCoverage.toFixed(3)), evidenceDepthSampleCases: results.filter(result => result.evidenceDepthSampled).length, sampledCasesWithTwoIndependentEvidenceSources: evidenceBackedCases, casesWithPerfectProductionRelevance, casesWithProductionRelevanceGaps: results.filter(result => result.productionRelevanceRatio < 1).length, totalCandidateQualityDefects }, null, 2));
+  console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, expectedFamilyCandidates, nonRelevantCandidateDetails, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, expectedFamilyCandidates, nonRelevantCandidateDetails, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries })) }, null, 2));
   assert.equal(results.length, 60);
   assert.equal(results.filter(result => result.resultStatus === 'NO-RESULT').length, 0, 'all 60 cases must return a completed result; NO-RESULT is not a passing benchmark');
   assert.ok(results.every(result => result.grade));
-  // Protect the last independently validated live baseline (2026-12-14):
-  // 53 STRONG, 7 USEFUL-INCOMPLETE, and zero BLOCKED. A green workflow must
-  // not silently certify a materially weaker discovery engine.
-  assert.ok(gradeCounts.STRONG >= 53,
-    `discovery recall regressed: expected at least 53 STRONG cases, received ${gradeCounts.STRONG}`);
+  // Lock the independently validated integrated baseline (2026-12-18).
+  // All 60 cases must remain STRONG; no incomplete, blocked, or missing result
+  // may be accepted as a green certification. Quality thresholds are not relaxed.
+  assert.equal(gradeCounts.STRONG, 60,
+    `discovery quality regressed: expected 60 STRONG cases, received ${gradeCounts.STRONG}`);
+  assert.equal(gradeCounts['USEFUL-INCOMPLETE'], 0,
+    `discovery quality regressed: expected zero USEFUL-INCOMPLETE cases, received ${gradeCounts['USEFUL-INCOMPLETE']}`);
   assert.equal(gradeCounts.BLOCKED, 0,
-    `discovery recall regressed: expected zero BLOCKED cases, received ${gradeCounts.BLOCKED}`);
+    `discovery quality regressed: expected zero BLOCKED cases, received ${gradeCounts.BLOCKED}`);
+  assert.equal(gradeCounts['NO-RESULT'], 0,
+    `discovery quality regressed: expected zero NO-RESULT cases, received ${gradeCounts['NO-RESULT']}`);
+  assert.ok(casesWithExpectedFamilyCoverage >= 59,
+    `expected intervention-family coverage regressed: baseline is 59/60 covered cases, received ${casesWithExpectedFamilyCoverage}/60`);
+  assert.ok(casesWithFullExpectedFamilyCoverage >= 57,
+    `full expected-family coverage regressed: baseline is 57/60 cases, received ${casesWithFullExpectedFamilyCoverage}/60`);
+  assert.ok(averageExpectedFamilyCoverage >= 0.97,
+    `average expected-family coverage regressed: baseline is 0.97, received ${averageExpectedFamilyCoverage.toFixed(3)}`);
+  assert.equal(casesWithExpectedInterventionClassHit, 60,
+    `expected intervention-class coverage regressed: baseline is 60/60, received ${casesWithExpectedInterventionClassHit}/60`);
+  assert.ok(evidenceBackedCases >= 12,
+    `sampled evidence depth regressed: baseline is 12/12, received ${evidenceBackedCases}/12`);
+  assert.ok(casesWithPerfectProductionRelevance >= 59,
+    `production relevance regressed: baseline is 59/60 perfect cases, received ${casesWithPerfectProductionRelevance}/60`);
+  assert.equal(totalCandidateQualityDefects, 0,
+    `candidate quality regressed: baseline is zero defects, received ${totalCandidateQualityDefects}`);
   console.log(JSON.stringify({
     battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem discovery sweep',
     cases: results.length,
@@ -375,6 +419,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     ).toFixed(2)),
     casesWithExpectedInterventionClassHit: results.filter(result => result.expectedClassHits > 0).length,
     casesWithExpectedFamilyCoverage: results.filter(result => result.expectedFamilyHits > 0).length,
+    casesWithFullExpectedFamilyCoverage: results.filter(result => result.expectedFamilyCoverage === 1).length,
+    casesWithPartialExpectedFamilyCoverage: results.filter(result => result.expectedFamilyCoverage > 0 && result.expectedFamilyCoverage < 1).map(result => ({ workspace: result.workspace, jurisdiction: result.jurisdiction, problem: result.problem, expectedFamilies: result.expectedFamilies, matchedExpectedFamilies: result.matchedExpectedFamilies, missingExpectedFamilies: result.missingExpectedFamilies, expectedFamilyCandidates: result.expectedFamilyCandidates, nonRelevantCandidateDetails: result.nonRelevantCandidateDetails, observedFamilies: result.interventionFamilies })),
     averageExpectedFamilyCoverage: Number((
       results.reduce((sum, result) => sum + result.expectedFamilyCoverage, 0) / results.length
     ).toFixed(2)),
@@ -400,7 +446,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       noCandidateCasesWithSourceFailure: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount > 0).map(result => result.problem),
       noCandidateCasesWithAllSourcesEmpty: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount === 0 && result.sourceEmptyCount >= result.sourceSearchCount && result.sourceSearchCount > 0).map(result => result.problem)
     },
-    note: 'Discovery grades cover all 60 cases. Evidence-depth metrics cover only the fixed 12-case stratified sample; compare evidence metrics only with runs using this same sample. The validated 2026-12-14 floor is 53 STRONG and zero BLOCKED; a green result must meet that floor. Architectural invariants remain strict.'
+    note: 'Discovery grades cover all 60 cases. Evidence-depth metrics cover only the fixed 12-case stratified sample; compare evidence metrics only with runs using this same sample. The validated 2026-12-18 floor is exactly 60 STRONG, zero USEFUL-INCOMPLETE, zero BLOCKED, zero NO-RESULT, and at least 56/60 cases with expected intervention-family coverage. Architectural invariants remain strict.'
   }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 });

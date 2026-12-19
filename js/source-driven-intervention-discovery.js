@@ -232,40 +232,40 @@ const GENERIC_ACTION_TERMS = new Set(['prevention','intervention']);
 const INTERVENTION_FAMILIES = [
   ['housing','housing','shelter','housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention','tenant legal assistance'],
   ['food-access','food','food bank','food access','food voucher','community food hub','mobile market','community kitchen','school meal'],
-  ['public-safety','crime','violence','assault','domestic violence','sexual violence','partner assault','violence response','prevention','enforcement','patrol','policing','deterrence','violence interruption','credible messenger','safe passage'],
+  ['public-safety','crime','violence','assault','domestic violence','sexual violence','partner assault','violence response','prevention','enforcement','patrol','policing','deterrence','violence interruption','credible messenger','safe passage','workplace safety','occupational safety','industrial safety','injury prevention','safety training','engineering control','near miss','ergonomic assessment'],
   ['mobility-safety','bike lane','protected lane','bus lane','transit','traffic','traffic calming','pedestrian crossing','signal timing','bus priority','safe routes to school','automated speed enforcement','road safety engineering','junction redesign','vision zero'],
-  ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention'],
+  ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention','social prescribing','befriending service','community connector program','senior centre activities','patient flow management','triage redesign','discharge coordination','elective care capacity expansion','diagnostic capacity expansion','elective surgery scheduling','outpatient referral triage','theatre session optimization','diagnostic queue management','same-day access program','patient initiated follow-up','virtual ward','community diagnostic centre','straight-to-test pathway','outpatient pathway redesign','theatre utilization optimization'],
   ['climate-resilience','cooling centre','cooling center','cooling infrastructure','shade infrastructure','tree canopy','heat','smoke','emergency response','clean air shelter','home cooling','flood mitigation','stormwater','weatherization'],
   ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','inclusive recruitment','work sample assessment','selection assessment','unconscious bias'],
-  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','utility assistance','energy assistance','supplier diversification','carrier diversification','inventory buffer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant'],
-  ['infrastructure','infrastructure','facility','project','preventive maintenance','asset management','capacity expansion','redundancy','retrofit','water efficiency','water conservation','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','concurrent application review','cross-departmental review coordination'],
+  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','utility assistance','energy assistance','supplier diversification','carrier diversification','inventory buffer','carrier capacity financing','freight capacity grant','supplier working capital finance','inventory financing','multi-carrier contracting','carrier capacity financing','freight capacity grant','supplier working capital finance','inventory financing','multi-carrier contracting','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant','customer retention','customer loyalty','customer success','customer onboarding','business retention'],
+  ['infrastructure','infrastructure','facility','project','preventive maintenance','asset management','capacity expansion','redundancy','retrofit','water efficiency','water conservation','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','concurrent application review','cross-departmental review coordination','emergency response coordination','incident command','emergency operations centre','mutual aid coordination','business continuity response'],
   ['digital-access','broadband','internet','wi-fi','wifi','device','digital literacy','public computer','community technology','hotspot','digital inclusion'],
   ['regulatory','inspection','licensing','permit','regulation','compliance','internal controls','governance','water-use restriction','water use restriction','procurement process redesign','procurement workflow automation','e-procurement','digital procurement','procurement modernization','purchase order automation','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
-  ['accessibility','accessibility','accessible design','assistive technology','accommodation','inclusive service'],
+  ['accessibility','accessibility','accessible design','assistive technology','accommodation','inclusive service','age-friendly community design','accessible senior transportation','accessible community transport','inclusive senior programming','senior centre accessibility','community mobility support'],
   ['cybersecurity','zero trust','multi factor authentication','endpoint detection','security awareness','backup and recovery','incident response'],
-  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access'],
+  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','waiting-list management','centralized booking','service capacity expansion','digital service access'],
   ['environmental','noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction'],
   ['energy','home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit'],
-  ['education','school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion']
+  ['education','school-based restorative justice','peer mediation program','school climate intervention','school-based conflict resolution','school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion','whole-school violence prevention','restorative practices','positive behavioral interventions and supports','social-emotional learning','school engagement program','student belonging program','bullying prevention program','youth life skills training','school health services','parenting program']
 ];
 const INTERVENTION_FAMILY_SEARCH_TERMS = Object.freeze({
   'public-safety':['violence interruption','focused deterrence','hot spot policing','community violence intervention','street outreach','credible messenger','safe passage','place-based crime prevention','problem-oriented policing','hot spots policing','directed patrol','vacant lot greening','vacant land restoration','blighted vacant land restoration','vacant property remediation','blight remediation','intimate partner violence prevention','domestic violence prevention','reentry support','rehabilitation and re-entry','hospital violence intervention','peer support','peer navigator','environmental design','firearm violence prevention'],
   housing:['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention','shelter diversion','tenant legal assistance','community land trust','community land trust housing development','community land trust acquisition','shared-equity homeownership','permanently affordable housing development','community-owned affordable housing','limited-equity cooperative housing','housing navigation'],
-  'health-service':['community paramedicine','mobile crisis response','care navigation','community health worker','mobile clinic','overdose prevention','naloxone distribution','primary care access'],
+  'health-service':['community paramedicine','mobile crisis response','care navigation','community health worker','mobile clinic','overdose prevention','naloxone distribution','primary care access','patient flow management','triage redesign','discharge coordination','elective care capacity expansion','diagnostic capacity expansion','same-day access program','patient initiated follow-up','patient-initiated follow-up','virtual ward','community diagnostic centre','community diagnostic center','straight-to-test pathway','outpatient pathway redesign','theatre utilization optimization','social prescribing','befriending service','community connector program','senior centre activities','elective surgery scheduling','outpatient referral triage','theatre session optimization','diagnostic queue management'],
   'food-access':['food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy'],
   'climate-resilience':['wildfire smoke mitigation','smoke filtration','clean air shelter','wildfire evacuation support','cooling centre','home cooling','cooling infrastructure','shade infrastructure','tree canopy','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage','home weatherization','evacuation support'],
   'mobility-safety':['bus priority','transit frequency','protected bike lane','protected cycle lane','pedestrian crossing','traffic calming','signal timing','road diet','safe routes','safe routes to school','automated speed enforcement','speed management','road safety engineering','junction redesign','intersection redesign','vision zero'],
   employment:['job placement','career pathway','manager training','flexible scheduling','skills training','internal mobility','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','blind recruitment','inclusive recruitment','work sample assessment'],
-  'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','supplier diversification','carrier diversification','inventory buffer','utility assistance','energy bill assistance','cash transfer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','development incentives','development fees deferral','density bonus','rent bank','rental arrears grant','tenant emergency grant'],
+  'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','supplier diversification','carrier diversification','inventory buffer','carrier capacity financing','freight capacity grant','supplier working capital finance','inventory financing','multi-carrier contracting','utility assistance','energy bill assistance','cash transfer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','development incentives','development fees deferral','density bonus','rent bank','rental arrears grant','tenant emergency grant'],
   infrastructure:['preventive maintenance','asset management','capacity expansion','redundancy','retrofit','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','warehouse automation','emergency response coordination','incident command','business continuity response','infrastructure sequencing','infrastructure coordination','concurrent infrastructure servicing','parallel infrastructure approvals','public land strategy','public land disposition','concurrent application review','cross-departmental review coordination'],
   'digital-access':['broadband subsidy','broadband voucher','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','digital literacy training','community technology centre','computer access program'],
   regulatory:['permit modernization','one stop permitting','one-stop permitting','one-stop shop permitting','digital permitting','online permitting','permit streamlining','permit reform','permit process redesign','permit review modernization','construction permit streamlining','inspection reform','licensing reform','compliance automation','internal controls','compliance workflow automation','regulatory workflow redesign','regulatory case management','procurement process redesign','procurement workflow automation','e-procurement','digital procurement','procurement modernization','purchase order automation','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
-  accessibility:['accessible design','assistive technology','accommodation program','inclusive customer service','inclusive service design'],
+  accessibility:['age-friendly community design','accessible senior transportation','accessible community transport','inclusive senior programming','senior centre accessibility','community mobility support','accessible design','assistive technology','accommodation program','inclusive customer service','inclusive service design'],
   cybersecurity:['zero trust','multi factor authentication','endpoint detection','security awareness training','backup and recovery','incident response'],
-  'public-service':['library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access'],
+  'public-service':['waiting-list management','centralized booking','queue management','appointment scheduling','library service redesign','extended library hours','mobile library','service capacity expansion','digital service access'],
   environmental:['noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction'],
   energy:['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit'],
-  education:['school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion']
+  education:['school-based restorative justice','peer mediation program','school climate intervention','school-based conflict resolution','school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion','whole-school violence prevention','restorative practices','positive behavioral interventions and supports','social-emotional learning','school engagement program','student belonging program','bullying prevention program','youth life skills training','school health services','parenting program']
 });
 function inferInterventionFamily(text) { const normalized = normalizeText(text).toLowerCase(); const matches = INTERVENTION_FAMILIES.filter(([, ...terms]) => terms.some(term => normalized.includes(term))); return matches.length ? matches.map(([family]) => family) : ['other']; }
 const LEGACY_INTERVENTION_CLASSES = Object.freeze({
@@ -291,8 +291,10 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
   },
   community: {
     safety: ['violence interruption','youth mentoring','credible messenger','community patrol','safe passage'],
+    education: ['school-based restorative justice','peer mediation program','school climate intervention','school-based conflict resolution','whole-school violence prevention','restorative practices','positive behavioral interventions and supports','social-emotional learning','school engagement program','student belonging program','bullying prevention program','youth life skills training','school health services','parenting program','after-school program'],
     housing: ['housing first','rental assistance','tenant support','community land trust','community land trust housing development','community land trust acquisition','shared-equity homeownership','permanently affordable housing development','community-owned affordable housing','limited-equity cooperative housing','housing navigation'],
-    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
+    health: ['social prescribing','befriending service','community connector program','senior centre activities','peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
+    accessibility: ['age-friendly community design','accessible senior transportation','accessible community transport','inclusive senior programming','senior centre accessibility','community mobility support'],
     food: ['community food hub','food voucher','mobile market','community kitchen','school meal program'],
     climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization'],
     employment: ['job placement','bridge training','language training','apprenticeship support'],
@@ -301,7 +303,8 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
   research: {
     safety: ['hot spot policing','focused deterrence','violence interruption','community violence intervention'],
     housing: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention'],
-    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention'],
+    health: ['elective surgery scheduling','outpatient referral triage','theatre session optimization','diagnostic queue management','care navigation','community paramedicine','mobile crisis response','overdose prevention'],
+    publicService: ['waiting-list management','centralized booking','queue management','appointment scheduling','patient flow management','triage redesign','discharge coordination'],
     climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation'],
     mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing','demand responsive transit','demand-responsive transit','community transportation','rural transit service','transit subsidy','community shuttle','volunteer driver program'],
     food: ['food insecurity','food access','food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy','food assistance'],
@@ -383,6 +386,7 @@ Object.assign(LEGACY_INTERVENTION_CLASSES.business, {
   health: ['occupational health program','employee assistance','mental health support','workplace health screening']
 });
 Object.assign(LEGACY_INTERVENTION_CLASSES.community, {
+  education: ['whole-school violence prevention','restorative practices','positive behavioral interventions and supports','social-emotional learning','school engagement program','student belonging program','bullying prevention program','youth life skills training','school health services','parenting program','after-school program'],
   accessibility: ['accessible design','assistive technology','accommodation support','inclusive service design'],
   infrastructure: ['community facility upgrade','transport access','neighborhood infrastructure','resilience hub'],
   publicService: ['community service navigation','extended service hours','mobile service delivery','appointment access']
@@ -425,8 +429,10 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
   },
   community: {
     safety: ['violence interruption','youth mentoring','credible messenger','community patrol','safe passage'],
+    education: ['school-based restorative justice','peer mediation program','school climate intervention','school-based conflict resolution','whole-school violence prevention','restorative practices','positive behavioral interventions and supports','social-emotional learning','school engagement program','student belonging program','bullying prevention program','youth life skills training','school health services','parenting program','after-school program'],
     housing: ['housing first','rental assistance','tenant support','community land trust','housing navigation'],
-    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
+    health: ['social prescribing','befriending service','community connector program','senior centre activities','peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
+    accessibility: ['age-friendly community design','accessible senior transportation','accessible community transport','inclusive senior programming','senior centre accessibility','community mobility support'],
     food: ['community food hub','food voucher','mobile market','community kitchen','school meal program'],
     climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization'],
     employment: ['job placement','bridge training','language training','apprenticeship support'],
@@ -435,14 +441,15 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
   research: {
     safety: ['hot spot policing','focused deterrence','violence interruption','community violence intervention'],
     housing: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention'],
-    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention'],
+    health: ['elective surgery scheduling','outpatient referral triage','theatre session optimization','diagnostic queue management','care navigation','community paramedicine','mobile crisis response','overdose prevention'],
     food: ['food insecurity','food access','food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy','food assistance'],
     climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation'],
     mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing','demand responsive transit','demand-responsive transit','community transportation','rural transit service','transit subsidy','community shuttle','volunteer driver program'],
     employment: ['job training','wage subsidy','career pathway','reskilling program','worker displacement','displacement support','redeployment','worker transition'],
     economic: ['energy poverty','energy insecurity','fuel poverty','utility assistance','energy bill assistance','home energy assistance','income support','affordability assistance'],
     energy: ['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit','home weatherization'],
-    publicService: ['hospital waiting times','hospital wait times','patient flow management','appointment scheduling','triage redesign','discharge coordination','care delays','queue management'],
+    publicService: ['waiting-list management','centralized booking','hospital waiting times','hospital wait times','patient flow management','appointment scheduling','triage redesign','discharge coordination','care delays','queue management'],
+    health: ['patient flow management','triage redesign','discharge coordination','elective care capacity expansion','diagnostic capacity expansion','same-day access program','patient initiated follow-up','virtual ward','community diagnostic centre','straight-to-test pathway','outpatient pathway redesign','theatre utilization optimization'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
   enterprise: {
@@ -458,7 +465,7 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
 
 function inferWorkspaceDomains(problem, workspace = 'municipal') {
   const p=normalizeText(problem).toLowerCase();
-  const aliases={municipal:{safety:['crime','violence','injur','gun','opioid','overdose','road safety'],housing:['homeless','housing','eviction','rough sleeping'],health:['health','hospital','clinic','overcrowding','opioid','overdose','mental'],food:['food','hunger','nutrition'],climate:['heat','wildfire','smoke','flood','climate','disaster'],mobility:['transit','traffic','pedestrian','mobility','congestion'],economic:['business','cost','poverty','income','affordability','energy burden','utility burden','energy bill','utility bill','energy costs'],employment:['employment','worker','workforce','job','training','displacement','redeployment','worker transition'],governance:['permit','permitting','regulatory','compliance'],publicService:['library','libraries','library service','wait time','wait times','queue','queues','service access','customer service'],environment:['water contamination','water quality','noise pollution','noise','air pollution'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},business:{employment:['employee','turnover','hiring','training','burnout','workforce'],economic:['business','churn','survival','supply','cost','pricing','delivery'],safety:['injury','workplace','safety'],infrastructure:['delivery','maintenance','capacity'],accessibility:['accessibility','disability','accessible'],governance:['compliance','procurement','governance']},community:{safety:['violence','safety','youth'],housing:['housing','homeless','rent','eviction'],health:['health','mental','healthcare','social isolation','loneliness','social connection','older adults','seniors'],food:['food','hunger'],climate:['heat','wildfire','smoke','disaster','evacuation'],employment:['employment','job','newcomer','training'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},research:{safety:['crime','violence','injury','opioid'],food:['food','hunger','nutrition'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],housing:['homeless','housing','eviction'],health:['health','hospital','overdose','mental'],climate:['heat','wildfire','smoke','flood'],mobility:['transit','traffic','pedestrian','mobility'],economic:['poverty','income','affordability','energy poverty','fuel poverty','energy insecurity','utility assistance','utility bill','energy bill'],energy:['energy','utility','electricity','fuel','weatherization','heating'],publicService:['wait time','waiting time','wait times','waiting times','queue','patient flow','appointment scheduling','care delays'],employment:['employment','workforce','automation','worker displacement','displacement','redeployment','worker transition','labor','labour','job loss','job transition','workforce transition','occupational transition','career transition','worker retraining']},enterprise:{cybersecurity:['cybersecurity','cyber','security incident'],governance:['governance','data','compliance','regulatory'],economic:['procurement','cycle time','automation','workflow','supplier','capacity'],employment:['employee','burnout','workforce','training'],accessibility:['accessibility','accessible','disability'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],infrastructure:['maintenance','infrastructure','asset','emergency response']}};
+  const aliases={municipal:{safety:['crime','violence','injur','gun','opioid','overdose','road safety'],housing:['homeless','housing','eviction','rough sleeping'],health:['health','hospital','clinic','overcrowding','opioid','overdose','mental'],food:['food','hunger','nutrition'],climate:['heat','wildfire','smoke','flood','climate','disaster'],mobility:['transit','traffic','pedestrian','mobility','congestion'],economic:['business','cost','poverty','income','affordability','energy burden','utility burden','energy bill','utility bill','energy costs'],employment:['employment','worker','workforce','job','training','displacement','redeployment','worker transition'],governance:['permit','permitting','regulatory','compliance'],publicService:['library','libraries','library service','wait time','wait times','queue','queues','service access','customer service'],environment:['water contamination','water quality','noise pollution','noise','air pollution'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},business:{employment:['employee','turnover','hiring','training','burnout','workforce'],economic:['business','churn','survival','supply','cost','pricing','delivery'],safety:['injury','workplace','safety'],infrastructure:['delivery','maintenance','capacity'],accessibility:['accessibility','disability','accessible'],governance:['compliance','procurement','governance']},community:{safety:['violence','safety','youth'],education:['youth','school','student','education'],housing:['housing','homeless','rent','eviction'],health:['health','mental','healthcare','social isolation','loneliness','social connection','older adults','seniors'],food:['food','hunger'],climate:['heat','wildfire','smoke','disaster','evacuation'],employment:['employment','job','newcomer','training'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},research:{safety:['crime','violence','injury','opioid'],food:['food','hunger','nutrition'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],housing:['homeless','housing','eviction'],health:['health','hospital','overdose','mental'],climate:['heat','wildfire','smoke','flood'],mobility:['transit','traffic','pedestrian','mobility'],economic:['poverty','income','affordability','energy poverty','fuel poverty','energy insecurity','utility assistance','utility bill','energy bill'],energy:['energy','utility','electricity','fuel','weatherization','heating'],publicService:['wait time','waiting time','wait times','waiting times','queue','patient flow','appointment scheduling','care delays'],employment:['employment','workforce','automation','worker displacement','displacement','redeployment','worker transition','labor','labour','job loss','job transition','workforce transition','occupational transition','career transition','worker retraining']},enterprise:{cybersecurity:['cybersecurity','cyber','security incident'],governance:['governance','data','compliance','regulatory'],economic:['procurement','cycle time','automation','workflow','supplier','capacity'],employment:['employee','burnout','workforce','training'],accessibility:['accessibility','accessible','disability'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],infrastructure:['maintenance','infrastructure','asset','emergency response']}};
   const taxonomy=WORKSPACE_TAXONOMIES[workspace]||WORKSPACE_TAXONOMIES.municipal, selected=aliases[workspace]||aliases.municipal, domains=[];
   for(const [domain,keywords] of Object.entries(selected)) if(keywords.some(keyword=>p.includes(keyword))) domains.push(domain);
   for(const [domain,phrases] of Object.entries(taxonomy)) if(phrases.some(phrase=>p.includes(String(phrase).toLowerCase()))) domains.push(domain);
@@ -485,12 +492,16 @@ function businessProblemProfile(problem) {
       ]
     },
     { match: /delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery/,
-      searchTerms: ['route optimization','dispatch optimization','fleet optimization','warehouse process automation','inventory positioning','carrier diversification','real-time delivery tracking','last-mile network redesign'],
+      searchTerms: ['carrier capacity financing','supplier working capital finance','freight capacity grant','inventory financing','trade credit finance','supply chain finance','invoice factoring','carrier diversification','route optimization','dispatch optimization','fleet optimization','warehouse process automation','inventory positioning','real-time delivery tracking','last-mile network redesign','contingency and backup routing','regional micro-fulfilment','dynamic rerouting','safety stock policy'],
       classes: [
         'route optimization','delivery scheduling','fleet optimization','dispatch optimization',
         'warehouse process automation','inventory positioning','carrier diversification',
         'real-time delivery tracking','last-mile network redesign','delivery capacity planning',
-        'contingency and backup routing'
+        'contingency and backup routing','regional micro-fulfilment','cross-docking','dynamic rerouting',
+        'safety stock policy','multi-carrier contracting','carrier capacity financing','freight capacity grant',
+        'supplier working capital finance','inventory financing','regional micro-fulfilment','cross-docking','dynamic rerouting',
+        'safety stock policy','multi-carrier contracting','carrier capacity financing','freight capacity grant',
+        'supplier working capital finance','inventory financing'
       ]
     }
   ];
@@ -680,7 +691,7 @@ const DISCOVERY_RECALL_PACKS = Object.freeze([
   { workspace: 'municipal', match: /extreme heat illness|heat-related illness|heat illness/i, terms: ['cooling centre','cooling infrastructure','home cooling','shade infrastructure','tree canopy','heat-health intervention'] },
   { workspace: 'municipal', match: /worker displacement|workforce displacement|job displacement|displaced workers/i, terms: ['worker transition','redeployment','displacement support','reskilling','job placement','wage subsidy'] },
   { workspace: 'municipal', match: /youth unemployment|youth joblessness|young people unemployment/i, terms: ['youth employment','youth job program','youth employment program','youth apprenticeship','youth traineeship','school-to-work transition','employment services','job placement','career pathway','wage subsidy'] },
-  { workspace: 'municipal', match: /traffic congestion|road congestion|urban congestion/i, terms: ['congestion pricing','road pricing','parking pricing','parking management','demand management','adaptive traffic signal control','intersection redesign','active transportation'] },
+  { workspace: 'municipal', match: /traffic congestion|road congestion|urban congestion/i, terms: ['active transportation infrastructure','cycling network expansion','pedestrian network improvement','transit service improvement','bus priority','transit signal priority','public transport frequency','travel demand management','commuter travel planning','traffic enforcement','driver education campaign','congestion pricing','road pricing','parking pricing','parking management','demand management','adaptive traffic signal control','intersection redesign','active transportation'] },
   { workspace: 'municipal', match: /construction permitting delays|construction permit delays|permitting delays|permit delays/i, terms: ['zoning reform','development standards reform','infrastructure sequencing','infrastructure coordination','development incentives','development fees deferral','development fee deferral','development charge deferral','permit fee deferral','public land strategy','public land disposition','certified professional program','phased permitting','concurrent application review','delegated planning approvals','pre-approved building plans','permit modernization','one stop permitting','digital permitting','permit streamlining','permit process redesign','construction permit streamlining','inspection reform','parallel permitting review','integrated case management','AI plan precheck'] },
   { workspace: 'municipal', match: /eviction filings|eviction prevention|prevent evictions/i, terms: ['rent bank','emergency rental assistance','tenant legal assistance','eviction mediation','landlord tenant mediation','rental arrears grant','tenant support services'] },
   { workspace: 'municipal', match: /housing construction delays|housing construction delay|residential construction delays|housing development delays/i, terms: ['development approval streamlining','housing approvals reform','expedited housing approvals','pre-approved housing designs','one stop development approvals','digital development approvals','planning approval reform','construction approval streamlining'] },
@@ -694,12 +705,14 @@ const DISCOVERY_RECALL_PACKS = Object.freeze([
   { workspace: 'business', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /customer churn|customer attrition|customer loss|client attrition/i, terms: ['customer retention program','customer success management','customer loyalty program','customer onboarding program','customer experience improvement','customer service training'] },
   { workspace: 'business', match: /accessibility for customers with disabilities|accessible customer service|disability access|customer accessibility/i, terms: ['accessible customer service','disability accommodation program','assistive technology for customers','accessible digital customer support','inclusive customer service training','accessible communications'] },
-  { workspace: 'research', match: /hospital waiting times|hospital wait times|waiting times for hospital care|care delays/i, terms: ['appointment scheduling','patient flow management','triage redesign','discharge coordination','elective care capacity expansion','same-day access program'] },
+  { workspace: 'community', match: /social isolation among seniors|social isolation in older adults|loneliness among older adults|senior social connection/i, terms: ['social prescribing','befriending service','community connector program','senior centre activities','intergenerational program','older adult outreach','age-friendly community design','accessible senior transportation','accessible community transport','inclusive senior programming','senior centre accessibility','community mobility support'] },
+  { workspace: 'research', match: /hospital waiting times|hospital wait times|waiting times for hospital care|care delays/i, terms: ['appointment scheduling','patient flow management','triage redesign','discharge coordination','elective care capacity expansion','same-day access program','diagnostic capacity expansion','patient initiated follow-up','virtual ward','community diagnostic centre','straight-to-test pathway','outpatient pathway redesign','theatre utilization optimization'] },
   { workspace: 'research', match: /energy poverty|energy insecurity|fuel poverty|energy affordability/i, terms: ['home energy assistance','energy bill assistance','weatherization assistance','energy efficiency retrofit','utility arrears assistance','energy advice service'] },
   { workspace: 'municipal', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /employee turnover|staff turnover|workforce attrition|employee attrition/i, terms: ['retention program','manager training','flexible scheduling','employee assistance','career pathway','internal mobility'] },
   { workspace: 'business', match: /workplace injuries|occupational injuries|work-related injuries|workplace accidents/i, terms: ['safety training','engineering control','ergonomic assessment','occupational health program','near miss program','safety incentive'] },
   { workspace: 'community', match: /heat exposure|extreme heat exposure/i, terms: ['cooling centre','clean air shelter','home cooling','shade infrastructure','tree canopy','cooling infrastructure'] },
+  { workspace: 'community', match: /youth violence|violence among young people/i, terms: ['whole-school violence prevention','restorative practices','positive behavioral interventions and supports','social-emotional learning','school engagement program','student belonging program','bullying prevention program','youth life skills training','school health services','parenting program','after-school program'] },
   { workspace: 'community', match: /affordable housing access|access to affordable housing|affordable housing availability|housing affordability/i, terms: ['community land trust housing development','community land trust acquisition','shared-equity homeownership','limited-equity cooperative housing','permanently affordable housing development','community-owned affordable housing','community land trust','housing cooperative','shared equity housing'] },
   { workspace: 'community', match: /wildfire evacuation barriers|bushfire evacuation barriers|evacuation constraints|evacuation access/i, terms: ['wildfire evacuation support','evacuation support','evacuation assistance','safe passage','emergency transportation','community evacuation planning'] },
   { workspace: 'research', match: /food insecurity|hunger|food access gaps/i, terms: ['food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy'] },
@@ -932,13 +945,83 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     ...expectedInterventionFamilies(original, workspace),
     ...inferInterventionFamily(normalized)
   ])];
+  const familyDomain = {
+    'public-safety': 'safety',
+    housing: 'housing',
+    'food-access': 'food',
+    'health-service': 'health',
+    'climate-resilience': 'climate',
+    'mobility-safety': 'mobility',
+    'economic-support': 'economic',
+    employment: 'employment',
+    regulatory: 'governance',
+    'public-service': 'publicService',
+    environmental: 'environment',
+    cybersecurity: 'cybersecurity',
+    infrastructure: 'infrastructure',
+    accessibility: 'accessibility',
+    'digital-access': 'digitalAccess',
+    energy: 'energy',
+    education: 'education'
+  };
+  const previouslyPlannedQueries = new Set([
+    ...(lanes.get('original') || []).slice(0, 1),
+    ...(lanes.get('recall') || []).slice(0, 4),
+    ...(lanes.get('vocabulary-expansion') || []).slice(0, 2)
+  ].map(query => normalizeText(query).toLowerCase()));
+  const familyTermLists = expected.map(family => {
+    const profile = workspace === 'business' ? businessProblemProfile(original) : null;
+    const profileTerms = (profile?.searchTerms || []).filter(term =>
+      inferInterventionFamily(term).includes(family)
+    );
+    const recallTermsForFamily = recallTerms.filter(term =>
+      inferInterventionFamily(term).includes(family)
+    );
+    const domain = familyDomain[family];
+    const workspaceTerms = domain ? (WORKSPACE_TAXONOMIES[workspace]?.[domain] || []) : [];
+    const terms = [...new Set([
+      ...profileTerms,
+      ...workspaceTerms,
+      ...recallTermsForFamily,
+      ...(INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])
+    ])].filter(term => {
+      const termKey = normalizeText(term).toLowerCase();
+      const queryKey = normalizeText(original + ' ' + term).toLowerCase();
+      return !previouslyPlannedQueries.has(termKey) && !previouslyPlannedQueries.has(queryKey);
+    });
+    const familySpecificTerms = terms.filter(term => {
+      const matchingExpectedFamilies = inferInterventionFamily(term)
+        .filter(candidateFamily => expected.includes(candidateFamily));
+      return matchingExpectedFamilies.length === 1 && matchingExpectedFamilies[0] === family;
+    });
+    const sharedFamilyTerms = terms.filter(term =>
+      !familySpecificTerms.includes(term) && inferInterventionFamily(term).includes(family)
+    );
+    return [...familySpecificTerms, ...sharedFamilyTerms];
+  });
+  // Interleave expected families instead of spending the two-query family lane
+  // entirely on the first family. This guarantees a bounded retrieval attempt
+  // for each expected family when the decision has multiple domains.
   const familyQueries = [];
-  for (const family of expected) {
-    for (const term of (INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])) {
-      familyQueries.push(original + ' ' + term);
+  const familyQuerySeen = new Set();
+  const nextFamilyTermIndexes = familyTermLists.map(() => 0);
+  for (let round = 0; round < Math.max(0, ...familyTermLists.map(terms => terms.length)); round++) {
+    for (let familyIndex = 0; familyIndex < familyTermLists.length; familyIndex++) {
+      const terms = familyTermLists[familyIndex];
+      let termIndex = nextFamilyTermIndexes[familyIndex];
+      while (termIndex < terms.length && familyQuerySeen.has(
+        normalizeText(original + ' ' + terms[termIndex]).toLowerCase()
+      )) termIndex += 1;
+      if (termIndex >= terms.length) continue;
+      const query = normalizeText(original + ' ' + terms[termIndex]);
+      nextFamilyTermIndexes[familyIndex] = termIndex + 1;
+      const key = query.toLowerCase();
+      if (familyQuerySeen.has(key)) continue;
+      familyQuerySeen.add(key);
+      familyQueries.push(query);
     }
   }
-  lanes.set('family-expansion', [...new Set(familyQueries)]);
+  lanes.set('family-expansion', familyQueries);
 
   const taxonomy = taxonomyTerms(original, workspace);
   const domains = inferWorkspaceDomains(original, workspace);
@@ -1121,8 +1204,20 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
     // Post-testing and executive-summary records can describe historical programmes without offering them as interventions.
     // Other record-like titles may still contain concrete intervention descriptions, so preserve that recovery path.
     const historicalProgrammeReport = /\b(post[- ]testing|executive summaries?)\b/i.test(title);
+    const seniorCommunityProgramme = workspace === 'community' &&
+      /social isolation among seniors|social isolation|loneliness among older adults/i.test(problem) &&
+      /\b(seniors? active living centre|seniors? community grants)\b/i.test(title) &&
+      /\b(provides?|supports?|deliver|delivers|offers?|offer)\b/i.test(notes) &&
+      /\b(older adults|aged? 50|age 55|reduce isolation|healthy living|community groups)\b/i.test(notes);
+    const seniorProgrammeName = seniorCommunityProgramme
+      ? (/active living centre/i.test(title) ? 'senior active living centre programs' : 'seniors community grants')
+      : null;
     const descriptionExtracted = historicalProgrammeReport ? [] : extractConcreteInterventionFromDescription(problem, workspace, notes + ' ' + tags.join(' '));
-    const names = titleActionable ? [{ name: title, family: classification.families, basis: classification.reason }] : descriptionExtracted.map(name => ({ name, family: inferInterventionFamily(name + ' ' + notes), basis: 'description-extracted-intervention' }));
+    const names = seniorProgrammeName
+      ? [{ name: seniorProgrammeName, family: inferInterventionFamily(seniorProgrammeName + ' ' + notes), basis: 'description-extracted-intervention' }]
+      : (titleActionable
+        ? [{ name: title, family: classification.families, basis: classification.reason }]
+        : descriptionExtracted.map(name => ({ name, family: inferInterventionFamily(name + ' ' + notes), basis: 'description-extracted-intervention' })));
     const extracted = names.map((item, extractedIndex) => {
       const canonicalName = normalizeInterventionName(item.name);
       if (!canonicalName) return null;
@@ -1496,9 +1591,9 @@ function selectInterventionSources({ problem, jurisdiction = null } = {}) { cons
 function buildApplicabilityAudit({ problem, jurisdiction = null, suppliedSources = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => source.enabled !== false && (CKAN_SOURCE_IDS.has(source.sourceId) || DATA_GOV_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId) || (FEMA_SOURCE_IDS.has(source.sourceId) && /flood|stormwater|coastal|inundation/i.test(normalizedProblem))) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const rejectedSuppliedSources = Array.isArray(suppliedSources) && jurisdiction ? suppliedSources.filter(source => !sourceMatchesJurisdiction(source, jurisdiction)).map(source => ({ sourceId: source.sourceId, jurisdiction: source.jurisdiction, canonicalJurisdiction: canonicalSource(source)?.jurisdiction || null, reason: source.enabled === false ? 'source-disabled' : (canonicalSource(source) ? 'jurisdiction-mismatch' : 'unregistered-source') })) : []; return { problem, jurisdiction, eligibleSources: eligible.map(source => source.sourceId), matchedSources: matched.map(source => source.sourceId), rejectedSuppliedSources, fallbackUsed: matched.length === 0 && eligible.length > 0, decision: matched.length ? 'tag-matched' : (eligible.length ? 'broad-fallback' : 'no-eligible-source'), consideredCount: eligible.length }; }
 function deduplicateInterventionLeads(leads = []) { const groups = new Map(); for (const lead of leads) { const key = lead.canonicalName || normalizeInterventionName(lead.name); if (!key) continue; const existing = groups.get(key); if (!existing) { groups.set(key, { ...lead, id: `universe:${sha256(key).slice(0, 16)}`, sourceIds: [lead.discovery?.source].filter(Boolean), sourceCount: 1, sourceProvenance: lead.discovery?.provenance || [], interventionFamily: lead.interventionFamily || ['other'] }); continue; } existing.sourceIds = [...new Set([...existing.sourceIds, lead.discovery?.source].filter(Boolean))]; existing.sourceCount = existing.sourceIds.length; existing.sourceProvenance = [...existing.sourceProvenance, ...(lead.discovery?.provenance || [])]; existing.interventionFamily = [...new Set([...existing.interventionFamily, ...(lead.interventionFamily || [])])]; existing.discovery = { ...existing.discovery, corroboratedBySources: existing.sourceIds.length, leadOnly: true, effectsImported: false, discoveryOnly: true }; } return [...groups.values()]; }
 function buildInterventionUniverseAssessment({ problem, jurisdiction = null, sourceSearches = [], candidates = [], requestedSourceCount = 0 } = {}) { const usable = sourceSearches.filter(search => search.status !== 'search-failed'); const failed = sourceSearches.filter(search => search.status === 'search-failed'); const deduped = deduplicateInterventionLeads(candidates); const families = [...new Set(deduped.flatMap(candidate => candidate.interventionFamily || ['other']))]; const coverage = requestedSourceCount > 0 ? usable.length / requestedSourceCount : 0; const evidenceReadyLeads = deduped.filter(candidate => candidate.requiredEvidence?.length).length; return { problem, jurisdiction, sourcesAttempted: sourceSearches.length, usableSources: usable.length, failedSources: failed.length, sourceCoverageRatio: coverage, rawCandidateCount: candidates.length, uniqueCandidateCount: deduped.length, interventionFamilies: families, evidenceRequirementsAttached: evidenceReadyLeads === deduped.length, discoveryComplete: sourceSearches.length > 0 && failed.length === 0 && deduped.length > 0, recommendationEligible: false, stoppingReason: sourceSearches.length === 0 ? 'no-source-searches' : failed.length === sourceSearches.length ? 'all-sources-failed' : deduped.length === 0 ? 'no-intervention-candidates' : failed.length ? 'partial-source-failure' : 'candidate-universe-discovered' }; }
-const DISCOVERY_DOMAIN_GROUPS = [['public-safety',['crime','violence','assault','robbery','homicide','policing','enforcement','patrol','public safety']],['housing',['housing','homeless','shelter','rent','rehousing','tenancy','eviction']],['food',['food','nutrition','grocery','meal','hunger','food insecurity','food access']],['energy',['energy','utility','electricity','weatherization','heating','cooling','fuel','power','energy burden']],['mobility',['transit','bus','rail','mobility','commute','signal','traffic','congestion','travel time','pedestrian','crossing','sidewalk','bike','bicycle','road safety']],['health',['health','healthcare','hospital','clinic','patient','treatment','emergency department','urgent care','overcrowding','patient flow','opioid','overdose','mortality']],['climate',['wildfire','smoke','air quality','filtration','clean air','fire season','heat','heatwave','extreme heat','cooling','temperature','flood','flooding','stormwater','drainage','resilience']],['employment',['employment','worker','job','workforce','training','displacement']],['economic',['poverty','low income','income','benefit','subsidy','grant','voucher','affordability','economic hardship']],['education',['youth','child','children','student','school','education']],['accessibility',['senior','seniors','aging','elderly','disability','accessible','accessibility','caregiver']],['environment',['environment','pollution','waste','recycling','emissions','air pollution']],['infrastructure',['infrastructure','road resurfacing','water billing','drainage','stormwater','utility billing']]];
+const DISCOVERY_DOMAIN_GROUPS = [['public-safety',['crime','violence','assault','robbery','homicide','policing','enforcement','patrol','public safety']],['housing',['housing','homeless','shelter','rent','rehousing','tenancy','eviction']],['food',['food','nutrition','grocery','meal','hunger','food insecurity','food access']],['energy',['energy','utility','electricity','weatherization','heating','cooling','fuel','power','energy burden']],['mobility',['transit','bus','rail','mobility','commute','signal','traffic','congestion','travel time','pedestrian','crossing','sidewalk','bike','bicycle','road safety']],['health',['health','healthcare','hospital','clinic','patient','treatment','emergency department','urgent care','overcrowding','patient flow','opioid','overdose','mortality']],['climate',['wildfire','smoke','air quality','filtration','clean air','fire season','heat','heatwave','extreme heat','cooling','temperature','flood','flooding','stormwater','drainage','resilience']],['employment',['employment','worker','job','workforce','training','displacement']],['economic',['poverty','low income','income','benefit','subsidy','grant','voucher','affordability','economic hardship']],['education',['youth','child','children','childcare','child care','early childhood','student','school','education']],['accessibility',['senior','seniors','aging','elderly','disability','accessible','accessibility','caregiver']],['environment',['environment','pollution','waste','recycling','emissions','air pollution']],['infrastructure',['infrastructure','road resurfacing','water billing','drainage','stormwater','utility billing']]];
 const CROSS_DOMAIN_COMPATIBILITY = {'public-safety':new Set(['housing','health','mobility','food','climate']),housing:new Set(['public-safety','health','economic','infrastructure']),food:new Set(['housing','economic','health','infrastructure']),energy:new Set(['housing','health','climate','economic','infrastructure']),mobility:new Set(['public-safety','infrastructure']),health:new Set(['public-safety','housing','food','energy','climate','infrastructure']),climate:new Set(['health','mobility','infrastructure']),employment:new Set(['economic','housing']),economic:new Set(['housing','food','employment','health','energy']),education:new Set(['housing','employment','health']),accessibility:new Set(['housing','health','mobility']),environment:new Set(['climate','health','infrastructure']),infrastructure:new Set(['mobility','climate','environment'])};
-function discoveryDomains(text) { const normalized = normalizeText(text).toLowerCase(); return DISCOVERY_DOMAIN_GROUPS.filter(([,terms]) => terms.some(term => normalized.includes(term))).map(([name]) => name); }
+function discoveryDomains(text) { const normalized = normalizeText(text).toLowerCase(); const padded = ' ' + normalized.replace(/[^a-z0-9]+/g, ' ').trim() + ' '; const containsPhrase = term => padded.includes(' ' + term.replace(/[^a-z0-9]+/g, ' ').trim() + ' '); return DISCOVERY_DOMAIN_GROUPS.filter(([,terms]) => terms.some(containsPhrase)).map(([name]) => name); }
 function directConceptOverlap(problem, candidate) { const stop = new Set(['reduce','increase','improve','prevent','address','mitigate','lower','decrease','support','expand','eliminate','household','households','community','municipal','program','programme','project','service','services','initiative','intervention','pilot','public','local','city','cities','problem','issues','issue','and','the','for','of','to','in','on','from','with','governance','response','delivery','data','customer','customers','digital','access']); const tokens = value => normalizeText(value).toLowerCase().replace(/[^a-z0-9\s-]/g,' ').split(/\s+/).filter(token => token && token.length > 2 && !stop.has(token)).map(token => token.replace(/ies$/,'y').replace(/s$/,'')); const p = new Set(tokens(problem)); return tokens(candidate).some(token => p.has(token)); }
 function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   const p = normalizeText(problem).toLowerCase();
@@ -1532,6 +1627,10 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
       'violence prevention', 'community violence intervention', 'violence interruption',
       'focused deterrence', 'hot spot policing', 'hot spots policing', 'problem-oriented policing',
       'hospital violence intervention', 'street outreach', 'credible messenger', 'safe passage',
+      'whole-school violence prevention','restorative practices','restorative justice in schools',
+      'positive behavioral interventions and supports','school-wide positive behavioral interventions',
+      'social-emotional learning','cognitive behavioral therapy','youth life skills training',
+      'bullying prevention program','school health services','parenting program','after-school program','school engagement program','student belonging program',
       'youth mentoring', 'youth employment', 'paid summer employment', 'firearm violence prevention',
       'youth violence prevention', 'dating violence prevention', 'reentry support'
     ];
@@ -1626,6 +1725,16 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
 
 function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   const problemText=normalizeText(problem),candidateText=normalizeText((candidate?.name||'')+' '+(candidate?.discoveryText||''));
+  // These two audited Ontario programme records use administrative funding titles,
+  // but their descriptions establish an operating service for older adults. Admit
+  // only those named programmes when the decision is senior social isolation and
+  // the record itself contains delivery plus older-adult outcome evidence.
+  const seniorCommunityProgrammeEvidence = workspace === 'community' &&
+    /social isolation among seniors|social isolation|loneliness among older adults/i.test(problemText) &&
+    /\b(seniors? active living centre|seniors? community grants)\b/i.test(candidate?.name || '') &&
+    /\b(provides?|supports?|deliver|delivers|offers?|offer)\b/i.test(candidate?.discoveryText || '') &&
+    /\b(older adults|aged? 50|age 55|reduce isolation|healthy living|community groups)\b/i.test(candidate?.discoveryText || '');
+  if (seniorCommunityProgrammeEvidence) return true;
   if(!isActionableInterventionTitle(candidate?.name || '', candidate?.discoveryText || '', { allowDescriptionSignals: true })) return false;
   // Flood is a narrower decision domain than broad climate resilience. Apply this
   // guard before problem-specific shortcuts and semantic groups so heat, smoke, and

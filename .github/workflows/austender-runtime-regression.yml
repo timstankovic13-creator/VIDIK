@@ -1,0 +1,25 @@
+name: AusTender Runtime Acquisition Regression
+
+on:
+  pull_request:
+    branches:
+      - quality/stratified-family-query-expansion
+    paths:
+      - js/austender-ocds.js
+      - tests/source-registry.test.js
+      - .github/workflows/austender-runtime-regression.yml
+
+permissions:
+  contents: read
+
+jobs:
+  austender-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run governed AusTender acquisition contract
+        run: node tests/source-registry.test.js
