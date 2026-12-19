@@ -9,7 +9,7 @@ const CASES = [
   { jurisdiction: 'CA', sourceId: 'ca-program-discovery', problem: 'reduce rental affordability pressure' },
   { jurisdiction: 'US', sourceId: 'us-open-data-program-discovery', problem: 'reduce pedestrian injuries' },
   { jurisdiction: 'UK', sourceId: 'uk-open-data-program-discovery', problem: 'reduce urban heat exposure' },
-  { jurisdiction: 'AU', sourceId: 'au-open-data-program-discovery', problem: 'reduce opioid mortality' }
+  
 ];
 
 function responseFor(jurisdiction) {
@@ -35,6 +35,17 @@ function responseFor(jurisdiction) {
       { id: 'decoy', title: 'Opioid mortality statistics dataset', notes: 'Mortality statistics and dashboard data.' }
     ]
   };
+  if (jurisdiction === 'US') {
+    return {
+      results: records.US.map(row => ({
+        identifier: row.id,
+        title: row.title,
+        description: row.notes,
+        keyword: []
+      })),
+      after: null
+    };
+  }
   return { result: { results: records[jurisdiction] } };
 }
 
@@ -82,6 +93,23 @@ test('blind discovery works across unseen jurisdiction/problem combinations with
     assert.equal(run.recommendationEligible, false);
     assert.equal(run.interventionUniverse.recommendationEligible, false);
   }
+});
+
+test('disabled Australian catalogue is not treated as an available intervention source', async () => {
+  const australian = SOURCE_REGISTRY.find(item => item.sourceId === 'au-open-data-program-discovery');
+  assert.ok(australian);
+  assert.equal(australian.enabled, false);
+  const run = await discoverSourceDrivenInterventions({
+    problem: 'reduce opioid mortality',
+    jurisdiction: 'AU',
+    sources: [australian],
+    fetchImpl: async () => { throw new Error('disabled Australian source must not be fetched'); }
+  });
+
+  assert.deepEqual(run.sourcesSelected, []);
+  assert.equal(run.candidates.length, 0);
+  assert.equal(run.recommendationEligible, false);
+  assert.equal(run.interventionUniverse.recommendationEligible, false);
 });
 
 test('jurisdiction firewall rejects a supplied source from another country before retrieval', async () => {
