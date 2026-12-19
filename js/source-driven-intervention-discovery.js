@@ -971,12 +971,21 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     );
     const domain = familyDomain[family];
     const workspaceTerms = domain ? (WORKSPACE_TAXONOMIES[workspace]?.[domain] || []) : [];
-    return [...new Set([
+    const terms = [...new Set([
       ...profileTerms,
       ...recallTermsForFamily,
       ...workspaceTerms,
       ...(INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])
     ])];
+    const familySpecificTerms = terms.filter(term => {
+      const matchingExpectedFamilies = inferInterventionFamily(term)
+        .filter(candidateFamily => expected.includes(candidateFamily));
+      return matchingExpectedFamilies.length === 1 && matchingExpectedFamilies[0] === family;
+    });
+    const sharedFamilyTerms = terms.filter(term =>
+      !familySpecificTerms.includes(term) && inferInterventionFamily(term).includes(family)
+    );
+    return [...familySpecificTerms, ...sharedFamilyTerms];
   });
   // Interleave expected families instead of spending the two-query family lane
   // entirely on the first family. This guarantees a bounded retrieval attempt
