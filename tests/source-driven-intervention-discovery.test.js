@@ -1406,10 +1406,17 @@ test('research workspace classifies energy poverty and hospital waiting-time dom
   assert.ok(hospitalDomains.includes('publicService'), 'hospital waiting times must also map to public-service delivery');
 });
 
-test('senior social-isolation decisions receive an expected health-service family for coverage measurement', () => {
-  const families = expectedInterventionFamilies('reduce social isolation among seniors', 'community');
+test('senior social-isolation decisions require health-service and accessibility coverage', () => {
+  const problem = 'reduce social isolation among seniors';
+  const families = expectedInterventionFamilies(problem, 'community');
   assert.ok(families.includes('health-service'),
-    'senior isolation must activate the health-service family so recovered peer-support and senior-program options can register coverage');
+    'senior isolation must activate the health-service family for peer-support and senior-program options');
+  assert.ok(families.includes('accessibility'),
+    'senior isolation must retain accessibility as a distinct intervention family');
+  const terms = taxonomyTerms(problem, 'community');
+  for (const term of ['social prescribing','befriending service','community connector program','age-friendly community design','accessible senior transportation']) {
+    assert.ok(terms.includes(term), 'senior social-isolation taxonomy must include ' + term);
+  }
 });
 
 test('captured senior social-isolation programme records recover controlled interventions from descriptions', () => {
@@ -1914,4 +1921,25 @@ test('bounded family expansion allocates a query to every expected family before
     assert.ok(familyQueries.some(query => query.includes(secondFamilyTerm)),
       workspace + '/' + problem + ' must also search its second expected family');
   }
+});
+
+
+test('senior social-isolation accessibility interventions are actionable and relevant without admitting demographic reports', () => {
+  const problem = 'reduce social isolation among seniors';
+  const { inferInterventionFamily, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
+  const options = [
+    { name: 'Age-friendly community design', discoveryText: 'Design changes improve older adults access to community spaces and social participation.' },
+    { name: 'Accessible senior transportation', discoveryText: 'Accessible transport connects older adults to community activities and social services.' }
+  ];
+  for (const candidate of options) {
+    assert.ok(inferInterventionFamily(candidate.name).includes('accessibility'));
+    assert.equal(interventionMatchesProblem(problem, candidate, 'community'), true);
+  }
+  const plan = buildDiscoveryQueryPlan(problem, 'community');
+  assert.ok(plan.some(item => item.query.includes('age-friendly community design')));
+  assert.ok(plan.some(item => item.query.includes('accessible senior transportation')));
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'Senior population census report',
+    discoveryText: 'A demographic report on the age distribution of the senior population.'
+  }, 'community'), false, 'demographic reporting must not become an intervention');
 });
