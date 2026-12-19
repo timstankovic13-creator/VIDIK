@@ -93,7 +93,12 @@ function createManagedPersistence(options = {}) {
       if (!allowedStatuses.has(input.retrievalStatus)) fail('invalid-snapshot-retrieval-status');
       const raw = input.payload === undefined || input.payload === null ? null : Buffer.from(input.payload);
       const compressed = raw && raw.length ? gzipSync(raw, { mtime: 0 }) : null;
-      const contentHash = input.contentSha256 || (raw ? crypto.createHash('sha256').update(raw).digest('hex') : null);
+      const computedContentHash = raw ? crypto.createHash('sha256').update(raw).digest('hex') : null;
+      if (input.contentSha256 !== undefined && input.contentSha256 !== null) {
+        if (!/^[a-f0-9]{64}$/.test(input.contentSha256)) fail('invalid-snapshot-content-hash');
+        if (computedContentHash && input.contentSha256 !== computedContentHash) fail('snapshot-content-hash-mismatch');
+      }
+      const contentHash = input.contentSha256 || computedContentHash;
       const compressedHash = compressed ? crypto.createHash('sha256').update(compressed).digest('hex') : null;
       const retrievedAt = input.retrievedAt || new Date().toISOString();
       return withTenantTransaction(pool, identityInput, async client => {
