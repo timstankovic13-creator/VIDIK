@@ -95,6 +95,28 @@ test('full-capacity execution automatically discovers a novel intervention unive
   assert.equal(run.decision.recommendation, null);
 });
 
+test('full-capacity live discovery passes the requested workspace into source query planning', async () => {
+  const requestedUrls = [];
+  await executeFullCapacityDecision({
+    problem: 'reduce customer churn',
+    requiredSourceTypes: ['intervention-library'],
+    fetchImpl: async url => {
+      requestedUrls.push(String(url));
+      return fakeFetch(url);
+    },
+    statusQuo: { explicit: true },
+    decisionContext: { jurisdiction: 'Toronto, Canada', workspace: 'business' }
+  });
+  const queries = requestedUrls.map(value => {
+    try {
+      const url = new URL(value);
+      return url.searchParams.get('q') || url.searchParams.get('query') || '';
+    } catch { return ''; }
+  });
+  assert.ok(queries.some(query => /process redesign|workflow automation|operational improvement/i.test(query)),
+    'live source requests must include business-specific operational discovery vocabulary');
+});
+
 test('full-capacity discovery does not promote a data-only record into an intervention', async () => {
   const run = await executeFullCapacityDecision({
     problem: 'worker displacement from automation',
