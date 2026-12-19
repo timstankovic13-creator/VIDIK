@@ -492,7 +492,7 @@ function businessProblemProfile(problem) {
       ]
     },
     { match: /delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery/,
-      searchTerms: ['route optimization','dispatch optimization','fleet optimization','warehouse process automation','inventory positioning','carrier diversification','real-time delivery tracking','last-mile network redesign','contingency and backup routing','regional micro-fulfilment','dynamic rerouting','safety stock policy','carrier capacity financing','freight capacity grant','supplier working capital finance'],
+      searchTerms: ['carrier capacity financing','supplier working capital finance','freight capacity grant','inventory financing','trade credit finance','supply chain finance','invoice factoring','carrier diversification','route optimization','dispatch optimization','fleet optimization','warehouse process automation','inventory positioning','real-time delivery tracking','last-mile network redesign','contingency and backup routing','regional micro-fulfilment','dynamic rerouting','safety stock policy'],
       classes: [
         'route optimization','delivery scheduling','fleet optimization','dispatch optimization',
         'warehouse process automation','inventory positioning','carrier diversification',
