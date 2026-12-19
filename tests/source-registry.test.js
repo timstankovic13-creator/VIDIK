@@ -108,7 +108,7 @@ console.log('source-registry.test.js: PASS');
   const tenderOnly = extractAusTenderProcurementRecords({
     releases: [{ id: 'TENDER-ONLY', tender: { value: { amount: 999 } } }]
   });
-  assert.equal(tenderOnly[0].valueAmount, null, 'tender-only values must not be promoted into awarded contract costs');
+  assert.equal(tenderOnly.length, 0, 'tender-only values must not be promoted into awarded contract costs');
   const multiAward = extractAusTenderProcurementRecords({
     releases: [{
       id: 'CN-MULTI',
