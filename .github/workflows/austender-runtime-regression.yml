@@ -1,15 +1,21 @@
 name: AusTender Runtime Acquisition Regression
 
 on:
+  push:
+    branches:
+      - feature/austender-cost-evidence-runtime-integration
   pull_request:
     branches:
       - quality/stratified-family-query-expansion
       - feature/austender-procurement-runtime
+      - feature/austender-cost-evidence-model
     paths:
       - js/austender-ocds.js
       - js/austender-cost-evidence.js
+      - js/evidence-acquisition-orchestrator.js
       - tests/source-registry.test.js
       - tests/austender-cost-evidence.test.js
+      - tests/evidence-acquisition-orchestrator.test.js
       - .github/workflows/austender-runtime-regression.yml
 
 permissions:
@@ -28,3 +34,5 @@ jobs:
         run: node tests/source-registry.test.js
       - name: Run procurement cost-evidence adapter contract
         run: node tests/austender-cost-evidence.test.js
+      - name: Run end-to-end evidence acquisition integration
+        run: node tests/evidence-acquisition-orchestrator.test.js
