@@ -31,3 +31,5 @@ jobs:
         run: node tests/source-registry.test.js
       - name: Run procurement cost-evidence adapter contract
         run: node tests/austender-cost-evidence.test.js
+      - name: Run end-to-end evidence acquisition integration
+        run: node tests/evidence-acquisition-orchestrator.test.js
