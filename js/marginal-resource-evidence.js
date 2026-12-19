@@ -4,8 +4,10 @@ function finitePositive(value) { return Number.isFinite(Number(value)) && Number
 
 function validateMarginalResourceEvidence(record) {
   const failures = [];
-  // Awarded procurement values describe purchasing activity, not incremental intervention effects.
+  // Evidence must be explicitly typed as an effect estimate; generic outcome and procurement records are not marginal effects.
   if (record?.evidenceRole === 'procurement-context' || record?.procurementContextOnly === true) failures.push('procurement-context-not-marginal-effect-evidence');
+  else if (!['marginal-effect', 'causal-effect'].includes(record?.evidenceRole)) failures.push('explicit-marginal-effect-role-required');
+  if (record?.outcomeEvidence === false || record?.causalEvidence === false) failures.push('evidence-explicitly-not-effect-evidence');
   if (!record?.intervention) failures.push('intervention-required');
   if (!record?.resourceUnit) failures.push('resource-unit-required');
   if (!finitePositive(record?.resourceAmount)) failures.push('resource-amount-required');
