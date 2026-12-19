@@ -415,3 +415,5 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
 function evidenceSufficiencyCount(result) {
   return Number(result?.evidenceSufficiency?.independentSourceCount || 0);
 }
+
+// Mainline integration certification marker: keep this strict 60/60 gate active on the main-targeted candidate.
