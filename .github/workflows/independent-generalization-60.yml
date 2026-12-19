@@ -2,6 +2,11 @@ name: VIDIK Independent 60-Problem Generalization
 
 on:
   workflow_dispatch:
+  push:
+    branches: [validation/independent-60-generalization]
+    paths:
+      - tests/independent-generalization-60.test.js
+      - .github/workflows/independent-generalization-60.yml
 
 permissions:
   contents: read
