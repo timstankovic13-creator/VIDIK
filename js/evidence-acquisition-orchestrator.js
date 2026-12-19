@@ -18,7 +18,7 @@ function buildDiscoveryQueries({ problem, geography, workspace = 'municipal' } =
     baseQueries.push([terms.join(' '),place,'programs services interventions'].filter(Boolean).join(' '));
     return [...new Set(baseQueries.filter(Boolean))].slice(0,4);
   }
-  const plan=buildDiscoveryQueryPlan(problem,workspace,12);
+  const plan=buildDiscoveryQueryPlan(problem,workspace,20);
   const preferredLanes=workspace === 'business'
     ? ['business-implementation','workspace-taxonomy','missing-class-expansion','mechanism/admin','vocabulary-expansion','family-expansion','recall']
     : workspace === 'enterprise'
