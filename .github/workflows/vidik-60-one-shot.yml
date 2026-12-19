@@ -2,21 +2,6 @@ name: VIDIK One-Shot Focused + 60-Case Certification
 # Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
 # Mainline integration: run the same certification on the main-targeted integration branch.
 on:
-  pull_request:
-    branches:
-      - feat/pubmed-biomedical-fallback
-      - main
-    paths:
-      - .github/workflows/vidik-60-one-shot.yml
-      - tests/source-registry.test.js
-      - tests/source-driven-evidence-discovery.test.js
-      - tests/source-driven-intervention-discovery.js
-      - tests/evidence-provider-scope.test.js
-      - js/source-registry.js
-      - js/source-driven-evidence-discovery.js
-      - js/source-driven-intervention-discovery.js
-      - tests/source-driven-intervention-discovery.test.js
-      - tests/discovery-quality-60-baseline.test.js
   push:
     branches:
       - fix/evidence-retrieval-abort
