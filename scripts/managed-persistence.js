@@ -144,7 +144,7 @@ function createManagedPersistence(options = {}) {
     },
 
     async getSourceSnapshotPayload(snapshotId, { maxOutputBytes = 2097152 } = {}) {
-      if (!snapshotId || typeof snapshotId !== 'string') fail('invalid-snapshot-id');
+      if (!snapshotId || typeof snapshotId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(snapshotId)) fail('invalid-snapshot-id');
       if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1 || maxOutputBytes > 2097152) fail('invalid-snapshot-output-limit');
       return withTenantTransaction(pool, identityInput, async client => {
         const result = await client.query(
