@@ -125,6 +125,53 @@ function evidenceCount(result) {
   return Number(result?.evidenceSufficiency?.independentSourceCount || 0);
 }
 
+function summarizeSourceDiagnostics(discovery) {
+  return (discovery.sourceSearches || []).map(search => ({
+    sourceId: search.sourceId,
+    sourceType: search.sourceType,
+    jurisdiction: search.jurisdiction,
+    status: search.status,
+    queriesAttempted: search.queriesAttempted,
+    queryBudget: search.queryBudget,
+    skippedQueries: search.skippedQueries,
+    terminalFailure: search.terminalFailure,
+    stopReason: search.stopReason,
+    failedQueryCount: search.failedQueryCount,
+    usableQueryCount: search.usableQueryCount,
+    failureClasses: search.failureClasses || {},
+    failureStages: search.failureStages || {},
+    candidatesReturned: search.candidatesReturned,
+    recordsConsidered: search.recordsConsidered,
+    licenseRejectedRecords: search.licenseRejectedRecords || 0,
+    expectedFamilies: search.expectedFamilies || [],
+    observedFamilies: search.observedFamilies || [],
+    missingFamilies: search.missingFamilies || [],
+    attempts: (search.attempts || []).map(attempt => ({
+      query: attempt.query,
+      queryLayer: attempt.queryLayer || 'original',
+      queryPhase: attempt.queryPhase || 'initial',
+      status: attempt.status,
+      candidatesReturned: attempt.candidatesReturned || 0,
+      extractedCandidates: attempt.extractedCandidates,
+      rejectedByRelevance: attempt.rejectedByRelevance,
+      recordsConsidered: attempt.recordsConsidered || 0,
+      licenseRejectedRecords: attempt.licenseRejectedRecords || 0,
+      failureReason: attempt.failureReason || null,
+      failureStatus: attempt.failureStatus || null,
+      providerReason: attempt.providerReason || null,
+      failureClass: attempt.failureClass || null,
+      failureStage: attempt.failureStage || null,
+      terminal: attempt.terminal || false,
+      extractionDiagnostics: attempt.extractionDiagnostics ? {
+        recordsSeen: attempt.extractionDiagnostics.recordsSeen || 0,
+        recordsWithCandidates: attempt.extractionDiagnostics.recordsWithCandidates || 0,
+        candidatesExtracted: attempt.extractionDiagnostics.candidatesExtracted || 0,
+        rejectionReasons: attempt.extractionDiagnostics.rejectionReasons || {}
+      } : null
+    }))
+  }));
+}
+
 test('VIDIK independent 60-problem generalization evaluation (baseline measurement only)', {
   concurrency: 1,
   timeout: 45 * 60 * 1000
@@ -199,6 +246,28 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
           sourceFailures:discovery.sourceSearches.reduce((n,x)=>n+(x.failedQueryCount || 0),0),
           attemptedQueries:discovery.sourceSearches.reduce((n,x)=>n+(x.queriesAttempted || 0),0),
           stoppingReason:discovery.interventionUniverse.stoppingReason,
+          sourceDiagnostics:summarizeSourceDiagnostics(discovery),
+          discoveryDiagnostics:{
+            sourceApplicabilityDecision:discovery.sourceApplicability?.decision || null,
+            eligibleSources:discovery.sourceApplicability?.eligibleSources || [],
+            matchedSources:discovery.sourceApplicability?.matchedSources || [],
+            diagnosticCounts:discovery.interventionUniverse?.diagnosticCounts || {},
+            expectedFamilies:discovery.interventionUniverse?.expectedInterventionFamilies || [],
+            observedFamilies:discovery.interventionUniverse?.observedInterventionFamilies || [],
+            missingFamilies:discovery.interventionUniverse?.missingInterventionFamilies || [],
+            expectedClasses:discovery.interventionUniverse?.expectedInterventionClasses || [],
+            observedClasses:discovery.interventionUniverse?.observedInterventionClasses || [],
+            missingClasses:discovery.interventionUniverse?.missingInterventionClasses || [],
+            familyCoverageRatio:discovery.interventionUniverse?.coverageRatio ?? null,
+            classCoverageRatio:discovery.interventionUniverse?.classCoverageRatio ?? null
+          },
+          candidateQualityDetails:candidates.map(x=>({
+            name:x.name,
+            source:x.discovery?.source || null,
+            actionable:isActionableInterventionTitle(x.name,x.discoveryText),
+            relevant:interventionMatchesProblem(problem,x,workspace),
+            interventionFamily:x.interventionFamily || []
+          })),
           topCandidates:candidates.slice(0,5).map(x=>x.name),
           candidateQualityDefects:candidates.filter(x=>!isActionableInterventionTitle(x.name,x.discoveryText)).length
         };
@@ -216,8 +285,28 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
 
   const grades = Object.fromEntries(['STRONG','USEFUL-INCOMPLETE','BLOCKED','NO-RESULT'].map(g =>
     [g,results.filter(x=>x.grade===g).length]));
+  const sourceSearchDiagnostics = results.flatMap(x=>x.sourceDiagnostics || []);
+  const sourceFailureClasses = {};
+  const sourceFailureStages = {};
+  const sourceStatusCounts = {};
+  const sourceQueryLayers = {};
+  const extractionRejectionReasons = {};
+  for (const search of sourceSearchDiagnostics) {
+    sourceStatusCounts[search.status] = (sourceStatusCounts[search.status] || 0) + 1;
+    for (const [kind,count] of Object.entries(search.failureClasses || {})) sourceFailureClasses[kind] = (sourceFailureClasses[kind] || 0) + count;
+    for (const [stage,count] of Object.entries(search.failureStages || {})) sourceFailureStages[stage] = (sourceFailureStages[stage] || 0) + count;
+    for (const attempt of search.attempts || []) {
+      sourceQueryLayers[attempt.queryLayer] = (sourceQueryLayers[attempt.queryLayer] || 0) + 1;
+      for (const [reason,count] of Object.entries(attempt.extractionDiagnostics?.rejectionReasons || {})) extractionRejectionReasons[reason] = (extractionRejectionReasons[reason] || 0) + count;
+    }
+  }
   const summary = {
-    evaluation:'VIDIK independent generalization — first-look baseline',
+    evaluation:'VIDIK independent generalization — diagnostic measurement',
+    sourceSearchStatusCounts:sourceStatusCounts,
+    sourceFailureClasses,
+    sourceFailureStages,
+    sourceQueryLayers,
+    extractionRejectionReasons,
     caseCount:results.length,
     grades,
     averageCandidatesPerProblem:Number((results.reduce((n,x)=>n+x.candidateCount,0)/60).toFixed(2)),
