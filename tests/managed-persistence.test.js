@@ -107,6 +107,13 @@ test('metadata-only snapshot payload read-back remains explicit', async () => {
   assert.deepEqual(result, { snapshotId: DECISION, stored: false, payload: null, reason: 'metadata-only' });
 });
 
+test('snapshot payload read-back rejects malformed snapshot IDs before database access', async () => {
+  const client = makeClient();
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await assert.rejects(() => store.getSourceSnapshotPayload('not-a-uuid'), { code: 'invalid-snapshot-id' });
+  assert.equal(client.queries.length, 0);
+});
+
 test('snapshot payload read-back rejects a compressed payload hash mismatch', async () => {
   const { gzipSync } = require('node:zlib');
   const raw = Buffer.from('verified source snapshot payload');
