@@ -48,13 +48,14 @@ async function searchSource(sourceType, problem, searcher) {
   }
 }
 
-async function executeDecisionDiscovery({ problem, searchers = {}, evidenceSearcher = null, comparableCities = [], comparableCitySearcher = null, requiredSourceTypes = Orchestrator.SOURCE_TYPES, analysisInputs = {}, statusQuo = null, decisionContext = {}, intelligenceContext = {}, autoDiscoverInterventionSources = false, autoDiscoverEvidence = false, fetchImpl = globalThis.fetch, providerRequestSlot = null, discoveryJurisdiction = null, semanticExpansion = {} } = {}) {
+async function executeDecisionDiscovery({ problem, searchers = {}, evidenceSearcher = null, comparableCities = [], comparableCitySearcher = null, requiredSourceTypes = Orchestrator.SOURCE_TYPES, analysisInputs = {}, statusQuo = null, decisionContext = {}, intelligenceContext = {}, workspace = null, autoDiscoverInterventionSources = false, autoDiscoverEvidence = false, fetchImpl = globalThis.fetch, providerRequestSlot = null, discoveryJurisdiction = null, semanticExpansion = {} } = {}) {
   if (!problem || typeof problem !== 'string' || !problem.trim()) throw new Error('decision-discovery-problem-required');
   const effectiveSearchers = { ...searchers };
   const effectiveDiscoveryJurisdiction = normalizeDiscoveryJurisdiction(discoveryJurisdiction || decisionContext.jurisdiction);
+  const effectiveWorkspace = String(workspace || decisionContext.workspace || 'municipal').trim().toLowerCase();
   if (autoDiscoverInterventionSources && typeof effectiveSearchers['intervention-library'] !== 'function') {
     effectiveSearchers['intervention-library'] = async ({ problem: requestedProblem }) => {
-      const discovered = await SourceDriven.discoverSourceDrivenInterventions({ problem: requestedProblem, jurisdiction: effectiveDiscoveryJurisdiction, fetchImpl, providerRequestSlot });
+      const discovered = await SourceDriven.discoverSourceDrivenInterventions({ problem: requestedProblem, jurisdiction: effectiveDiscoveryJurisdiction, workspace: effectiveWorkspace, fetchImpl, providerRequestSlot });
       return {
         sourceId: 'source-driven-intervention-discovery',
         sourceType: 'intervention-library',
