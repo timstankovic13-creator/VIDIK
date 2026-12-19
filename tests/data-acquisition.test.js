@@ -34,6 +34,20 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(bytes.length, 12);
   assert.strictEqual(retrieval.schemaVersion, 'vidik.source-retrieval.v2');
   assert.strictEqual(retrieval.contentHash.length, 64);
+  assert.ok(Number.isFinite(retrieval.providerQueueWaitMs) && retrieval.providerQueueWaitMs >= 0);
+  assert.ok(Number.isFinite(retrieval.providerRequestDurationMs) && retrieval.providerRequestDurationMs >= 0);
+  let observedQueueRelease = false;
+  const timedProfile = await Acquisition.retrieve(source, {
+    providerQueueTimeoutMs: 500,
+    providerRequestSlot: async () => new Promise(resolve => setTimeout(() => resolve(() => { observedQueueRelease = true; }), 35)),
+    fetchImpl: async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return fakeFetch();
+    }
+  });
+  assert.ok(timedProfile.retrieval.providerQueueWaitMs >= 25, 'queue-wait telemetry must include provider-slot acquisition delay');
+  assert.ok(timedProfile.retrieval.providerRequestDurationMs >= 15, 'request telemetry must include network response duration');
+  assert.strictEqual(observedQueueRelease, true, 'timed profiling request must release its provider slot');
   const previousDataGovKey = process.env.DATAGOV_API_KEY;
   process.env.DATAGOV_API_KEY = 'test-datagov-key';
   let dataGovHeaders = null;
@@ -104,6 +118,34 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   releaseSecondOpenAlex();
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
+  const previousOpenAireOAuthToken = process.env.OPENAIRE_API_TOKEN;
+  delete process.env.OPENAIRE_API_TOKEN;
+  const openAireClock = { value: 0 };
+  const openAireWaits = [];
+  const openAirePublicSlot = Acquisition.createProviderRequestSlot({
+    now: () => openAireClock.value,
+    sleep: async ms => { openAireWaits.push(ms); openAireClock.value += ms; }
+  });
+  const openAireSource = { ...source, sourceId: 'openaire-graph', url: 'https://api.openaire.eu/graph/v4/research-products', requestIntervalMs: 60000 };
+  const openAireRelease1 = await openAirePublicSlot(openAireSource, openAireSource.url);
+  openAireRelease1();
+  const openAireRelease2 = await openAirePublicSlot(openAireSource, openAireSource.url);
+  openAireRelease2();
+  assert.deepStrictEqual(openAireWaits, [60000], 'unauthenticated OpenAIRE access must remain within 60 requests/hour');
+  process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
+  const openAireAuthenticatedClock = { value: 0 };
+  const openAireAuthenticatedWaits = [];
+  const openAireAuthenticatedSlot = Acquisition.createProviderRequestSlot({
+    now: () => openAireAuthenticatedClock.value,
+    sleep: async ms => { openAireAuthenticatedWaits.push(ms); openAireAuthenticatedClock.value += ms; }
+  });
+  const openAireRelease3 = await openAireAuthenticatedSlot(openAireSource, openAireSource.url);
+  openAireRelease3();
+  const openAireRelease4 = await openAireAuthenticatedSlot(openAireSource, openAireSource.url);
+  openAireRelease4();
+  assert.deepStrictEqual(openAireAuthenticatedWaits, [1000], 'authenticated OpenAIRE service access must stay below 7200 requests/hour');
+  if (previousOpenAireOAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthToken;
   const cooldownState = new Map();
   let rateLimitedFetchCalls = 0;
   const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
@@ -240,6 +282,118 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     providerRequestSlot: async () => { replaySlotCalls += 1; throw new Error('live-provider-slot-must-not-run-during-replay'); }
   });
   assert.equal(replaySlotCalls, 0, 'offline replay must bypass live provider pacing and queue waits');
+
+  // A cancelled waiter must be removed from the host queue; the next live
+  // request should inherit only the original provider pacing interval.
+  const pacingClock = { value: 0 };
+  const pacingWaits = [];
+  const cancellationSlot = Acquisition.createProviderRequestSlot({
+    now: () => pacingClock.value,
+    sleep: async ms => { pacingWaits.push(ms); pacingClock.value += ms; },
+    intervalMs: 180
+  });
+  const cancellationSource = { ...source, url: 'https://queue-cancel.example/data' };
+  const firstRelease = await cancellationSlot(cancellationSource, cancellationSource.url);
+  const queuedController = new AbortController();
+  const queuedRequest = cancellationSlot(cancellationSource, cancellationSource.url, queuedController.signal);
+  const nextRequest = cancellationSlot(cancellationSource, cancellationSource.url);
+  queuedController.abort(new Error('case-timeout'));
+  await assert.rejects(queuedRequest, /case-timeout/);
+  firstRelease();
+  const nextRelease = await nextRequest;
+  nextRelease();
+  assert.deepStrictEqual(pacingWaits, [180], 'cancelled queue entries must not impose an additional provider pacing interval');
+  const retrievalAbortController = new AbortController();
+  let providerSlotSignal = null;
+  await assert.rejects(Acquisition.retrieve(source, {
+    signal: retrievalAbortController.signal,
+    providerRequestSlot: async (_source, _url, signal) => {
+      providerSlotSignal = signal;
+      return () => {};
+    },
+    fetchImpl: async (_url, options) => {
+      retrievalAbortController.abort(new Error('retrieval-case-aborted'));
+      return new Promise((resolve, reject) => {
+        if (options.signal.aborted) return reject(options.signal.reason);
+        options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+      });
+    }
+  }), /retrieval-case-aborted/);
+  assert.strictEqual(providerSlotSignal, retrievalAbortController.signal, 'retrieval must forward the case signal into provider queue acquisition');
+
+  const previousSemanticScholarKey = process.env.SEMANTIC_SCHOLAR_API_KEY;
+  process.env.SEMANTIC_SCHOLAR_API_KEY = 'test-semantic-scholar-key';
+  let semanticScholarHeaders;
+  await Acquisition.retrieve({
+    ...source,
+    sourceId: 'semantic-scholar-papers',
+    url: 'https://api.semanticscholar.org/graph/v1/paper/search'
+  }, {
+    fetchImpl: async (_url, options) => {
+      semanticScholarHeaders = options.headers;
+      return fakeFetch();
+    }
+  });
+  assert.strictEqual(semanticScholarHeaders['x-api-key'], 'test-semantic-scholar-key');
+  if (previousSemanticScholarKey === undefined) delete process.env.SEMANTIC_SCHOLAR_API_KEY;
+  else process.env.SEMANTIC_SCHOLAR_API_KEY = previousSemanticScholarKey;
+
+  const previousOpenAireAuthToken = process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
+  let openAireHeaders;
+  await Acquisition.retrieve({
+    ...source,
+    sourceId: 'openaire-graph',
+    url: 'https://api.openaire.eu/graph/v4/research-products',
+    requestIntervalMs: 60000
+  }, {
+    fetchImpl: async (_url, options) => {
+      openAireHeaders = options.headers;
+      return fakeFetch();
+    }
+  });
+  assert.strictEqual(openAireHeaders.authorization, 'Bearer test-openaire-service-token');
+  if (previousOpenAireAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireAuthToken;
+
+  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  const previousOpenAireOAuthTokenBeforeClientFlow = process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_CLIENT_ID = 'test-openaire-client';
+  process.env.OPENAIRE_CLIENT_SECRET = 'test-openaire-secret';
+  delete process.env.OPENAIRE_API_TOKEN;
+  let tokenEndpointCalls = 0;
+  let oauthResourceHeaders;
+  const openAireOAuthFetch = async (url, options) => {
+    if (String(url).includes('/oidc/token')) {
+      tokenEndpointCalls += 1;
+      assert.strictEqual(options.method, 'POST');
+      assert.strictEqual(options.body, 'grant_type=client_credentials');
+      assert.match(options.headers.authorization, /^Basic /);
+      return { ok: true, status: 200, json: async () => ({ access_token: 'renewed-openaire-token', expires_in: 3600 }) };
+    }
+    oauthResourceHeaders = options.headers;
+    return fakeFetch();
+  };
+  const oauthOpenAireSource = {
+    ...source,
+    sourceId: 'openaire-graph',
+    url: 'https://api.openaire.eu/graph/v4/research-products',
+    requestIntervalMs: 0
+  };
+  await Acquisition.retrieve(oauthOpenAireSource, {
+    fetchImpl: openAireOAuthFetch,
+    providerRequestSlot: async () => () => {}
+  });
+  await Acquisition.retrieve(oauthOpenAireSource, {
+    fetchImpl: openAireOAuthFetch,
+    providerRequestSlot: async () => () => {}
+  });
+  assert.strictEqual(tokenEndpointCalls, 1, 'OpenAIRE service credentials must acquire and cache a reusable access token');
+  assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
+  if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
+  if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
+  if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

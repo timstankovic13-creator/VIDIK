@@ -1,9 +1,14 @@
 'use strict';
 // Literature recall regression is intentionally kept in the fast discovery suite.
+// Crossref fallback budget is tested here so provider fan-out changes stay fast-gated.
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const discoverSourceDrivenInterventions = options => discoverSourceDrivenInterventionsRaw({
+  providerRequestSlot: async () => () => {},
+  ...options
+});
 const { executeDecisionDiscovery } = require('../js/decision-discovery-execution');
 
 const GOVUK_SOURCE = {
@@ -23,6 +28,92 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('Crossref intervention fallback is skipped only when OpenAlex meets candidate and family coverage thresholds', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: [], coverageRatio: 1 }
+  ), false, 'sufficient OpenAlex candidates with no required family gaps must avoid duplicate provider work');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE }
+  ), false, 'meeting both candidate and family thresholds must skip Crossref');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES - 1,
+    { expectedFamilies: [], coverageRatio: 1 }
+  ), true, 'Crossref remains available when OpenAlex candidate recall is insufficient');
+  assert.equal(mod.shouldRunCrossrefInterventionFallback(
+    mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
+    { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE - 0.01 }
+  ), true, 'Crossref remains available when required intervention-family coverage is weak');
+});
+
+test('Crossref fallback preserves the validated 18-query recall budget and prioritizes missing families', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce emergency department overcrowding';
+  const baselineQueries = mod.buildLiteratureFallbackQueries(problem, 'municipal');
+  const queries = mod.buildCrossrefInterventionFallbackQueries(
+    problem,
+    'municipal',
+    { missingFamilies: ['health-service'] }
+  );
+  assert.equal(queries.length, baselineQueries.length,
+    'prioritizing missing families must not expand or shrink the validated query set');
+  assert.deepEqual(new Set(queries), new Set(baselineQueries),
+    'Crossref must retain every baseline recall, class, taxonomy, and mechanism query');
+  assert.equal(queries[0], problem);
+  const availableHealthQueries = baselineQueries.filter(query => /care navigation|community paramedicine|mobile crisis response|community health worker|mobile clinic|overdose prevention|naloxone distribution|primary care access/i.test(query));
+  if (availableHealthQueries.length) {
+    assert.ok(queries.indexOf(availableHealthQueries[0]) < 5,
+      'health-service family terms already present in the baseline query set must be prioritized without evicting baseline queries');
+  }
+});
+
+test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
+  const source = { sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
+  const url = new URL(buildOpenAlexInterventionSearchUrl(source, 'emergency department overcrowding', { rows: 5 }));
+  assert.equal(url.searchParams.get('per-page'), '20');
+  assert.equal(url.searchParams.get('search'), 'emergency department overcrowding');
+});
+
+test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-only provenance', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY, validateRegistry } = require('../js/source-registry');
+  const openaire = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
+  const europePmc = SOURCE_REGISTRY.find(source => source.sourceId === 'europe-pmc');
+  assert.ok(openaire, 'OpenAIRE must be registered as an international causal-research discovery source');
+  assert.ok(europePmc, 'Europe PMC must be registered as an international health-research discovery source');
+  assert.equal(validateRegistry().filter(result => !result.valid).length, 0, 'new providers must satisfy the governed source descriptor contract');
+
+  const openaireUrl = new URL(mod.buildOpenAireInterventionSearchUrl(openaire, 'hospital waiting times', { rows: 500 }));
+  assert.equal(openaireUrl.origin + openaireUrl.pathname, 'https://api.openaire.eu/graph/v4/research-products');
+  assert.equal(openaireUrl.searchParams.get('search'), 'hospital waiting times');
+  assert.equal(openaireUrl.searchParams.get('page_size'), '50', 'provider page size must remain bounded');
+  assert.match(openaireUrl.searchParams.get('select'), /mainTitle/);
+  assert.match(openaireUrl.searchParams.get('select'), /descriptions/, 'OpenAIRE v4 uses the plural descriptions response field');
+
+  const europeUrl = new URL(mod.buildEuropePmcInterventionSearchUrl(europePmc, 'patient flow management', { rows: 500 }));
+  assert.equal(europeUrl.origin + europeUrl.pathname, 'https://www.ebi.ac.uk/europepmc/webservices/rest/search');
+  assert.equal(europeUrl.searchParams.get('query'), 'patient flow management');
+  assert.equal(europeUrl.searchParams.get('format'), 'json');
+  assert.equal(europeUrl.searchParams.get('pageSize'), '50', 'provider page size must remain bounded');
+
+  const openaireLeads = mod.extractOpenAireInterventionLeads({ results: [{
+    id: 'openaire-test-1', mainTitle: 'Hospital patient flow management intervention',
+    description: 'A controlled evaluation of patient flow management reduced hospital waiting times.'
+  }] }, openaire, 'reduce hospital waiting times', 'research', 'hospital waiting times patient flow management');
+  const europeLeads = mod.extractEuropePmcInterventionLeads({ resultList: { result: [{
+    id: 'PMC123', doi: '10.0000/test', title: 'Hospital patient flow management intervention',
+    abstractText: 'A controlled evaluation of patient flow management reduced hospital waiting times.'
+  }] } }, europePmc, 'reduce hospital waiting times', 'research', 'hospital waiting times patient flow management');
+  for (const lead of [...openaireLeads, ...europeLeads]) {
+    assert.equal(lead.evidenceStatus, 'potential');
+    assert.equal(lead.discovery.leadOnly, true);
+    assert.equal(lead.discovery.effectsImported, false);
+    assert.equal(lead.discovery.discoveryOnly, true);
+  }
+});
+
 test('hiring success accepts a concrete structured-screening intervention and classifies it as employment', () => {
   const candidate = {
     name: 'Reduce unconscious bias in CV screening',
@@ -31,6 +122,92 @@ test('hiring success accepts a concrete structured-screening intervention and cl
   assert.equal(interventionMatchesProblem('improve hiring success', candidate, 'business'), true);
   const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
   assert.ok(inferInterventionFamily(candidate.name).includes('employment'));
+});
+
+test('family classification covers the validated school, logistics, and procurement intervention vocabulary', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const cases = [
+    ['attendance mentoring', 'education'],
+    ['school attendance intervention', 'education'],
+    ['student attendance support', 'education'],
+    ['school transportation support', 'education'],
+    ['childcare subsidy', 'education'],
+    ['child care assistance', 'education'],
+    ['route optimization', 'infrastructure'],
+    ['delivery scheduling', 'infrastructure'],
+    ['fleet optimization', 'infrastructure'],
+    ['dispatch optimization', 'infrastructure'],
+    ['delivery tracking', 'infrastructure'],
+    ['warehouse process automation', 'infrastructure'],
+    ['delivery capacity planning', 'infrastructure'],
+    ['supplier diversification', 'economic-support'],
+    ['carrier diversification', 'economic-support'],
+    ['procurement process redesign', 'regulatory'],
+    ['procurement workflow automation', 'regulatory'],
+    ['e-procurement', 'regulatory'],
+    ['digital procurement', 'regulatory'],
+    ['purchase order automation', 'regulatory']
+  ];
+
+  for (const [name, expectedFamily] of cases) {
+    assert.ok(
+      inferInterventionFamily(name).includes(expectedFamily),
+      name + ' should be classified as ' + expectedFamily
+    );
+  }
+});
+
+test('domain inference does not mistake generic delays for mobility or childcare for health services', () => {
+  const construction = inferWorkspaceDomains('reduce construction permitting delays', 'municipal');
+  assert.ok(construction.includes('governance'));
+  assert.ok(!construction.includes('mobility'), 'generic permitting delays are not a mobility problem');
+  assert.ok(!expectedInterventionFamilies('reduce construction permitting delays', 'municipal').includes('mobility-safety'));
+
+  const childcare = inferWorkspaceDomains('improve access to affordable childcare', 'municipal');
+  assert.ok(childcare.includes('education'));
+  assert.ok(!childcare.includes('health'), 'childcare is not automatically a health-service problem');
+  assert.ok(!expectedInterventionFamilies('improve access to affordable childcare', 'municipal').includes('health-service'));
+});
+
+test('municipal education taxonomy supplies class terms for attendance and childcare discovery', () => {
+  const attendance = taxonomyTerms('reduce school absenteeism', 'municipal');
+  const childcare = taxonomyTerms('improve access to affordable childcare', 'municipal');
+  assert.ok(attendance.includes('school attendance'));
+  assert.ok(attendance.includes('attendance mentoring'));
+  assert.ok(childcare.includes('childcare subsidy'));
+  assert.ok(childcare.includes('child care assistance'));
+
+  const food = taxonomyTerms('evaluate interventions for food insecurity', 'municipal');
+  assert.ok(food.includes('food voucher'));
+  assert.ok(food.includes('community food hub'));
+
+  const researchFood = taxonomyTerms('evaluate interventions for food insecurity', 'research');
+  assert.ok(researchFood.includes('food voucher'));
+  assert.ok(researchFood.includes('community food hub'));
+  assert.ok(expectedInterventionFamilies('evaluate interventions for food insecurity', 'research').includes('food-access'));
+
+  const ruralMobility = taxonomyTerms('study interventions to improve rural mobility', 'research');
+  assert.ok(ruralMobility.includes('demand responsive transit'));
+  assert.ok(ruralMobility.includes('community transportation'));
+  assert.ok(expectedInterventionFamilies('study interventions to improve rural mobility', 'research').includes('mobility-safety'));
+});
+
+test('youth violence relevance excludes generic school attendance records', () => {
+  assert.equal(
+    interventionMatchesProblem('reduce youth violence', {
+      name: 'school attendance',
+      discoveryText: 'A study of mentoring relationship outcomes and student attendance.'
+    }, 'community'),
+    false,
+    'generic attendance language must not qualify as a youth-violence intervention'
+  );
+  for (const name of ['youth mentoring', 'credible messenger', 'safe passage', 'community violence intervention']) {
+    assert.equal(
+      interventionMatchesProblem('reduce youth violence', { name, discoveryText: name }, 'community'),
+      true,
+      name + ' should remain eligible for youth-violence discovery'
+    );
+  }
 });
 
 test('flood relevance excludes heat and smoke interventions while retaining concrete flood mechanisms', () => {
@@ -176,18 +353,22 @@ test('repeated retryable source failures are bounded without hiding the failure'
 });
 
 test('literature fallback records classified retrieval failures', async () => {
+  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
     jurisdiction: 'CA',
     fetchImpl: async url => {
       const host = new URL(url).hostname;
-      if (host === 'api.openalex.org' || host === 'api.crossref.org') {
+      if (['api.openalex.org', 'api.crossref.org', 'api.openaire.eu', 'www.ebi.ac.uk'].includes(host)) {
         return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => Buffer.alloc(0) };
       }
       return mockResponse({ result: { results: [] } });
     }
   });
-  const literature = result.sourceSearches.filter(search => search.sourceType === 'intervention-literature');
+  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.ok(literature.length > 0);
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
   assert.ok(failedAttempts.length > 0);
@@ -197,7 +378,39 @@ test('literature fallback records classified retrieval failures', async () => {
   assert.ok(failedAttempts.every(attempt => attempt.terminal === false));
 });
 
+
+
+test('literature fallback forwards the case abort signal into provider retrieval', async () => {
+  const controller = new AbortController();
+  let literatureSignalAborted = false;
+  const discovery = discoverSourceDrivenInterventions({
+    problem: 'reduce wildfire smoke exposure',
+    jurisdiction: 'CA',
+    signal: controller.signal,
+    fetchImpl: async (url, options = {}) => {
+      const host = new URL(url).hostname;
+      if (host === 'api.openalex.org') {
+        const requestSignal = options.signal;
+        controller.abort(new Error('case-aborted'));
+        if (requestSignal.aborted) {
+          literatureSignalAborted = true;
+          throw requestSignal.reason;
+        }
+        await new Promise((resolve, reject) => {
+          requestSignal.addEventListener('abort', () => reject(requestSignal.reason), { once: true });
+          setTimeout(() => reject(new Error('literature-request-did-not-abort')), 100);
+        });
+      }
+      return mockResponse({ result: { results: [] } });
+    }
+  });
+  await assert.rejects(discovery, /case-aborted/);
+  assert.equal(literatureSignalAborted, true, 'case cancellation must reach the in-flight literature provider request');
+});
+
 test('literature fallback stops after three consecutive retryable failures per provider and records skipped queries', async () => {
+  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   const callsByHost = {};
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
@@ -205,14 +418,16 @@ test('literature fallback stops after three consecutive retryable failures per p
     fetchImpl: async url => {
       const host = new URL(url).hostname;
       callsByHost[host] = (callsByHost[host] || 0) + 1;
-      if (host === 'api.openalex.org' || host === 'api.crossref.org') {
+      if (host === 'api.openalex.org' || host === 'api.crossref.org' || host === 'api.openaire.eu') {
         return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => Buffer.alloc(0) };
       }
       return mockResponse({ result: { results: [] } });
     }
   });
-  const literature = result.sourceSearches.filter(search => search.sourceType === 'intervention-literature');
-  assert.equal(literature.length, 2);
+  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
+  assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
   for (const search of literature) {
     assert.equal(search.queriesAttempted, 3);
     assert.equal(search.terminalFailure, true);
@@ -324,6 +539,18 @@ test('OpenAlex does not invent an intervention from query terms absent from the 
     }
   }] }, source, 'reduce energy costs', 'business', 'reduce energy costs home energy assistance');
   assert.ok(!leads.some(lead => /home energy assistance/i.test(lead.name)));
+});
+
+test('construction-permitting relevance rejects adjacent transit interventions even when source text mentions permits', () => {
+  const problem = 'reduce construction permitting delays';
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'transit frequency',
+    discoveryText: 'A municipal mobility paper discussing construction permitting delays and transit frequency.'
+  }, 'municipal'), false, 'mobility-domain overlap and source-text mentions must not make transit frequency relevant to permit delays');
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'permit modernization',
+    discoveryText: 'A programme to modernize construction permit review and reduce approval delays.'
+  }, 'municipal'), true, 'a permit-specific mechanism must remain relevant');
 });
 
 test('OpenAlex rejects the live traffic-calming false positive for construction permitting delays', () => {
@@ -692,6 +919,18 @@ test('business problem profiles use problem-specific classes for energy, hiring 
     assert.ok(queries.every(query => query.startsWith(problem + ' ')));
     assert.ok(!queries.some(query => /customer retention|generic retention/i.test(query)));
   }
+});
+
+test('business economic taxonomy covers small-business survival financing and continuity options', () => {
+  const terms = taxonomyTerms('improve small business survival', 'business');
+  for (const term of [
+    'small business grant',
+    'small business loan',
+    'small business financing',
+    'business continuity support',
+    'business retention program',
+    'business advisory service'
+  ]) assert.ok(terms.includes(term), 'missing business survival taxonomy term: ' + term);
 });
 
 test('business discovery preserves implementation pivots for arbitrary operational problems', () => {
@@ -1220,4 +1459,318 @@ test('Canadian post-testing programme reports do not yield historical programme 
     }] }
   }, SOURCE, 'improve newcomer employment', 'community');
   assert.equal(leads.some(candidate => candidate.name.toLowerCase() === 'apprenticeship'), false);
+});
+
+
+test('Semantic Scholar provides a bounded public literature fallback with source-grounded abstracts', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'semantic-scholar-papers');
+  assert.ok(source, 'Semantic Scholar must be in the governed source registry');
+  const url = new URL(mod.buildSemanticScholarInterventionSearchUrl(source, 'hospital-waiting-times', { rows: 500 }));
+  assert.equal(url.origin + url.pathname, 'https://api.semanticscholar.org/graph/v1/paper/search');
+  assert.equal(url.searchParams.get('query'), 'hospital waiting times');
+  assert.equal(url.searchParams.get('limit'), '100');
+  assert.equal(url.searchParams.get('fields'), 'title,abstract,year,externalIds');
+  const normalized = mod.normalizeSemanticScholarLiteraturePayload({ data: [{
+    paperId: 'S2-PAPER-1', title: 'Mobile clinic access and emergency department overcrowding',
+    abstract: 'This evaluation examines mobile clinic services and emergency department overcrowding.',
+    externalIds: { DOI: '10.1234/example' }
+  }] });
+  assert.equal(normalized.results[0].id, 'S2-PAPER-1');
+  assert.equal(normalized.results[0].doi, '10.1234/example');
+  const leads = mod.extractSemanticScholarInterventionLeads(
+    { data: [{ paperId: 'S2-PAPER-1', title: 'Mobile clinic access and emergency department overcrowding',
+      abstract: 'This evaluation examines mobile clinic services and emergency department overcrowding.',
+      externalIds: { DOI: '10.1234/example' } }] },
+    source, 'reduce emergency department overcrowding', 'municipal',
+    'reduce emergency department overcrowding mobile clinic'
+  );
+  assert.ok(leads.some(lead => lead.name === 'mobile clinic'));
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+
+test('high-volume intervention discovery skips OpenAIRE unless a registered service token is configured', async () => {
+  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  delete process.env.OPENAIRE_API_TOKEN;
+  let openAireCalls = 0;
+  await discoverSourceDrivenInterventions({
+    problem: 'reduce wildfire smoke exposure',
+    jurisdiction: 'CA',
+    fetchImpl: async url => {
+      if (new URL(url).hostname === 'api.openaire.eu') openAireCalls += 1;
+      return mockResponse({ result: { results: [] } });
+    }
+  });
+  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  assert.equal(openAireCalls, 0, 'unauthenticated OpenAIRE must not be used in a high-volume battery');
+});
+
+
+test('CORE literature adapter builds bounded v3 work searches and normalizes metadata only', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'core-works');
+  assert.ok(source, 'CORE must be registered as an international literature source');
+  const url = new URL(mod.buildCoreInterventionSearchUrl(source, 'violent crime violence interruption', { rows: 500 }));
+  assert.equal(url.origin + url.pathname, 'https://api.core.ac.uk/v3/search/works/');
+  assert.equal(url.searchParams.get('q'), 'violent crime violence interruption');
+  assert.equal(url.searchParams.get('limit'), '100');
+  assert.equal(url.searchParams.get('offset'), '0');
+  const normalized = mod.normalizeCoreLiteraturePayload({ results: [{
+    id: 12345, doi: '10.1234/core-example',
+    title: 'Community violence intervention and serious violence reduction',
+    abstract: 'This evaluation examines community violence intervention programmes and their implementation.'
+  }] });
+  assert.equal(normalized.results[0].id, '12345');
+  assert.equal(normalized.results[0].doi, '10.1234/core-example');
+  assert.match(normalized.results[0].abstract_text, /implementation/);
+  assert.equal(Object.hasOwn(normalized.results[0], 'full_text'), false,
+    'the adapter must not import or retain CORE full text');
+});
+
+test('CORE literature extraction reuses the existing evidence relevance and actionability gates', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'core-works');
+  const leads = mod.extractCoreInterventionLeads({ results: [{
+    id: 456, doi: '10.4567/example',
+    title: 'Community violence intervention programmes and serious violence reduction',
+    abstract: 'The study evaluates community violence intervention and street outreach implementation to reduce violent crime in urban communities.'
+  }] }, source, 'reduce violent crime', 'municipal', 'reduce violent crime community violence intervention');
+  assert.ok(leads.some(lead => /community violence intervention/i.test(lead.name)));
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+});
+
+test('CORE is not called until both API credentials and commercial-use approval are explicitly configured', async () => {
+  const previousKey = process.env.CORE_API_KEY;
+  const previousApproval = process.env.CORE_COMMERCIAL_USE_APPROVED;
+  delete process.env.CORE_API_KEY;
+  delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+  let coreCalls = 0;
+  try {
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce violent crime', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'api.core.ac.uk') coreCalls += 1;
+        return mockResponse({ result: { results: [] } });
+      }
+    });
+  } finally {
+    if (previousKey === undefined) delete process.env.CORE_API_KEY;
+    else process.env.CORE_API_KEY = previousKey;
+    if (previousApproval === undefined) delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
+  }
+  assert.equal(coreCalls, 0, 'CORE must remain gated until both required settings are present');
+});
+
+
+test('CORE retrieval requires approved commercial access and sends its API key as a bearer token', async () => {
+  const { retrieve } = require('../js/data-acquisition');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'core-works');
+  const previousKey = process.env.CORE_API_KEY;
+  const previousApproval = process.env.CORE_COMMERCIAL_USE_APPROVED;
+  let requestHeaders;
+  const fetchImpl = async (_url, options) => {
+    requestHeaders = options.headers;
+    return mockResponse({ results: [] });
+  };
+  try {
+    delete process.env.CORE_API_KEY;
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    await assert.rejects(
+      () => retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }),
+      /core-api-key-required/
+    );
+    process.env.CORE_API_KEY = 'test-core-token';
+    delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    await assert.rejects(
+      () => retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }),
+      /core-commercial-use-not-approved/
+    );
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    await retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
+    assert.equal(requestHeaders.authorization, 'Bearer test-core-token');
+  } finally {
+    if (previousKey === undefined) delete process.env.CORE_API_KEY;
+    else process.env.CORE_API_KEY = previousKey;
+    if (previousApproval === undefined) delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+    else process.env.CORE_COMMERCIAL_USE_APPROVED = previousApproval;
+  }
+});
+
+test('PubMed biomedical fallback uses bounded global E-utilities search and extracts abstracts without promoting effects', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'pubmed-eutils');
+  assert.equal(source.jurisdiction, 'international', 'PubMed indexes international literature, not only US studies');
+  const url = new URL(mod.buildPubMedInterventionSearchUrl(source, 'opioid treatment retention', { rows: 500 }));
+  assert.equal(url.searchParams.get('db'), 'pubmed');
+  assert.equal(url.searchParams.get('retmode'), 'json');
+  assert.equal(url.searchParams.get('retmax'), '30');
+  assert.equal(url.searchParams.get('tool'), 'VIDIK');
+  const normalized = mod.normalizePubMedXml(`<?xml version="1.0"?><PubmedArticle><MedlineCitation><PMID>12345</PMID><Article><ArticleTitle>Community treatment and opioid recovery outcomes</ArticleTitle><Abstract><AbstractText Label="BACKGROUND">This study evaluates community treatment retention and recovery support.</AbstractText><AbstractText Label="METHODS">A controlled evaluation.</AbstractText></Abstract></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="doi">10.1234/pubmed</ArticleId></ArticleIdList></PubmedData></PubmedArticle>`);
+  assert.equal(normalized.results.length, 1);
+  assert.equal(normalized.results[0].id, '12345');
+  assert.match(normalized.results[0].abstract_text, /controlled evaluation/);
+  assert.equal(normalized.results[0].doi, '10.1234/pubmed');
+  assert.equal(Object.hasOwn(normalized.results[0], 'full_text'), false);
+});
+
+test('PubMed is used only for health problems and remains jurisdiction-portable', async () => {
+  const previousKey = process.env.NCBI_API_KEY;
+  delete process.env.NCBI_API_KEY;
+  const seen = [];
+  try {
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce violent crime', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'eutils.ncbi.nlm.nih.gov') seen.push(url);
+        return mockResponse({ esearchresult: { idlist: [] } });
+      }
+    });
+    assert.equal(seen.length, 0, 'non-health problems must not trigger biomedical-only PubMed calls');
+    await discoverSourceDrivenInterventions({
+      problem: 'reduce opioid overdose deaths', jurisdiction: 'CA',
+      fetchImpl: async url => {
+        if (new URL(url).hostname === 'eutils.ncbi.nlm.nih.gov') seen.push(url);
+        return mockResponse({ esearchresult: { idlist: [] } });
+      }
+    });
+    assert.ok(seen.length > 0, 'PubMed should be eligible for biomedical problems in Canada');
+    assert.ok(seen.every(url => new URL(url).searchParams.get('retmode') === 'json'));
+  } finally {
+    if (previousKey === undefined) delete process.env.NCBI_API_KEY;
+    else process.env.NCBI_API_KEY = previousKey;
+  }
+});
+
+
+test('targeted discovery pivots cover congestion, permitting, eviction, and research food gaps', () => {
+  const { discoveryRecallTerms } = require('../js/source-driven-intervention-discovery');
+  const congestion = discoveryRecallTerms('reduce traffic congestion', 'municipal');
+  for (const term of ['congestion pricing', 'road pricing', 'parking pricing', 'intersection redesign']) {
+    assert.ok(congestion.includes(term), 'congestion recall must include ' + term);
+  }
+
+  const permitting = discoveryRecallTerms('reduce construction permitting delays', 'municipal');
+  for (const term of ['integrated case management', 'parallel permitting review', 'infrastructure sequencing', 'infrastructure coordination', 'development fee deferral', 'permit fee deferral', 'public land strategy']) {
+    assert.ok(permitting.includes(term), 'permitting recall must include ' + term);
+  }
+
+  const eviction = discoveryRecallTerms('reduce eviction filings', 'municipal');
+  for (const term of ['rent bank', 'tenant legal assistance', 'eviction mediation']) {
+    assert.ok(eviction.includes(term), 'eviction recall must include ' + term);
+  }
+
+  const researchFood = discoveryRecallTerms('evaluate interventions for food insecurity', 'research');
+  for (const term of ['income supplementation', 'school meal program', 'grocery subsidy']) {
+    assert.ok(researchFood.includes(term), 'research food recall must include ' + term);
+  }
+});
+
+test('distinct intervention families recognize congestion pricing, permit levers, and rent banks', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily('congestion pricing').includes('economic-support'));
+  assert.ok(inferInterventionFamily('permit fee deferral').includes('regulatory'));
+  assert.ok(inferInterventionFamily('permit fee deferral').includes('economic-support'));
+  assert.ok(inferInterventionFamily('permit infrastructure sequencing').includes('infrastructure'));
+  assert.ok(inferInterventionFamily('rent bank').includes('economic-support'));
+});
+
+test('construction-permitting discovery admits complementary land-use, infrastructure, incentive, fee, and public-land interventions', () => {
+  const { discoveryRecallTerms, interventionClassCoverage } = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce construction permitting delays';
+  const recall = discoveryRecallTerms(problem, 'municipal');
+  for (const term of ['zoning reform', 'infrastructure sequencing', 'development incentives', 'development fees deferral', 'public land strategy',
+    'certified professional program', 'phased permitting', 'concurrent application review',
+    'delegated planning approvals', 'pre-approved building plans', 'AI plan precheck']) {
+    assert.ok(recall.includes(term), 'construction-permitting recall must include ' + term);
+  }
+
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily('phased permitting').includes('regulatory'));
+  assert.ok(inferInterventionFamily('concurrent application review').includes('infrastructure'));
+  assert.ok(inferInterventionFamily('delegated planning approvals').includes('regulatory'));
+
+  const verifiedMunicipalPractices = [
+    'certified professional program',
+    'phased permitting program',
+    'concurrent application review program',
+    'delegated planning approvals program',
+    'pre-approved building plans program',
+    'AI plan precheck program'
+  ];
+  for (const name of verifiedMunicipalPractices) {
+    assert.equal(interventionMatchesProblem(problem, {
+      name,
+      discoveryText: 'A municipal development approvals practice designed to shorten construction permit review times.'
+    }, 'municipal'), true, name + ' must remain eligible when a source record supports it');
+  }
+
+  const titles = [
+    'zoning reform program',
+    'development standards reform program',
+    'permit process redesign program',
+    'infrastructure sequencing program',
+    'development incentives program',
+    'development fees deferral program',
+    'public land strategy program',
+  ];
+  for (const name of titles) {
+    assert.equal(interventionMatchesProblem(problem, {
+      name,
+      discoveryText: 'A municipal intervention designed to shorten construction approval delays.'
+    }, 'municipal'), true, name + ' must remain relevant to construction permitting');
+  }
+  assert.equal(interventionMatchesProblem(problem, {
+    name: 'transit frequency',
+    discoveryText: 'A transport programme with no permit-processing mechanism.'
+  }, 'municipal'), false, 'unrelated mobility options must remain excluded');
+
+  const coverage = interventionClassCoverage(problem, 'municipal', titles.map(name => ({ name })));
+  assert.deepEqual(coverage.missingClasses, [], 'the distinct municipal permitting levers should cover the expected governance classes');
+});
+
+test('affordable-housing discovery includes community ownership and shared-equity delivery models', () => {
+  const { discoveryRecallTerms, interventionClassCoverage, inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  const problem = 'increase access to affordable housing';
+  const recall = discoveryRecallTerms(problem, 'community');
+  for (const term of [
+    'community land trust housing development',
+    'community land trust acquisition',
+    'shared-equity homeownership',
+    'permanently affordable housing development',
+    'community-owned affordable housing',
+    'limited-equity cooperative housing',
+    'community land trust',
+    'housing cooperative',
+    'shared equity housing'
+  ]) {
+    assert.ok(recall.includes(term), 'affordable-housing recall must include ' + term);
+  }
+
+  const candidate = {
+    name: 'community land trust housing development program',
+    discoveryText: 'A community-owned shared-equity model that acquires land and keeps homes permanently affordable.'
+  };
+  assert.equal(interventionMatchesProblem(problem, candidate, 'community'), true);
+  assert.ok(inferInterventionFamily(candidate.name).includes('housing'));
+  const coverage = interventionClassCoverage(problem, 'community', [candidate]);
+  assert.ok(coverage.representedClasses.includes('community land trust'));
+});
+
+test('research food-security topic records are not treated as interventions', () => {
+  assert.equal(interventionMatchesProblem('evaluate interventions for food insecurity', {
+    name: 'food insecurity',
+    discoveryText: 'Food security in London: headline findings from the Survey of Londoners.'
+  }, 'research'), false);
+  assert.equal(interventionMatchesProblem('evaluate interventions for food insecurity', {
+    name: 'food voucher program',
+    discoveryText: 'A targeted food voucher program for low-income households.'
+  }, 'research'), true);
 });

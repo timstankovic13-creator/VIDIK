@@ -8,6 +8,10 @@ const crypto = require('node:crypto');
 const { gzipSync } = require('node:zlib');
 const { Client, Pool } = require('pg');
 const { createManagedPersistence, withTenantTransaction, sha256 } = require('../scripts/managed-persistence');
+const { SOURCE_REGISTRY } = require('../js/source-registry');
+const coreRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'core-works');
+const pubmedRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'pubmed-eutils');
+const openAireRuntime = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
 
 const DATABASE_URL = process.env.VIDIK_TEST_DATABASE_URL;
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
@@ -60,7 +64,7 @@ async function setupDatabase(admin) {
   await admin.query(`GRANT SELECT, INSERT, UPDATE ON vidik_audit_events TO ${APP_ROLE}`);
   await admin.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${APP_ROLE}`);
   await admin.query('INSERT INTO vidik_tenants (id, name) VALUES ($1, $2), ($3, $4) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name', [TENANT_A, 'Acceptance Tenant A', TENANT_B, 'Acceptance Tenant B']);
-  await admin.query(`INSERT INTO vidik_source_catalogue (source_id, provider, jurisdiction, domain, capability_classes, access_method, endpoint_origin, adapter_version, concurrency_group) VALUES ('acceptance-source', 'Acceptance Provider', 'CA', 'intervention-universe', ARRAY['intervention-inventory'], 'json-api', 'https://example.test', '1', 'acceptance-provider') ON CONFLICT (source_id) DO NOTHING`);
+  await admin.query(`INSERT INTO vidik_source_catalogue (source_id, provider, jurisdiction, domain, capability_classes, access_method, endpoint_origin, adapter_version, concurrency_group, enabled) VALUES ('acceptance-source', 'Acceptance Provider', 'CA', 'intervention-universe', ARRAY['intervention-inventory'], 'json-api', 'https://example.test', '1', 'acceptance-provider', false) ON CONFLICT (source_id) DO NOTHING`);
 }
 
 async function cleanupDatabase(admin) {
@@ -196,7 +200,45 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     const snapshotStore = createManagedPersistence({ pool, identity: IDENTITY_A });
     const catalogueCheck = await snapshotStore.verifySourceCatalogue();
     assert.equal(catalogueCheck.consistent, true, JSON.stringify(catalogueCheck));
-    assert.equal(catalogueCheck.expectedCount, 23);
+    assert.equal(catalogueCheck.expectedCount, SOURCE_REGISTRY.filter(source => source.enabled !== false).length, 'catalogue verification must cover every enabled runtime source');
+
+    const providerRows = await admin.query(
+      `SELECT source_id, jurisdiction, domain, access_method, endpoint_origin, license,
+              auth_requirement, auth_reference, rate_limit_min_interval_ms, enabled
+       FROM vidik_source_catalogue
+       WHERE source_id IN ('core-works', 'pubmed-eutils', 'openaire-graph')
+       ORDER BY source_id`
+    );
+    assert.equal(providerRows.rows.length, 3, 'live PostgreSQL migration must persist CORE, PubMed and OpenAIRE catalogue records');
+    const coreRow = providerRows.rows.find(row => row.source_id === 'core-works');
+    assert.ok(coreRow, 'CORE catalogue row must exist in PostgreSQL');
+    assert.equal(coreRow.jurisdiction, 'international');
+    assert.equal(coreRow.domain, 'causal-evidence');
+    assert.equal(coreRow.access_method, 'core-v3-works-search-api');
+    assert.equal(coreRow.endpoint_origin, 'https://api.core.ac.uk');
+    assert.equal(coreRow.license, coreRuntime.licensePolicy, 'CORE persisted reuse policy must exactly match the runtime registry');
+    assert.equal(coreRow.auth_requirement, 'api-key');
+    assert.equal(coreRow.auth_reference, 'env:CORE_API_KEY');
+    assert.equal(Number(coreRow.rate_limit_min_interval_ms), 2000);
+    assert.equal(coreRow.enabled, true);
+    const pubmedRow = providerRows.rows.find(row => row.source_id === 'pubmed-eutils');
+    assert.ok(pubmedRow, 'PubMed catalogue row must exist in PostgreSQL');
+    assert.equal(pubmedRow.jurisdiction, 'international');
+    assert.equal(pubmedRow.domain, 'causal-evidence');
+    assert.equal(pubmedRow.access_method, 'eutils-api');
+    assert.equal(pubmedRow.endpoint_origin, 'https://eutils.ncbi.nlm.nih.gov');
+    assert.equal(pubmedRow.license, pubmedRuntime.licensePolicy, 'PubMed persisted reuse policy must exactly match the runtime registry');
+    assert.equal(pubmedRow.auth_requirement, 'public');
+    assert.equal(pubmedRow.auth_reference, null);
+    assert.equal(Number(pubmedRow.rate_limit_min_interval_ms), 1000);
+    assert.equal(pubmedRow.enabled, true);
+    const openAireRow = providerRows.rows.find(row => row.source_id === 'openaire-graph');
+    assert.ok(openAireRow, 'OpenAIRE catalogue row must exist in PostgreSQL');
+    assert.equal(openAireRow.access_method, openAireRuntime.accessMethod);
+    assert.equal(openAireRow.endpoint_origin, 'https://api.openaire.eu');
+    assert.equal(Number(openAireRow.rate_limit_min_interval_ms), 60000);
+    assert.equal(openAireRow.enabled, true);
+
     const persistedSnapshot = await snapshotStore.storeSourceSnapshot({
       sourceId: 'au-austender-ocds', queryTemplateId: 'austender-contract-published-v1',
       queryFingerprint: 'c'.repeat(64), requestFingerprint: 'd'.repeat(64),

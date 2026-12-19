@@ -1,7 +1,9 @@
 'use strict';
+// Explicitly require all 60 benchmark cases to finish; incomplete runs are not certification.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createProviderRequestSlot } = require('../js/data-acquisition');
 const {
   discoverSourceDrivenInterventions,
   taxonomyTerms,
@@ -10,6 +12,68 @@ const {
   expectedInterventionFamilies
 } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evidence-discovery');
+
+// Match production's provider policy: Crossref request starts remain paced, but slow
+// response bodies may overlap. A default serialized test-only slot would make the
+// 60-case benchmark queue requests differently from production and create false timeouts.
+const sharedProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'] });
+const providerQueueDiagnostics = {
+  requests: 0,
+  acquired: 0,
+  abortedWhileWaiting: 0,
+  totalAcquiredWaitMs: 0,
+  totalAbortedWaitMs: 0,
+  byHost: {}
+};
+
+function createAbortableProviderRequestSlot(signal) {
+  return async (source, url) => {
+    const host = new URL(url).hostname;
+    const startedAt = Date.now();
+    providerQueueDiagnostics.requests += 1;
+    const hostStats = providerQueueDiagnostics.byHost[host] || (providerQueueDiagnostics.byHost[host] = {
+      requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0
+    });
+    hostStats.requests += 1;
+    const slotPromise = sharedProviderRequestSlot(source, url, signal).then(release => {
+      const waitMs = Date.now() - startedAt;
+      providerQueueDiagnostics.acquired += 1;
+      providerQueueDiagnostics.totalAcquiredWaitMs += waitMs;
+      hostStats.acquired += 1;
+      hostStats.acquiredWaitMs += waitMs;
+      return release;
+    });
+    if (signal.aborted) {
+      slotPromise.then(release => release()).catch(() => {});
+      throw signal.reason || new Error('discovery-test-aborted');
+    }
+    let onAbort;
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(signal.reason || new Error('discovery-test-aborted'));
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([slotPromise, aborted]);
+    } catch (error) {
+      if (signal.aborted) {
+        const waitMs = Date.now() - startedAt;
+        providerQueueDiagnostics.abortedWhileWaiting += 1;
+        providerQueueDiagnostics.totalAbortedWaitMs += waitMs;
+        hostStats.abortedWhileWaiting += 1;
+        hostStats.abortedWaitMs += waitMs;
+        slotPromise.then(release => release()).catch(() => {});
+      }
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  };
+}
+
+// Keep one fetch function identity across all 60 cases so provider cooldowns
+// are shared exactly as they are in production. Per-case AbortSignals are
+// passed separately through discovery into data-acquisition.retrieve().
+
 
 const BASELINE_60 = [
   ['municipal','CA','reduce violent crime'],
@@ -88,12 +152,18 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 8, timeout: 25 * 60 * 1000 }, async (t) => {
-  const results = await mapWithConcurrency(BASELINE_60, 8, async ([workspace, jurisdiction, problem], index) => {
+// Keep the canonical battery at four concurrent cases: eight simultaneous cases
+// create an artificial Crossref request queue that can exceed each case's 4-minute
+// deadline, unlike normal single-decision production traffic. All 60 cases and every
+// per-case quality assertion remain mandatory; only benchmark contention is bounded.
+test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integrated discovery work', { concurrency: 4, timeout: 25 * 60 * 1000 }, async (t) => {
+  const results = await mapWithConcurrency(BASELINE_60, 4, async ([workspace, jurisdiction, problem], index) => {
     let result;
-    await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async () => {
+    await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
+      const fetchImpl = globalThis.fetch;
+      const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal);
       result = await (async () => {
-    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5 });
+    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
     assert.ok(discovery.sourceSearches.length > 0, workspace + ': no source searches for ' + problem);
@@ -123,7 +193,10 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
         problem,
         candidates,
         rows: 3,
-        maxCandidates: 2
+        maxCandidates: 2,
+        fetchImpl,
+        providerRequestSlot,
+        signal: caseTest.signal
       });
       assert.equal(evidence.recommendationEligible, false);
       assert.equal(evidence.effectsImported, false);
@@ -274,11 +347,24 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     result => result.independentEvidenceSources >= 2 && result.evidenceLeads > 0
   ).length;
 
+  console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
+  // Emit actionable per-case quality diagnostics before hard benchmark assertions,
+  // so a recall regression can be traced without weakening the certification gate.
+  console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries })) }, null, 2));
   assert.equal(results.length, 60);
+  assert.equal(results.filter(result => result.resultStatus === 'NO-RESULT').length, 0, 'all 60 cases must return a completed result; NO-RESULT is not a passing benchmark');
   assert.ok(results.every(result => result.grade));
+  // Protect the last independently validated live baseline (2026-12-14):
+  // 53 STRONG, 7 USEFUL-INCOMPLETE, and zero BLOCKED. A green workflow must
+  // not silently certify a materially weaker discovery engine.
+  assert.ok(gradeCounts.STRONG >= 53,
+    `discovery recall regressed: expected at least 53 STRONG cases, received ${gradeCounts.STRONG}`);
+  assert.equal(gradeCounts.BLOCKED, 0,
+    `discovery recall regressed: expected zero BLOCKED cases, received ${gradeCounts.BLOCKED}`);
   console.log(JSON.stringify({
     battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem discovery sweep',
     cases: results.length,
+    providerQueueDiagnostics,
     gradeCounts,
     averageCandidatesPerProblem: Number((totalCandidates / results.length).toFixed(2)),
     averageActionableRatio: Number((
@@ -314,7 +400,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       noCandidateCasesWithSourceFailure: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount > 0).map(result => result.problem),
       noCandidateCasesWithAllSourcesEmpty: results.filter(result => result.candidateCount === 0 && result.sourceFailureCount === 0 && result.sourceEmptyCount >= result.sourceSearchCount && result.sourceSearchCount > 0).map(result => result.problem)
     },
-    note: 'Discovery grades cover all 60 cases. Evidence-depth metrics cover only the fixed 12-case stratified sample; compare evidence metrics only with runs using this same sample. This is a measurement baseline, not a quality-threshold gate. Architectural invariants remain strict.'
+    note: 'Discovery grades cover all 60 cases. Evidence-depth metrics cover only the fixed 12-case stratified sample; compare evidence metrics only with runs using this same sample. The validated 2026-12-14 floor is 53 STRONG and zero BLOCKED; a green result must meet that floor. Architectural invariants remain strict.'
   }, null, 2));
   console.log(JSON.stringify(results, null, 2));
 });

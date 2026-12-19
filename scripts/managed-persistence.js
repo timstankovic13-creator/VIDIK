@@ -73,7 +73,7 @@ function createManagedPersistence(options = {}) {
             domain: source.domain,
             access_method: source.accessMethod,
             endpoint_origin: new URL(source.url).origin,
-            license: source.license || null
+            license: source.licensePolicy || source.license || null
           };
           const differences = Object.keys(expected).filter(key => (actual[key] ?? null) !== (expected[key] ?? null));
           if (differences.length) mismatched.push({ sourceId: source.sourceId, fields: differences });
