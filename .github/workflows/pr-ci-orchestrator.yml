@@ -59,3 +59,6 @@ jobs:
       - name: FEMA GO focused activity-contract regression
         timeout-minutes: 3
         run: node --test --test-name-pattern="FEMA GO|business problem profiles" tests/source-driven-intervention-discovery.test.js
+      - name: Novel municipal problem discovery regression
+        timeout-minutes: 5
+        run: node --test tests/novel-municipal-problem-discovery.test.js
