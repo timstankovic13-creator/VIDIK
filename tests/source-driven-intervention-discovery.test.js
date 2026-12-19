@@ -1895,3 +1895,23 @@ test('delivery-delay discovery expands beyond routing into resilience and financ
   assert.ok(inferInterventionFamily('carrier capacity financing').includes('economic-support'));
   assert.ok(inferInterventionFamily('last-mile network redesign').includes('infrastructure'));
 });
+
+
+test('bounded family expansion allocates a query to every expected family before taking a second query', () => {
+  const cases = [
+    ['reduce delivery delays', 'business', 'carrier diversification', 'route optimization'],
+    ['reduce youth violence', 'community', 'youth violence interruption', 'whole-school violence prevention'],
+    ['evaluate ways to reduce hospital waiting times', 'research', 'patient flow management', 'appointment scheduling']
+  ];
+  for (const [problem, workspace, firstFamilyTerm, secondFamilyTerm] of cases) {
+    const plan = buildDiscoveryQueryPlan(problem, workspace);
+    const familyQueries = plan
+      .filter(item => item.queryLayer === 'family-expansion')
+      .map(item => item.query.toLowerCase());
+    assert.equal(familyQueries.length, 2, workspace + '/' + problem + ' must retain the existing two-query family budget');
+    assert.ok(familyQueries.some(query => query.includes(firstFamilyTerm)),
+      workspace + '/' + problem + ' must search its first expected family');
+    assert.ok(familyQueries.some(query => query.includes(secondFamilyTerm)),
+      workspace + '/' + problem + ' must also search its second expected family');
+  }
+});
