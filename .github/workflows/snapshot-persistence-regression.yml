@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/snapshot-payload-guardrails
+      - integration/mainline-60-strong
     paths:
       - .github/workflows/snapshot-persistence-regression.yml
       - scripts/managed-persistence.js
@@ -12,18 +13,6 @@ on:
       - tests/source-snapshot-schema-contract.test.js
       - tests/source-catalogue-consistency.test.js
       - infra/postgres/003_source_catalogue_snapshots.sql
-  pull_request:
-    branches:
-      - feat/source-catalogue-consistency-guard
-    paths:
-      - .github/workflows/snapshot-persistence-regression.yml
-      - scripts/managed-persistence.js
-      - tests/managed-persistence.test.js
-      - tests/production-postgres-integration.test.js
-      - tests/source-snapshot-schema-contract.test.js
-      - tests/source-catalogue-consistency.test.js
-      - infra/postgres/003_source_catalogue_snapshots.sql
-
 permissions:
   contents: read
 
