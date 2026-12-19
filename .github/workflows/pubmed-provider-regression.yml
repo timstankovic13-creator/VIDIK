@@ -1,0 +1,25 @@
+name: PubMed Biomedical Provider Regression
+
+on:
+  push:
+    branches:
+      - feat/pubmed-biomedical-fallback
+      - integration/mainline-60-strong
+permissions:
+  contents: read
+
+jobs:
+  focused-provider-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Source registry contracts
+        run: npm run test:source-registry
+      - name: Runtime and PostgreSQL source catalogue parity
+        run: node tests/source-snapshot-schema-contract.test.js
+      - name: Source-driven discovery regressions
+        run: npm run test:source-driven-discovery

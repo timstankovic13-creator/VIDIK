@@ -122,23 +122,54 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['development','poverty','health','economy','education','environment','subnational','crime','public-safety']
   },
   {
+    sourceId: 'semantic-scholar-papers', provider: 'Semantic Scholar Academic Graph', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'paper-search-api',
+    url: 'https://api.semanticscholar.org/graph/v1/paper/search', requestIntervalMs: 1000,
+    license: 'Default API terms are non-commercial; disabled pending expanded commercial license', enabled: false,
+    discoveryTags: ['research','literature','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','health','housing','environment','employment','education','business','mobility','climate','accessibility']
+  },
+  {
     sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'works-api',
     url: 'https://api.openalex.org/works?search=',
     discoveryTags: ['research','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','hot-spots','focused-deterrence','health','housing','environment','employment','education','business']
   },
   {
-    sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'US',
+    sourceId: 'core-works', provider: 'CORE Open Access Research Aggregator', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'core-v3-works-search-api',
+    url: 'https://api.core.ac.uk/v3/search/works/',
+    requestIntervalMs: 2000,
+    licensePolicy: 'commercial-approval-required; per-record content terms apply',
+    discoveryTags: ['research','literature','interventions','causal','systematic-review','implementation','crime','violent-crime','justice','policing','violence','public-safety','health','housing','environment','employment','education','business','mobility','climate','accessibility','procurement']
+  },
+  {
+    sourceId: 'pubmed-eutils', provider: 'U.S. National Library of Medicine / NCBI', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'eutils-api',
     url: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=',
     requestIntervalMs: 1000,
-    discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','housing','violence','employment','education']
+    licensePolicy: 'public bibliographic metadata; abstracts subject to NLM/record-level reuse terms',
+    discoveryTags: ['research','causal','clinical','health','mental-health','opioid','public-health','implementation','disease','patient','medical','healthcare','addiction','substance-use','overdose']
   },
   {
     sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'works-api',
     url: 'https://api.crossref.org/v1/works',
+    license: 'CC0 bibliographic metadata; abstracts remain publisher/author copyrighted',
     discoveryTags: ['research','literature','bibliographic','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business']
+  },
+  {
+    sourceId: 'openaire-graph', provider: 'OpenAIRE Graph', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'graph-v4-search-api',
+    url: 'https://api.openaire.eu/graph/v4/research-products',
+    requestIntervalMs: 60000,
+    license: 'CC-BY OpenAIRE metadata; attribution required; raw graph data must not be redistributed',
+    discoveryTags: ['research','literature','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business','mobility','climate','accessibility','procurement']
+  },
+  {
+    sourceId: 'europe-pmc', provider: 'Europe PMC', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'rest-literature-search-api', requestIntervalMs: 1000,
+    url: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
+    discoveryTags: ['research','clinical','health','mental-health','opioid','public-health','hospital','patient','disability','accessibility','implementation']
   },
   {
     sourceId: 'who-gho-odata', provider: 'World Health Organization Global Health Observatory', jurisdiction: 'international',

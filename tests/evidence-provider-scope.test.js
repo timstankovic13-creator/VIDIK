@@ -20,6 +20,16 @@ test('international evidence providers remain available across decision jurisdic
       true,
       'PubMed must remain available for ' + jurisdiction
     );
+    assert.equal(
+      Evidence.sourceIsAuthoritative({ sourceId: 'europe-pmc', jurisdiction }),
+      true,
+      'Europe PMC must remain available for ' + jurisdiction
+    );
+    assert.equal(
+      Evidence.sourceIsAuthoritative({ sourceId: 'openaire-graph', jurisdiction }),
+      true,
+      'OpenAIRE must remain available for ' + jurisdiction
+    );
   }
 });
 
