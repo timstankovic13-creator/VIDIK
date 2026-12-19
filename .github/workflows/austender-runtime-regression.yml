@@ -5,11 +5,14 @@ on:
     branches:
       - quality/stratified-family-query-expansion
       - feature/austender-procurement-runtime
+      - feature/austender-cost-evidence-model
     paths:
       - js/austender-ocds.js
       - js/austender-cost-evidence.js
+      - js/evidence-acquisition-orchestrator.js
       - tests/source-registry.test.js
       - tests/austender-cost-evidence.test.js
+      - tests/evidence-acquisition-orchestrator.test.js
       - .github/workflows/austender-runtime-regression.yml
 
 permissions:
