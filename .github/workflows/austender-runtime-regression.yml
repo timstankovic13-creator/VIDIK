@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/austender-cost-evidence-runtime-integration
+      - governance/block-procurement-from-marginal-outcomes
   pull_request:
     branches:
       - quality/stratified-family-query-expansion
@@ -39,3 +40,5 @@ jobs:
         run: node tests/austender-cost-evidence.test.js
       - name: Run end-to-end evidence acquisition integration
         run: node tests/evidence-acquisition-orchestrator.test.js
+      - name: Run procurement marginal evidence firewall regression
+        run: node tests/austender-marginal-firewall.test.js
