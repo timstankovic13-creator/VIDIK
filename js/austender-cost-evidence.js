@@ -37,7 +37,9 @@ function buildAusTenderCostEvidence(acquisition) {
     }
     const currency = String(record.currency || '').trim().toUpperCase();
     const validCurrency = /^[A-Z]{3}$/.test(currency) ? currency : null;
-    const identity = [record.releaseId || '', record.contractId || '', record.awardId || '', index].join('|');
+    const identity = record.releaseId && (record.contractId || record.awardId)
+      ? [record.sourceId, record.releaseId, record.contractId || record.awardId].join('|')
+      : stableId(JSON.stringify(record));
     const observationId = 'austender-cost:' + stableId(identity);
     if (seen.has(observationId)) {
       excluded.push({ index, reason: 'duplicate-procurement-record' });
