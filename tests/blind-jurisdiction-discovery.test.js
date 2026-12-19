@@ -9,8 +9,7 @@ const CASES = [
   { jurisdiction: 'CA', sourceId: 'ca-program-discovery', problem: 'reduce rental affordability pressure' },
   { jurisdiction: 'US', sourceId: 'us-open-data-program-discovery', problem: 'reduce pedestrian injuries' },
   { jurisdiction: 'UK', sourceId: 'uk-open-data-program-discovery', problem: 'reduce urban heat exposure' },
-  
-];
+ ];
 
 function responseFor(jurisdiction) {
   const records = {
@@ -29,11 +28,6 @@ function responseFor(jurisdiction) {
       { id: 'b', title: 'Cool-roof retrofit grant program', notes: 'Grant funding for heat-reducing building retrofits.' },
       { id: 'decoy', title: 'Heat exposure statistics report', notes: 'Population statistics and monitoring data.' }
     ],
-    AU: [
-      { id: 'a', title: 'Low-barrier opioid treatment service', notes: 'Treatment and outreach service for people at risk of opioid mortality.' },
-      { id: 'b', title: 'Naloxone distribution program', notes: 'Public-health prevention program providing overdose reversal medication.' },
-      { id: 'decoy', title: 'Opioid mortality statistics dataset', notes: 'Mortality statistics and dashboard data.' }
-    ]
   };
   if (jurisdiction === 'US') {
     return {
