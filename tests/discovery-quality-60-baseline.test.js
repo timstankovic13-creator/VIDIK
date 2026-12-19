@@ -244,6 +244,18 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       expectedFamilies,
       matchedExpectedFamilies: expectedFamilyHits,
       missingExpectedFamilies: expectedFamilies.filter(family => !families.has(family)),
+      expectedFamilyCandidates: Object.fromEntries(expectedFamilies.map(family => [
+        family,
+        candidates.filter(candidate => (candidate.interventionFamily || []).includes(family)).map(candidate => candidate.name)
+      ])),
+      nonRelevantCandidateDetails: candidates
+        .filter(candidate => !interventionMatchesProblem(problem, candidate, workspace))
+        .map(candidate => ({
+          name: candidate.name,
+          interventionFamily: candidate.interventionFamily || [],
+          source: candidate.discovery?.source || null,
+          discoveryText: String(candidate.discoveryText || '').slice(0, 300)
+        })),
       expectedFamilyCoverage: expectedFamilies.length
         ? Number((expectedFamilyHits.length / expectedFamilies.length).toFixed(2))
         : 1,
@@ -319,6 +331,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       expectedClassHits: 0,
       expectedFamilyHits: 0,
       expectedFamilyCoverage: 0,
+      expectedFamilyCandidates: {},
+      nonRelevantCandidateDetails: [],
       interventionFamilies: [],
       evidenceLeads: 0,
       independentEvidenceSources: 0,
@@ -386,7 +400,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     casesWithExpectedInterventionClassHit: results.filter(result => result.expectedClassHits > 0).length,
     casesWithExpectedFamilyCoverage: results.filter(result => result.expectedFamilyHits > 0).length,
     casesWithFullExpectedFamilyCoverage: results.filter(result => result.expectedFamilyCoverage === 1).length,
-    casesWithPartialExpectedFamilyCoverage: results.filter(result => result.expectedFamilyCoverage > 0 && result.expectedFamilyCoverage < 1).map(result => ({ workspace: result.workspace, jurisdiction: result.jurisdiction, problem: result.problem, expectedFamilies: result.expectedFamilies, matchedExpectedFamilies: result.matchedExpectedFamilies, missingExpectedFamilies: result.missingExpectedFamilies, observedFamilies: result.interventionFamilies })),
+    casesWithPartialExpectedFamilyCoverage: results.filter(result => result.expectedFamilyCoverage > 0 && result.expectedFamilyCoverage < 1).map(result => ({ workspace: result.workspace, jurisdiction: result.jurisdiction, problem: result.problem, expectedFamilies: result.expectedFamilies, matchedExpectedFamilies: result.matchedExpectedFamilies, missingExpectedFamilies: result.missingExpectedFamilies, expectedFamilyCandidates: result.expectedFamilyCandidates, nonRelevantCandidateDetails: result.nonRelevantCandidateDetails, observedFamilies: result.interventionFamilies })),
     averageExpectedFamilyCoverage: Number((
       results.reduce((sum, result) => sum + result.expectedFamilyCoverage, 0) / results.length
     ).toFixed(2)),
