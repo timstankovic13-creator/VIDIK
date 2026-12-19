@@ -1,11 +1,11 @@
 name: VIDIK One-Shot Focused + 60-Case Certification
 # Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
-# Recovery validation: retain the full validated Crossref query set while reprioritizing missing families.
-# Re-run certification after the baseline-aware family-priority assertion correction.
+# Mainline integration: run the same certification on the main-targeted integration branch.
 on:
   pull_request:
     branches:
       - feat/pubmed-biomedical-fallback
+      - main
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - tests/source-registry.test.js
@@ -24,6 +24,7 @@ on:
       - fix/restore-validated-discovery-recall
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
+      - integration/mainline-60-strong
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -33,7 +34,6 @@ on:
       - js/source-license-policy.js
       - js/austender-ocds.js
       - infra/postgres/004_semantic_scholar_source.sql
-      - infra/postgres/005_research_provider_licensing.sql
       - infra/postgres/005_research_provider_licensing.sql
       - tests/data-acquisition.test.js
       - tests/source-driven-intervention-discovery.test.js
