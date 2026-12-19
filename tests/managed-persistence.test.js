@@ -60,6 +60,24 @@ test('source snapshot storage binds verified tenant and delegates compressed pay
   assert.match(quota.params[2], /^[a-f0-9]{64}$/);
 });
 
+test('supplied snapshot content hash must match raw payload before opening a transaction', async () => {
+  const client = makeClient();
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  await assert.rejects(() => store.storeSourceSnapshot({
+    sourceId: 'au-austender-ocds', queryFingerprint: 'a'.repeat(64),
+    requestFingerprint: 'b'.repeat(64), retrievalStatus: 'success',
+    adapterVersion: '1', payload: Buffer.from('verified source body'),
+    contentSha256: 'c'.repeat(64)
+  }), { code: 'snapshot-content-hash-mismatch' });
+  await assert.rejects(() => store.storeSourceSnapshot({
+    sourceId: 'au-austender-ocds', queryFingerprint: 'a'.repeat(64),
+    requestFingerprint: 'b'.repeat(64), retrievalStatus: 'success',
+    adapterVersion: '1', payload: Buffer.from('verified source body'),
+    contentSha256: 'not-a-sha256'
+  }), { code: 'invalid-snapshot-content-hash' });
+  assert.equal(client.queries.length, 0, 'invalid content provenance must fail before a database transaction');
+});
+
 test('invalid snapshot metadata fails before opening a transaction', async () => {
   const client = makeClient();
   const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
