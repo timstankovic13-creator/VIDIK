@@ -49,6 +49,14 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Mainline red-gate regression bundle
+        timeout-minutes: 7
+        run: |
+          node --test tests/blind-jurisdiction-discovery.test.js
+          node --test tests/discovery-transfer-intelligence.test.js
+          npm install --ignore-scripts --no-audit --no-fund
+          npx playwright install chromium
+          npx playwright test tests/e2e/frozen-lifecycle-rc1.spec.js --project=chromium --reporter=line
       - name: Isolated flood intervention and evidence diagnostic
         env:
           DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
