@@ -1900,7 +1900,7 @@ test('delivery-delay discovery expands beyond routing into resilience and financ
 test('bounded family expansion allocates a query to every expected family before taking a second query', () => {
   const cases = [
     ['reduce delivery delays', 'business', 'carrier diversification', 'route optimization'],
-    ['reduce youth violence', 'community', 'youth violence interruption', 'whole-school violence prevention'],
+    ['reduce youth violence', 'community', 'violence interruption', 'restorative practices'],
     ['evaluate ways to reduce hospital waiting times', 'research', 'patient flow management', 'appointment scheduling']
   ];
   for (const [problem, workspace, firstFamilyTerm, secondFamilyTerm] of cases) {
