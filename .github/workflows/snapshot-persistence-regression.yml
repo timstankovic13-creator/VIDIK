@@ -5,6 +5,7 @@ on:
     branches:
       - feat/snapshot-payload-guardrails
       - integration/mainline-60-strong
+      - fix/snapshot-content-hash-integrity
     paths:
       - .github/workflows/snapshot-persistence-regression.yml
       - scripts/managed-persistence.js
