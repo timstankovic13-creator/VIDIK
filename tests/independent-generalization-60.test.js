@@ -85,6 +85,31 @@ const CASES = [
 const EVIDENCE_SAMPLE = new Set([1,6,11,16,21,26,31,36,41,46,51,56]);
 const providerSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'] });
 
+// Preserve the canonical battery's abort-safe provider queue semantics. A case
+// timing out while waiting must not hold a future request slot or leak a release.
+function createAbortableProviderRequestSlot(signal) {
+  return async (source, url) => {
+    const slotPromise = providerSlot(source, url, signal);
+    if (signal.aborted) {
+      slotPromise.then(release => release()).catch(() => {});
+      throw signal.reason || new Error('discovery-test-aborted');
+    }
+    let onAbort;
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(signal.reason || new Error('discovery-test-aborted'));
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([slotPromise, aborted]);
+    } catch (error) {
+      if (signal.aborted) slotPromise.then(release => release()).catch(() => {});
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  };
+}
+
 async function mapWithConcurrency(items, limit, worker) {
   const results = new Array(items.length);
   let next = 0;
@@ -119,9 +144,10 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
     await t.test('case ' + String(index + 1).padStart(2,'0') + '/60 — ' + jurisdiction + ' — ' + problem,
       { timeout: 4 * 60 * 1000 }, async (caseTest) => {
         const fetchImpl = globalThis.fetch;
+        const requestSlot = createAbortableProviderRequestSlot(caseTest.signal);
         const discovery = await discoverSourceDrivenInterventions({
           problem, jurisdiction, workspace, rows: 5, fetchImpl,
-          providerRequestSlot: (source,url) => providerSlot(source,url,caseTest.signal),
+          providerRequestSlot: requestSlot,
           signal: caseTest.signal
         });
         assert.equal(discovery.problem, problem);
