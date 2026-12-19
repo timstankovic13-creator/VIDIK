@@ -1,0 +1,16 @@
+name: VIDIK Vacant Storefront Focused Regression
+
+on:
+  push:
+    branches: [fix/vacant-storefront-discovery]
+
+jobs:
+  vacant-storefront-focused:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Focused storefront relevance and novel municipal tournament
+        run: node --test tests/novel-municipal-problem-discovery.test.js
