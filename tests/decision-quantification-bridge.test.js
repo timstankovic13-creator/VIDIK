@@ -49,6 +49,9 @@ function verifiedCausal(estimate, sourceId) {
 function verifiedMarginal(id, amount, outcome) {
   return {
     intervention: id,
+    evidenceRole: 'causal-effect',
+    outcomeEvidence: true,
+    causalEvidence: true,
     resourceUnit: 'CAD',
     resourceAmount: amount,
     incrementalCapacity: 1,
