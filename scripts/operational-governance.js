@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 
 const CHECKPOINTS = Object.freeze({ '6-month': 6, '1-year': 12, '2-year': 24, '5-year': 60 });
 const SCHEMA = 'VIDIK.OperationalGovernance.v1';
+const LOCK_STALE_MS = 60_000;
 
 function fail(code, detail) { const error = new Error(detail ? `${code}: ${detail}` : code); error.code = code; throw error; }
 function iso(value, field) { const date = new Date(value); if (!Number.isFinite(date.getTime())) fail(`invalid-${field}`); return date.toISOString(); }
@@ -16,7 +17,43 @@ function verify(state) { if (!state || state.schema !== SCHEMA || state.version 
 function empty() { return seal({ schema: SCHEMA, version: 1, reviews: [], recalibrationDecisions: [], failures: [] }); }
 function read(filePath) { if (!fs.existsSync(filePath)) return empty(); let state; try { state = JSON.parse(fs.readFileSync(filePath, 'utf8')); } catch (error) { fail('corrupt-governance-store', error.message); } return verify(state); }
 function write(filePath, state, previousHash) { fs.mkdirSync(path.dirname(filePath), { recursive: true }); const temp = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`; seal(state, previousHash); try { fs.writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, { flag: 'wx' }); fs.renameSync(temp, filePath); } finally { try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {} } }
-function transaction(filePath, mutator) { const state = read(filePath); const previousHash = state.integrity.contentHash; const result = mutator(state); write(filePath, state, previousHash); return result; }
+function acquireLock(lockFile, attempts = 400) {
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const fd = fs.openSync(lockFile, 'wx');
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }));
+      return fd;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      try {
+        const age = Date.now() - fs.statSync(lockFile).mtimeMs;
+        if (age > LOCK_STALE_MS) { fs.unlinkSync(lockFile); continue; }
+      } catch (statError) {
+        if (statError.code === 'ENOENT') continue;
+        throw statError;
+      }
+      const waitMs = Math.min(25, 2 + Math.floor(i / 10));
+      const until = Date.now() + waitMs;
+      while (Date.now() < until) {}
+    }
+  }
+  fail('governance-store-lock-timeout');
+}
+function transaction(filePath, mutator) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const lockFile = `${filePath}.lock`;
+  const lockFd = acquireLock(lockFile);
+  try {
+    const state = read(filePath);
+    const previousHash = state.integrity.contentHash;
+    const result = mutator(state);
+    write(filePath, state, previousHash);
+    return result;
+  } finally {
+    try { fs.closeSync(lockFd); } catch {}
+    try { fs.unlinkSync(lockFile); } catch {}
+  }
+}
 function dueAt(decisionAt, checkpoint) { const d = new Date(decisionAt); d.setUTCMonth(d.getUTCMonth() + CHECKPOINTS[checkpoint]); return d.toISOString(); }
 
 function createOperationalGovernanceStore(options = {}) {
@@ -56,4 +93,4 @@ function createOperationalGovernanceStore(options = {}) {
   };
 }
 
-module.exports = { CHECKPOINTS, SCHEMA, createOperationalGovernanceStore };
+module.exports = { CHECKPOINTS, SCHEMA, LOCK_STALE_MS, createOperationalGovernanceStore };
