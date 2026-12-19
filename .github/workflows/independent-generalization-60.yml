@@ -31,7 +31,7 @@ jobs:
         run: npm install --no-package-lock --no-audit --no-fund
       - name: Run independent 60-case first-look evaluation
         timeout-minutes: 48
-        run: node --test tests/independent-generalization-60.test.js 2>&1 | tee independent-60-report.log
+        run: set -o pipefail; node --test tests/independent-generalization-60.test.js 2>&1 | tee independent-60-report.log
       - name: Preserve raw first-look report
         if: always()
         uses: actions/upload-artifact@v4
