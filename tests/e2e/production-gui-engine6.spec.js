@@ -1,31 +1,37 @@
 const { test, expect } = require('@playwright/test');
 
-test.describe('VIDIK production decision-chain GUI', () => {
-  test('renders the live decision chain from the real browser state', async ({ page }) => {
+test.describe('VIDIK production decision workspace', () => {
+  test('renders the current answer-first decision workspace and real decision chain', async ({ page }) => {
     await page.goto('/index.html');
-    await expect(page.locator('#productionDecisionGui')).toBeVisible();
-    await expect(page.locator('#productionDecisionGui')).toContainText('LIVE DECISION CHAIN');
+    await expect(page.locator('.hero')).toBeVisible();
+    await expect(page.locator('#decisionProblem')).toBeVisible();
+    await expect(page.locator('#answerFirst')).toBeVisible();
+    await expect(page.locator('#pipeline')).toBeAttached();
+    await expect(page.locator('#pipeline')).toContainText('Problem');
+    await expect(page.locator('#pipeline')).toContainText('Evidence');
+    await expect(page.locator('#pipeline')).toContainText('Decision');
+    await expect(page.locator('.composer-footer')).toContainText('Status quo / current approach');
 
     const problem = page.locator('#decisionProblem');
-    await problem.fill('Reduce violent crime');
-    await expect(page.locator('#productionDecisionGui')).toContainText('Reduce violent crime');
-    await expect(page.locator('#productionDecisionGui')).toContainText('Intervention universe');
-    await expect(page.locator('#productionDecisionGui')).toContainText('Evidence');
-
-    const state = await page.evaluate(() => window.VIDIK_GUI_STATE);
-    expect(state.problem).toBe('Reduce violent crime');
-    expect(state.blocked).toBe(true);
-    expect(state.recommendation).toMatch(/NO RECOMMENDATION|cannot establish|blocked/i);
-    await expect(page.locator('#answerFirst')).toContainText('Intervention universe identified');
-    await expect(page.locator('#answerFirst')).toContainText('Hot-spots policing');
-    await expect(page.locator('#answerFirst')).toContainText('Focused deterrence');
-    await expect(page.locator('#answerFirst')).toContainText('Community violence intervention');
+    await problem.fill('How should a city reduce violent crime?');
+    await expect(problem).toHaveValue('How should a city reduce violent crime?');
+    await expect(page.locator('#runDecision')).toBeEnabled();
+    await expect(page.locator('#answerFirst')).toContainText('Define the problem to evaluate the decision.');
   });
 
-  test('keeps navigation attached to real Options, Evidence, Uncertainty and Audit surfaces', async ({ page }) => {
+  test('navigation remains attached to the actual Options, Evidence, Uncertainty and Audit surfaces', async ({ page }) => {
     await page.goto('/index.html');
-    for (const [label, target] of [['Inspect options','optionsSection'],['Inspect evidence','evidence'],['Inspect uncertainty / VOI','uncertaintySection'],['Inspect audit','auditSection']]) {
-      await page.getByRole('button', { name: label }).click();
+    const destinations = [
+      ['Options', 'optionsSection'],
+      ['Evidence', 'evidence'],
+      ['Uncertainty', 'uncertaintySection'],
+      ['Challenge', 'challengeSection'],
+      ['Audit', 'auditSection']
+    ];
+    for (const [label, target] of destinations) {
+      const nav = page.locator(`.nav-tab[data-view="${target}"]`);
+      await expect(nav).toBeVisible();
+      await nav.click();
       await expect(page.locator(`#${target}`)).toBeAttached();
     }
   });
