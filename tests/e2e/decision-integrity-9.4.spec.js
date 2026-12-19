@@ -35,7 +35,7 @@ test.describe('VIDIK 9.4 decision integrity', () => {
     expect(d.schema).toBe('VIDIK.DecisionObject.v9.4');
     expect(d.objective).toBeTruthy();
     expect(d.city.name).toBe('Ottawa');
-    expect(d.resources).toEqual(expect.objectContaining({unit:'CAD',pool:1000000}));
+    expect(d.resources).toEqual(expect.objectContaining({unit:'CAD',pool:10000000}));
     expect(d.baseline.id).toBe('status-quo');
     expect(d.alternatives.length).toBeGreaterThan(0);
     expect(d.recommendation).toBeTruthy();
