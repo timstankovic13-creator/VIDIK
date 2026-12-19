@@ -25,6 +25,16 @@ function response(body, contentType='text/html') { const bytes=Buffer.from(body)
 
   const autoSources=buildInterventionUniverseSources({problem:'reduce violent crime',geography:'Ottawa'});
   assert(autoSources.length>=2); assert(autoSources.every(source=>source.domain==='intervention-universe')); assert(autoSources.some(source=>source.url.includes('q=reduce+violent+crime+Ottawa')));
+
+  const businessQueries=buildDiscoveryQueries({problem:'reduce customer churn',geography:'Toronto',workspace:'business'});
+  assert(businessQueries.some(query=>query.includes('process redesign')),
+    'business acquisition must include workspace-specific operational intervention queries');
+  const businessSources=buildInterventionUniverseSources({problem:'reduce customer churn',geography:'Toronto',workspace:'business'});
+  assert(businessSources.some(source=>source.discoveryQuery.includes('process redesign')),
+    'workspace context must reach the generated intervention source queries');
+  const communityQueries=buildDiscoveryQueries({problem:'improve disability-inclusive recreation access',geography:'Ottawa',workspace:'community'});
+  assert(communityQueries.some(query=>/adaptive recreation|accessible recreation|inclusive recreation/i.test(query)),
+    'community acquisition must include accessibility-specific intervention vocabulary');
   assert(buildDiscoveryQueries({problem:'reduce emergency department overcrowding',geography:'Ottawa'}).some(query=>query.includes('emergency department overcrowding')));
   const arbitraryDomainSources=buildInterventionUniverseSources({problem:'reduce emergency department overcrowding',geography:'Ottawa'}); assert(arbitraryDomainSources.length>=1);
 
