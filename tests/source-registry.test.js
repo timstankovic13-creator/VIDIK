@@ -63,3 +63,65 @@ assert.equal(extracted[0].outcomeEvidence, false);
 assert.equal(extracted[0].evidenceRole, 'procurement-context');
 
 console.log('source-registry.test.js: PASS');
+
+
+(async () => {
+  const { acquireAusTenderProcurementWindow } = require('../js/austender-ocds');
+  const payload = {
+    releases: [{
+      id: 'CN-RUNTIME-1',
+      date: '2026-10-01T12:00:00Z',
+      buyer: { name: 'Department of Example' },
+      tender: { title: 'Do not ingest this tender title', documents: [{ url: 'https://example.invalid/tender.pdf' }] },
+      awards: [{
+        id: 'AWARD-1',
+        date: '2026-10-01',
+        value: { amount: 250000, currency: 'AUD' },
+        suppliers: [{ id: 'ABN-1', name: 'Example Supplier' }]
+      }]
+    }]
+  };
+  const runtime = await acquireAusTenderProcurementWindow({
+    from: '2026-10-01T00:00:00Z',
+    to: '2026-10-02T00:00:00Z',
+    fetchImpl: async url => ({
+      ok: true,
+      status: 200,
+      headers: { get: name => name === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => Uint8Array.from(Buffer.from(JSON.stringify(payload))).buffer
+    }),
+    providerRequestSlot: async () => () => {},
+    now: new Date('2026-10-03T00:00:00Z')
+  });
+  assert.equal(runtime.schemaVersion, 'vidik.austender-procurement-acquisition.v1');
+  assert.equal(runtime.recordCount, 1);
+  assert.equal(runtime.records[0].valueAmount, 250000);
+  assert.equal(runtime.records[0].currency, 'AUD');
+  assert.equal(runtime.records[0].buyer, 'Department of Example');
+  assert.equal(runtime.records[0].suppliers[0].name, 'Example Supplier');
+  assert.equal(runtime.records[0].outcomeEvidence, false);
+  assert.equal(runtime.outcomeEvidence, false);
+  assert.equal(runtime.procurementContextOnly, true);
+  assert.equal(runtime.tenderMaterialsExcluded, true);
+  assert.ok(runtime.retrieval.contentHash, 'runtime acquisition must retain retrieval provenance');
+  assert.match(runtime.retrieval.requestedUrl, /findByDates\/contractPublished/);
+  assert.throws(
+    () => extractAusTenderProcurementRecords({ releases: [{ id: 'TENDER-ONLY', tender: { value: { amount: 999 } } }] }),
+    /$^/,
+    'tender-only values must not be promoted into awarded contract costs'
+  );
+  await assert.rejects(
+    acquireAusTenderProcurementWindow({
+      from: '2026-10-01T00:00:00Z',
+      to: '2026-10-02T00:00:00Z',
+      fetchImpl: async () => ({
+        ok: true, status: 200,
+        headers: { get: () => 'text/html' },
+        arrayBuffer: async () => Uint8Array.from(Buffer.from('<html>maintenance</html>')).buffer
+      }),
+      providerRequestSlot: async () => () => {}
+    }),
+    /austender-response-releases-invalid/
+  );
+  console.log('AusTender runtime acquisition tests passed');
+})().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
