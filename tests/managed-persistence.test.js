@@ -85,13 +85,14 @@ test('snapshot payload read-back verifies compressed and raw hashes within a bou
   const compressed = gzipSync(raw, { mtime: 0 });
   const compressedSha256 = crypto.createHash('sha256').update(compressed).digest('hex');
   const contentSha256 = crypto.createHash('sha256').update(raw).digest('hex');
-  const client = makeClient([{
-    rows: [{
-      id: DECISION, content_sha256: contentSha256, uncompressed_bytes: raw.length,
-      payload_state: 'compressed', compressed_payload: compressed,
-      compressed_sha256: compressedSha256
-    }]
-  }]);
+  const response = { rows: [{
+    id: DECISION, content_sha256: contentSha256, uncompressed_bytes: raw.length,
+    payload_state: 'compressed', compressed_payload: compressed,
+    compressed_sha256: compressedSha256
+  }] };
+  // The same snapshot is queried twice: once for successful read-back and once
+  // with a deliberately smaller output bound. Keep both mock responses identical.
+  const client = makeClient([response, response]);
   const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
   const result = await store.getSourceSnapshotPayload(DECISION);
   assert.equal(result.stored, true);
