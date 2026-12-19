@@ -363,6 +363,14 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   const evidenceBackedCases = results.filter(
     result => result.independentEvidenceSources >= 2 && result.evidenceLeads > 0
   ).length;
+  const casesWithExpectedFamilyCoverage = results.filter(result => result.expectedFamilyHits > 0).length;
+  const casesWithFullExpectedFamilyCoverage = results.filter(result => result.expectedFamilyCoverage === 1).length;
+  const averageExpectedFamilyCoverage = results.reduce((sum, result) => sum + result.expectedFamilyCoverage, 0) / results.length;
+  const casesWithPerfectProductionRelevance = results.filter(
+    result => result.candidateCount > 0 && result.productionRelevanceRatio === 1
+  ).length;
+  const totalCandidateQualityDefects = results.reduce((sum, result) => sum + result.candidateQualityDefects, 0);
+  const casesWithExpectedInterventionClassHit = results.filter(result => result.expectedClassHits > 0).length;
 
   console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
   // Emit actionable per-case quality diagnostics before hard benchmark assertions,
@@ -382,9 +390,20 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     `discovery quality regressed: expected zero BLOCKED cases, received ${gradeCounts.BLOCKED}`);
   assert.equal(gradeCounts['NO-RESULT'], 0,
     `discovery quality regressed: expected zero NO-RESULT cases, received ${gradeCounts['NO-RESULT']}`);
-  const casesWithExpectedFamilyCoverage = results.filter(result => result.expectedFamilyHits > 0).length;
-  assert.ok(casesWithExpectedFamilyCoverage >= 56,
-    `expected intervention-family coverage regressed: expected at least 56/60 cases, received ${casesWithExpectedFamilyCoverage}/60`);
+  assert.ok(casesWithExpectedFamilyCoverage >= 59,
+    `expected intervention-family coverage regressed: baseline is 59/60 covered cases, received ${casesWithExpectedFamilyCoverage}/60`);
+  assert.ok(casesWithFullExpectedFamilyCoverage >= 57,
+    `full expected-family coverage regressed: baseline is 57/60 cases, received ${casesWithFullExpectedFamilyCoverage}/60`);
+  assert.ok(averageExpectedFamilyCoverage >= 0.97,
+    `average expected-family coverage regressed: baseline is 0.97, received ${averageExpectedFamilyCoverage.toFixed(3)}`);
+  assert.equal(casesWithExpectedInterventionClassHit, 60,
+    `expected intervention-class coverage regressed: baseline is 60/60, received ${casesWithExpectedInterventionClassHit}/60`);
+  assert.ok(evidenceBackedCases >= 12,
+    `sampled evidence depth regressed: baseline is 12/12, received ${evidenceBackedCases}/12`);
+  assert.ok(casesWithPerfectProductionRelevance >= 59,
+    `production relevance regressed: baseline is 59/60 perfect cases, received ${casesWithPerfectProductionRelevance}/60`);
+  assert.equal(totalCandidateQualityDefects, 0,
+    `candidate quality regressed: baseline is zero defects, received ${totalCandidateQualityDefects}`);
   console.log(JSON.stringify({
     battery: 'VIDIK Discovery Quality Baseline — canonical 60-problem discovery sweep',
     cases: results.length,
