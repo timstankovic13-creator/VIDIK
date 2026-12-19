@@ -148,3 +148,24 @@ test('transaction rolls back on persistence failure and always releases the clie
   assert.equal(client.queries.at(-1).text, 'ROLLBACK');
   assert.equal(client.released, true);
 });
+
+test('source catalogue parity rejects extra enabled database entries', async () => {
+  const client = makeClient([{
+    rows: [
+      { source_id: 'expected-source', provider: 'Example', jurisdiction: 'CA', domain: 'local-baseline', access_method: 'json-api', endpoint_origin: 'https://example.gov', license: 'CC0' },
+      { source_id: 'unexpected-source', provider: 'Unregistered', jurisdiction: 'CA', domain: 'local-baseline', access_method: 'json-api', endpoint_origin: 'https://extra.gov', license: null }
+    ]
+  }]);
+  const store = createManagedPersistence({ pool: makePool(client), identity: identity() });
+  const result = await store.verifySourceCatalogue({
+    sources: [{
+      sourceId: 'expected-source', provider: 'Example', jurisdiction: 'CA',
+      domain: 'local-baseline', accessMethod: 'json-api',
+      url: 'https://example.gov/api', license: 'CC0'
+    }]
+  });
+  assert.equal(result.consistent, false);
+  assert.deepEqual(result.unexpected, ['unexpected-source']);
+  assert.deepEqual(result.missing, []);
+  assert.deepEqual(result.mismatched, []);
+});
