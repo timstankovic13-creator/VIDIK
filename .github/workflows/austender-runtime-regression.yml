@@ -1,0 +1,46 @@
+name: AusTender Runtime Acquisition Regression
+
+on:
+  push:
+    branches:
+      - feature/austender-cost-evidence-runtime-integration
+      - governance/block-procurement-from-marginal-outcomes
+      - integration/mainline-60-strong
+  pull_request:
+    branches:
+      - main
+      - quality/stratified-family-query-expansion
+      - feature/austender-procurement-runtime
+      - feature/austender-cost-evidence-model
+      - feature/austender-cost-evidence-runtime-integration
+    paths:
+      - js/austender-ocds.js
+      - js/austender-cost-evidence.js
+      - js/evidence-acquisition-orchestrator.js
+      - js/marginal-resource-evidence.js
+      - tests/source-registry.test.js
+      - tests/austender-cost-evidence.test.js
+      - tests/evidence-acquisition-orchestrator.test.js
+      - tests/austender-marginal-firewall.test.js
+      - .github/workflows/austender-runtime-regression.yml
+
+permissions:
+  contents: read
+
+jobs:
+  austender-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run governed AusTender acquisition contract
+        run: node tests/source-registry.test.js
+      - name: Run procurement cost-evidence adapter contract
+        run: node tests/austender-cost-evidence.test.js
+      - name: Run end-to-end evidence acquisition integration
+        run: node tests/evidence-acquisition-orchestrator.test.js
+      - name: Run procurement marginal evidence firewall regression
+        run: node tests/austender-marginal-firewall.test.js
