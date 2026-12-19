@@ -38,6 +38,12 @@ function response(body, contentType='text/html') { const bytes=Buffer.from(body)
   assert.equal(result.procurementRecords[0].suppliers[0].name, 'Test Supplier');
   assert.equal(result.procurementRecords[0].evidenceRole, 'procurement-context');
   assert.equal(result.procurementRecords[0].outcomeEvidence, false);
+  assert.equal(result.procurementCostEvidence.length, 1);
+  assert.equal(result.procurementCostEvidence[0].observationCount, 1);
+  assert.equal(result.procurementCostEvidence[0].observations[0].contractValue.amount, 125000);
+  assert.equal(result.procurementCostEvidence[0].observations[0].contractValue.currency, 'AUD');
+  assert.equal(result.procurementCostEvidence[0].boundaries.outcomeEvidence, false);
+  assert.equal(result.procurementCostEvidence[0].boundaries.causalEvidence, false);
   assert(result.interventionUniverse.some(x=>x.id==='violence-interruption'));
   assert(result.interventionUniverse.some(x=>x.id==='external-violence-program'));
   assert(result.governedInterventionSources.length>=2); assert(result.governedInterventionSources.every(source=>source.discoveryQuery));
