@@ -786,6 +786,14 @@ test('production actionability accepts description-supported interventions witho
   assert.equal(isActionableInterventionTitle('Waste statistics report', 'A household food waste prevention program that provides compost bins.', { allowDescriptionSignals: true }), false, 'artifact rejection must take precedence over description signals');
 });
 
+test('traffic congestion discovery expands across active transport, transit, and travel-demand mechanisms', () => {
+  const plan = buildDiscoveryQueryPlan('reduce traffic congestion', 'municipal');
+  const queries = plan.map(item => item.query.toLowerCase());
+  for (const term of ['active transportation infrastructure','cycling network expansion','transit service improvement','bus priority','travel demand management']) {
+    assert.ok(queries.some(query => query.includes(term)), 'traffic congestion plan must include ' + term);
+  }
+});
+
 test('concrete traffic-management options pass the actionable-intervention gate', () => {
   const { isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
   for (const title of ['Traffic signal timing', 'Adaptive signal control', 'Signal timing', 'Congestion pricing']) {
