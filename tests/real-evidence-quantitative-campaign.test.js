@@ -9,7 +9,7 @@ const { PRODUCTION_HOUSING_EVIDENCE } = require('../evidence/production-housing-
 const { runRealEvidenceAll } = require('../scripts/real-three-city-evidence-run');
 
 function causal(estimate, sourceId, unit) { return { verified: true, evidenceType: 'causal', estimate, unit, uncertainty: { low: estimate * 0.8, high: estimate * 1.2 }, sourceId, provenance: { sourceId, externalId: `${sourceId}-record` }, transportability: { admissible: true } }; }
-function marginal(id, amount, outcome, evidenceId, unit) { return { intervention: id, resourceUnit: 'CAD', resourceAmount: amount, incrementalCapacity: 10, incrementalActivity: 10, incrementalOutcome: outcome, unit, evidenceId, evidenceIds: [evidenceId, `${id}-capacity`, `${id}-activity`], provenance: `${id}: independently verified resource -> capacity -> activity -> outcome chain`, uncertainty: { low: outcome * 0.8, high: outcome * 1.2 }, transportability: { admissible: true } }; }
+function marginal(id, amount, outcome, evidenceId, unit, evidenceRole = 'causal-effect') { const causalEvidence = ['marginal-effect', 'causal-effect'].includes(evidenceRole); return { intervention: id, resourceUnit: 'CAD', resourceAmount: amount, incrementalCapacity: 10, incrementalActivity: 10, incrementalOutcome: outcome, unit, evidenceRole, outcomeEvidence: true, causalEvidence, evidenceId, evidenceIds: [evidenceId, `${id}-capacity`, `${id}-activity`], provenance: `${id}: independently verified resource -> capacity -> activity -> outcome chain`, uncertainty: { low: outcome * 0.8, high: outcome * 1.2 }, transportability: { admissible: true } }; }
 const HOUSING = 'percentage-point stable-housing outcome';
 const PEDESTRIAN = 'percentage-point reduction in pedestrian injury rate';
 const HEAT = 'heat-illness outcome units';
@@ -41,14 +41,14 @@ const evidenceProfiles = {
   'housing-first': { state: 'fully-quantified', causal: { ...PRODUCTION_HOUSING_EVIDENCE.Toronto, verified: true, sourceId: 'pubmed-27619826', provenance: { sourceId: 'pubmed-27619826', externalId: 'PMID-27619826' } }, marginal: marginal('housing-first', 1000000, 45.8, 'toronto-municipal-resource-chain-verified', PRODUCTION_HOUSING_EVIDENCE.Toronto.unit), voi: 2.5 },
   'supportive-housing-expansion': { state: 'causal-supported-resource-incomplete', causal: causal(30, 'supportive-housing-rct-verified', HOUSING) },
   'shelter-capacity': { state: 'causal-supported-resource-incomplete', causal: causal(12, 'shelter-causal-rct-verified', HOUSING) },
-  'rapid-rehousing-pilot': { state: 'resource-supported-causal-incomplete', marginal: marginal('rapid-rehousing-pilot', 400000, 8, 'rapid-rehousing-resource-observation', HOUSING) },
+  'rapid-rehousing-pilot': { state: 'resource-supported-causal-incomplete', marginal: marginal('rapid-rehousing-pilot', 400000, 8, 'rapid-rehousing-resource-observation', HOUSING, 'outcome-only') },
   'housing-dashboard': { state: 'irrelevant-admin-data-false-positive' },
   'pedestrian-safety-program': { state: 'fully-quantified', causal: causal(18, 'pedestrian-safety-causal-verified', PEDESTRIAN), marginal: marginal('pedestrian-safety-program', 750000, 18, 'ottawa-pedestrian-resource-chain-verified', PEDESTRIAN), voi: 1.1 },
   'corridor-redesign': { state: 'causal-supported-resource-incomplete', causal: causal(10, 'corridor-redesign-causal-verified', PEDESTRIAN) },
-  'quick-build-pilot': { state: 'experimental-promising', marginal: { ...marginal('quick-build-pilot', 250000, 5, 'quick-build-resource-observation', PEDESTRIAN), transportability: { admissible: false } } },
+  'quick-build-pilot': { state: 'experimental-promising', marginal: { ...marginal('quick-build-pilot', 250000, 5, 'quick-build-resource-observation', PEDESTRIAN, 'outcome-only'), transportability: { admissible: false } } },
   'pedestrian-dashboard': { state: 'irrelevant-admin-data-false-positive' },
   'cooling-centres': { state: 'fully-quantified', causal: causal(7, 'cooling-centre-causal-verified', HEAT), marginal: marginal('cooling-centres', 300000, 7, 'ottawa-cooling-centre-resource-chain-verified', HEAT), voi: 1.3 },
-  'heat-alert-outreach': { state: 'resource-supported-causal-incomplete', marginal: marginal('heat-alert-outreach', 200000, 4, 'ottawa-heat-outreach-resource-observation', HEAT) },
+  'heat-alert-outreach': { state: 'resource-supported-causal-incomplete', marginal: marginal('heat-alert-outreach', 200000, 4, 'ottawa-heat-outreach-resource-observation', HEAT, 'outcome-only') },
   'heat-health-warning': { state: 'causal-supported-resource-incomplete', causal: causal(5, 'heat-warning-causal-verified', HEAT) },
   'reflective-roof-pilot': { state: 'experimental-promising' },
   'heat-dashboard': { state: 'irrelevant-admin-data-false-positive' }

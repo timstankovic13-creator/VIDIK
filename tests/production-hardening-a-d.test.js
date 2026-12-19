@@ -41,8 +41,8 @@ async function main() {
   assert.strictEqual(networkAttempts, 3, 'transient municipal network failures must be retried before failing closed');
 
   const marginal = compareMarginalEvidence([
-    { intervention: 'housing', resourceUnit: 'CAD', resourceAmount: 1000, incrementalCapacity: 1, incrementalActivity: 1, incrementalOutcome: 0.2, unit: 'outcome', evidenceId: 'm1', provenance: 'source', uncertainty: { low: 0.1, high: 0.3 }, transportability: { admissible: true } },
-    { intervention: 'ase', resourceUnit: 'CAD', resourceAmount: 1000, incrementalCapacity: 1, incrementalActivity: 1, incrementalOutcome: 0.1, unit: 'outcome', evidenceId: 'm2', provenance: 'source', uncertainty: { low: 0.05, high: 0.15 }, transportability: { admissible: true } }
+    { intervention: 'housing', evidenceRole: 'causal-effect', outcomeEvidence: true, causalEvidence: true, resourceUnit: 'CAD', resourceAmount: 1000, incrementalCapacity: 1, incrementalActivity: 1, incrementalOutcome: 0.2, unit: 'outcome', evidenceId: 'm1', provenance: 'source', uncertainty: { low: 0.1, high: 0.3 }, transportability: { admissible: true } },
+    { intervention: 'ase', evidenceRole: 'causal-effect', outcomeEvidence: true, causalEvidence: true, resourceUnit: 'CAD', resourceAmount: 1000, incrementalCapacity: 1, incrementalActivity: 1, incrementalOutcome: 0.1, unit: 'outcome', evidenceId: 'm2', provenance: 'source', uncertainty: { low: 0.05, high: 0.15 }, transportability: { admissible: true } }
   ]);
   assert.strictEqual(marginal.status, 'OPTIMIZED');
   assert.strictEqual(marginal.winner, 'housing');
