@@ -1,6 +1,7 @@
 'use strict';
 
 const { SOURCE_REGISTRY } = require('./source-registry');
+const { retrieve, parsePayload } = require('./data-acquisition');
 
 const AUS_TENDER_SOURCE_ID = 'au-austender-ocds';
 const DATE_FIELDS = Object.freeze(['contractPublished', 'contractStart', 'contractEnd', 'contractLastModified']);
@@ -56,4 +57,53 @@ function extractAusTenderProcurementRecords(packageData, { sourceId = AUS_TENDER
   });
 }
 
-module.exports = { AUS_TENDER_SOURCE_ID, DATE_FIELDS, buildAusTenderDateSource, extractAusTenderProcurementRecords };
+async function acquireAusTenderProcurementWindow({
+  from,
+  to,
+  dateField = 'contractPublished',
+  fetchImpl = globalThis.fetch,
+  now = new Date(),
+  signal,
+  requestTimeoutMs = 8000,
+  providerRequestSlot
+} = {}) {
+  const source = buildAusTenderDateSource({ from, to, dateField });
+  const retrieval = await retrieve(source, {
+    fetchImpl,
+    now,
+    signal,
+    requestTimeoutMs,
+    ...(providerRequestSlot ? { providerRequestSlot } : {})
+  });
+  const parsed = parsePayload(retrieval.bytes, retrieval.retrieval.contentType);
+  if (parsed.format !== 'json' || !parsed.value || !Array.isArray(parsed.value.releases)) {
+    throw new Error('austender-response-releases-invalid');
+  }
+  const records = extractAusTenderProcurementRecords(parsed.value, { sourceId: source.sourceId });
+  return {
+    schemaVersion: 'vidik.austender-procurement-acquisition.v1',
+    source: {
+      sourceId: source.sourceId,
+      provider: source.provider,
+      jurisdiction: source.jurisdiction,
+      domain: source.domain,
+      license: source.license,
+      attribution: source.attribution
+    },
+    queryWindow: source.queryWindow,
+    retrieval: retrieval.retrieval,
+    records,
+    recordCount: records.length,
+    procurementContextOnly: true,
+    outcomeEvidence: false,
+    tenderMaterialsExcluded: true
+  };
+}
+
+module.exports = {
+  AUS_TENDER_SOURCE_ID,
+  DATE_FIELDS,
+  buildAusTenderDateSource,
+  extractAusTenderProcurementRecords,
+  acquireAusTenderProcurementWindow
+};
