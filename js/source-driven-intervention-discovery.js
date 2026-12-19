@@ -962,6 +962,11 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     energy: 'energy',
     education: 'education'
   };
+  const previouslyPlannedQueries = new Set([
+    ...(lanes.get('original') || []).slice(0, 1),
+    ...(lanes.get('recall') || []).slice(0, 4),
+    ...(lanes.get('vocabulary-expansion') || []).slice(0, 2)
+  ].map(query => normalizeText(query).toLowerCase()));
   const familyTermLists = expected.map(family => {
     const profile = workspace === 'business' ? businessProblemProfile(original) : null;
     const profileTerms = (profile?.searchTerms || []).filter(term =>
@@ -977,7 +982,9 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
       ...recallTermsForFamily,
       ...workspaceTerms,
       ...(INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])
-    ])];
+    ])].filter(term =>
+      !previouslyPlannedQueries.has(normalizeText(original + ' ' + term).toLowerCase())
+    );
     const familySpecificTerms = terms.filter(term => {
       const matchingExpectedFamilies = inferInterventionFamily(term)
         .filter(candidateFamily => expected.includes(candidateFamily));
