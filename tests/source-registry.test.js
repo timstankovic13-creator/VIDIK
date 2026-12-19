@@ -105,11 +105,10 @@ console.log('source-registry.test.js: PASS');
   assert.equal(runtime.tenderMaterialsExcluded, true);
   assert.ok(runtime.retrieval.contentHash, 'runtime acquisition must retain retrieval provenance');
   assert.match(runtime.retrieval.requestedUrl, /findByDates\/contractPublished/);
-  assert.throws(
-    () => extractAusTenderProcurementRecords({ releases: [{ id: 'TENDER-ONLY', tender: { value: { amount: 999 } } }] }),
-    /$^/,
-    'tender-only values must not be promoted into awarded contract costs'
-  );
+  const tenderOnly = extractAusTenderProcurementRecords({
+    releases: [{ id: 'TENDER-ONLY', tender: { value: { amount: 999 } } }]
+  });
+  assert.equal(tenderOnly[0].valueAmount, null, 'tender-only values must not be promoted into awarded contract costs');
   await assert.rejects(
     acquireAusTenderProcurementWindow({
       from: '2026-10-01T00:00:00Z',
