@@ -19,6 +19,8 @@ env:
 
 jobs:
   deploy:
+    # Production publishing is manual-only; mainline validation must never deploy by itself.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
