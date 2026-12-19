@@ -16,6 +16,9 @@ const RESOURCE_MODELS = {
     evidenceIds: ['resource-capacity:housing', 'resource-activity:housing', 'resource-effect:housing'],
     uncertainty: { low: 0.30, high: 0.50 },
     marginalEvidence: {
+      evidenceRole: 'causal-effect',
+      outcomeEvidence: true,
+      causalEvidence: true,
       evidenceId: 'resource-marginal:housing:architecture-validation',
       provenance: 'architecture-validation-decision-specific-marginal-resource-model',
       uncertainty: { low: 0.30, high: 0.50 },
