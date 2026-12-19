@@ -169,6 +169,23 @@ test('domain inference does not mistake generic delays for mobility or childcare
   assert.ok(!expectedInterventionFamilies('improve access to affordable childcare', 'municipal').includes('health-service'));
 });
 
+test('community accessibility problems retrieve concrete recreation and transport interventions', () => {
+  const recreationProblem = 'improve disability-inclusive recreation access';
+  const transportProblem = 'improve transport access for people with disability';
+  const recreationDomains = inferWorkspaceDomains(recreationProblem, 'community');
+  const transportDomains = inferWorkspaceDomains(transportProblem, 'community');
+  assert.ok(recreationDomains.includes('accessibility'), 'inclusive recreation must activate the community accessibility domain');
+  assert.ok(transportDomains.includes('accessibility'), 'disability-related transport access must activate the community accessibility domain');
+
+  const recreationTerms = taxonomyTerms(recreationProblem, 'community');
+  const transportTerms = taxonomyTerms(transportProblem, 'community');
+  assert.ok(recreationTerms.includes('accessible recreation programming'));
+  assert.ok(recreationTerms.includes('adaptive recreation'));
+  assert.ok(transportTerms.includes('accessible transit'));
+  assert.ok(transportTerms.includes('paratransit'));
+  assert.ok(transportTerms.includes('travel training'));
+});
+
 test('municipal education taxonomy supplies class terms for attendance and childcare discovery', () => {
   const attendance = taxonomyTerms('reduce school absenteeism', 'municipal');
   const childcare = taxonomyTerms('improve access to affordable childcare', 'municipal');
