@@ -980,8 +980,8 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     const workspaceTerms = domain ? (WORKSPACE_TAXONOMIES[workspace]?.[domain] || []) : [];
     const terms = [...new Set([
       ...profileTerms,
-      ...recallTermsForFamily,
       ...workspaceTerms,
+      ...recallTermsForFamily,
       ...(INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])
     ])].filter(term =>
       !previouslyPlannedQueries.has(normalizeText(original + ' ' + term).toLowerCase())
