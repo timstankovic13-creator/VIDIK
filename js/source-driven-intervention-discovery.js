@@ -1591,7 +1591,7 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     },
     {
       match: /traffic fatalities|traffic injuries|pedestrian injuries|road safety/,
-      terms: ['traffic safety enforcement','road safety infrastructure project','traffic calming','protected bike lane','pedestrian crossing','speed management','speed enforcement','signal timing','road diet','safe routes','20 mph speed limit','20 mph speed limits','speed limit reduction','road safety scheme','road safety engineering','junction redesign','protected cycle lane','safe systems']
+      terms: ['traffic safety enforcement','road safety infrastructure project','protected intersection','pedestrian safety enforcement','traffic calming','protected bike lane','pedestrian crossing','speed management','speed enforcement','signal timing','road diet','safe routes','20 mph speed limit','20 mph speed limits','speed limit reduction','road safety scheme','road safety engineering','junction redesign','protected cycle lane','safe systems']
     }
   ];
 
