@@ -25,20 +25,19 @@ for (const [id, jurisdiction, accessMethod, enabled] of [
   ['au-open-data-program-discovery', 'AU', 'ckan-action-api', false]
 ]) {
   const source = SOURCE_REGISTRY.find(item => item.sourceId === id);
-  assert.ok(source, \`application registry missing \${id}\`);
-  assert.equal(source.jurisdiction, jurisdiction, \`\${id} jurisdiction drifted\`);
-  assert.equal(source.accessMethod, accessMethod, \`\${id} access method drifted\`);
-  assert.equal(source.enabled !== false, enabled, \`\${id} enabled policy drifted\`);
+  assert.ok(source, 'application registry missing ' + id);
+  assert.equal(source.jurisdiction, jurisdiction, id + ' jurisdiction drifted');
+  assert.equal(source.accessMethod, accessMethod, id + ' access method drifted');
+  assert.equal(source.enabled !== false, enabled, id + ' enabled policy drifted');
 
-  const row = seedRows.find(line => line.includes(\`('\${id}',\`));
-  assert.ok(row, \`database seed missing row for \${id}\`);
-  assert.ok(row.includes(\`'\${jurisdiction}'\`), \`database jurisdiction drifted for \${id}\`);
-  assert.ok(row.includes(\`'\${accessMethod}'\`), \`\${id} access method drifted\`);
+  const row = seedRows.find(line => line.includes("('" + id + "',"));
+  assert.ok(row, 'database seed missing row for ' + id);
+  assert.ok(row.includes("'" + jurisdiction + "'"), 'database jurisdiction drifted for ' + id);
+  assert.ok(row.includes("'" + accessMethod + "'"), 'database access method drifted for ' + id);
   assert.ok(row.trimEnd().endsWith(enabled ? 'true),' : 'false),'),
-    \`\${id} enabled policy drifted\`);
+    'database enabled policy drifted for ' + id);
 }
 
-// Federated leads stay separate until their adapter and reuse gates pass.
 assert.equal(new Set(FEDERATED_SOURCE_CANDIDATES.map(item => item.candidateId)).size,
   FEDERATED_SOURCE_CANDIDATES.length, 'federated candidate IDs must be unique');
 assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 6, 'expected six reviewed federated source candidates');
@@ -52,4 +51,5 @@ for (const candidate of FEDERATED_SOURCE_CANDIDATES) {
 assert.deepEqual(federatedSourceCandidates({ jurisdiction: 'US', roles: ['problem-outcome'] }).map(item => item.candidateId),
   ['us-epa-envirofacts', 'us-census-qwi'], 'role/jurisdiction filtering must be deterministic');
 
-console.log(\`source-catalogue-consistency.test.js: PASS (\${registryIds.length} active sources, \${FEDERATED_SOURCE_CANDIDATES.length} gated candidates)\`);
+console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' active sources, ' +
+  FEDERATED_SOURCE_CANDIDATES.length + ' gated candidates)');
