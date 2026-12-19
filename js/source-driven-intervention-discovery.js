@@ -942,10 +942,49 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     ...expectedInterventionFamilies(original, workspace),
     ...inferInterventionFamily(normalized)
   ])];
+  const familyDomain = {
+    'public-safety': 'safety',
+    housing: 'housing',
+    'food-access': 'food',
+    'health-service': 'health',
+    'climate-resilience': 'climate',
+    'mobility-safety': 'mobility',
+    'economic-support': 'economic',
+    employment: 'employment',
+    regulatory: 'governance',
+    'public-service': 'publicService',
+    environmental: 'environment',
+    cybersecurity: 'cybersecurity',
+    infrastructure: 'infrastructure',
+    accessibility: 'accessibility',
+    'digital-access': 'digitalAccess',
+    energy: 'energy',
+    education: 'education'
+  };
+  const familyTermLists = expected.map(family => {
+    const profile = workspace === 'business' ? businessProblemProfile(original) : null;
+    const profileTerms = (profile?.searchTerms || []).filter(term =>
+      inferInterventionFamily(term).includes(family)
+    );
+    const recallTermsForFamily = recallTerms.filter(term =>
+      inferInterventionFamily(term).includes(family)
+    );
+    const domain = familyDomain[family];
+    const workspaceTerms = domain ? (WORKSPACE_TAXONOMIES[workspace]?.[domain] || []) : [];
+    return [...new Set([
+      ...profileTerms,
+      ...recallTermsForFamily,
+      ...workspaceTerms,
+      ...(INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])
+    ])];
+  });
+  // Interleave expected families instead of spending the two-query family lane
+  // entirely on the first family. This guarantees a bounded retrieval attempt
+  // for each expected family when the decision has multiple domains.
   const familyQueries = [];
-  for (const family of expected) {
-    for (const term of (INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])) {
-      familyQueries.push(original + ' ' + term);
+  for (let round = 0; round < Math.max(0, ...familyTermLists.map(terms => terms.length)); round++) {
+    for (const terms of familyTermLists) {
+      if (terms[round]) familyQueries.push(original + ' ' + terms[round]);
     }
   }
   lanes.set('family-expansion', [...new Set(familyQueries)]);
