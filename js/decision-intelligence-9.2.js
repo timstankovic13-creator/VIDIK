@@ -1,5 +1,9 @@
+(function(root) {
 'use strict';
-
+if (root && root.VIDIK_DECISION_INTELLIGENCE_92?.version === '9.2.0') {
+  if (typeof module !== 'undefined') module.exports = root.VIDIK_DECISION_INTELLIGENCE_92;
+  return;
+}
 const DI92_VERSION='9.2.0';
 function finite(x){return Number.isFinite(Number(x));}
 function clamp01(x){const n=Number(x);return finite(n)?Math.max(0,Math.min(1,n)):null;}
@@ -21,3 +25,4 @@ async function replaySnapshot(snapshot,recommendationFn){const canonical=canonic
 const VIDIK_DECISION_INTELLIGENCE_92={version:DI92_VERSION,buildLineage,propagateEvidenceChange,resolveEvidenceConflict,transportability,correlatedUncertainty,sensitivityFlip,valueOfInformation,counterfactual,recalibrate,immutableDecisionSnapshot,replaySnapshot,hashObject};
 if(typeof window!=='undefined')window.VIDIK_DECISION_INTELLIGENCE_92=VIDIK_DECISION_INTELLIGENCE_92;
 if(typeof module!=='undefined')module.exports=VIDIK_DECISION_INTELLIGENCE_92;
+})(typeof window !== 'undefined' ? window : globalThis);
