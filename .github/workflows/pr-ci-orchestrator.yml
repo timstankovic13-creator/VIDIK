@@ -70,3 +70,6 @@ jobs:
       - name: Novel municipal problem discovery regression
         timeout-minutes: 5
         run: node --test tests/novel-municipal-problem-discovery.test.js
+      - name: Real-evidence quantitative campaign marginal-role regression
+        timeout-minutes: 3
+        run: node --test tests/real-evidence-quantitative-campaign.test.js
