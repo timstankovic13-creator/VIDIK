@@ -4,9 +4,12 @@ on:
   pull_request:
     branches:
       - quality/stratified-family-query-expansion
+      - feature/austender-procurement-runtime
     paths:
       - js/austender-ocds.js
+      - js/austender-cost-evidence.js
       - tests/source-registry.test.js
+      - tests/austender-cost-evidence.test.js
       - .github/workflows/austender-runtime-regression.yml
 
 permissions:
@@ -23,3 +26,5 @@ jobs:
           node-version: 24
       - name: Run governed AusTender acquisition contract
         run: node tests/source-registry.test.js
+      - name: Run procurement cost-evidence adapter contract
+        run: node tests/austender-cost-evidence.test.js
