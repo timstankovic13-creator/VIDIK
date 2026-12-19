@@ -85,7 +85,6 @@ body[data-workspace="enterprise"] .journey-stage{background:linear-gradient(145d
 /* TRUE FIRST SCREEN: the opening experience is intentionally a single decision question. */
 /* Before analysis begins, VIDIK is a decision prompt—not a dashboard. */
 body:not([data-interface-journey="active"]) .interface-quickbar,
-body:not([data-interface-journey="active"]) .answer-card,
 body:not([data-interface-journey="active"]) .interface-switcher,
 body:not([data-interface-journey="active"]) .decision-nav,
 body:not([data-interface-journey="active"]) #analysis{display:none!important}

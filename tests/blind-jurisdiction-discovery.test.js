@@ -9,8 +9,7 @@ const CASES = [
   { jurisdiction: 'CA', sourceId: 'ca-program-discovery', problem: 'reduce rental affordability pressure' },
   { jurisdiction: 'US', sourceId: 'us-open-data-program-discovery', problem: 'reduce pedestrian injuries' },
   { jurisdiction: 'UK', sourceId: 'uk-open-data-program-discovery', problem: 'reduce urban heat exposure' },
-  { jurisdiction: 'AU', sourceId: 'au-open-data-program-discovery', problem: 'reduce opioid mortality' }
-];
+ ];
 
 function responseFor(jurisdiction) {
   const records = {
@@ -29,12 +28,18 @@ function responseFor(jurisdiction) {
       { id: 'b', title: 'Cool-roof retrofit grant program', notes: 'Grant funding for heat-reducing building retrofits.' },
       { id: 'decoy', title: 'Heat exposure statistics report', notes: 'Population statistics and monitoring data.' }
     ],
-    AU: [
-      { id: 'a', title: 'Low-barrier opioid treatment service', notes: 'Treatment and outreach service for people at risk of opioid mortality.' },
-      { id: 'b', title: 'Naloxone distribution program', notes: 'Public-health prevention program providing overdose reversal medication.' },
-      { id: 'decoy', title: 'Opioid mortality statistics dataset', notes: 'Mortality statistics and dashboard data.' }
-    ]
   };
+  if (jurisdiction === 'US') {
+    return {
+      results: records.US.map(row => ({
+        identifier: row.id,
+        title: row.title,
+        description: row.notes,
+        keyword: []
+      })),
+      after: null
+    };
+  }
   return { result: { results: records[jurisdiction] } };
 }
 
@@ -73,7 +78,25 @@ test('blind discovery works across unseen jurisdiction/problem combinations with
 
     assert.deepEqual(run.sourcesSelected, [scenario.sourceId]);
     assert.equal(run.sourceApplicability.rejectedSuppliedSources.length, 0);
-    assert.ok(run.candidates.length >= 2, `${scenario.jurisdiction}: discovery returned too few actionable leads`);
+    assert.ok(
+      run.candidates.length >= 2,
+      `${scenario.jurisdiction}: discovery returned too few actionable leads; ${JSON.stringify({
+        sourceSearches: run.sourceSearches.map(search => ({
+          sourceId: search.sourceId,
+          status: search.status,
+          failureReason: search.failureReason,
+          attempts: search.attempts.map(attempt => ({
+            status: attempt.status,
+            failureReason: attempt.failureReason,
+            recordsConsidered: attempt.recordsConsidered,
+            extractedCandidates: attempt.extractedCandidates,
+            rejectedByRelevance: attempt.rejectedByRelevance,
+            extractionDiagnostics: attempt.extractionDiagnostics
+          }))
+        })),
+        candidates: run.candidates.map(candidate => candidate.name)
+      })}`
+    );
     assert.ok(run.candidates.every(candidate => candidate.discovery.leadOnly === true));
     assert.ok(run.candidates.every(candidate => candidate.discovery.effectsImported === false));
     assert.ok(run.candidates.every(candidate => candidate.discovery.provenance.every(item => item.jurisdiction === scenario.jurisdiction)));
@@ -82,6 +105,23 @@ test('blind discovery works across unseen jurisdiction/problem combinations with
     assert.equal(run.recommendationEligible, false);
     assert.equal(run.interventionUniverse.recommendationEligible, false);
   }
+});
+
+test('disabled Australian catalogue is not treated as an available intervention source', async () => {
+  const australian = SOURCE_REGISTRY.find(item => item.sourceId === 'au-open-data-program-discovery');
+  assert.ok(australian);
+  assert.equal(australian.enabled, false);
+  const run = await discoverSourceDrivenInterventions({
+    problem: 'reduce opioid mortality',
+    jurisdiction: 'AU',
+    sources: [australian],
+    fetchImpl: async () => { throw new Error('disabled Australian source must not be fetched'); }
+  });
+
+  assert.deepEqual(run.sourcesSelected, []);
+  assert.equal(run.candidates.length, 0);
+  assert.equal(run.recommendationEligible, false);
+  assert.equal(run.interventionUniverse.recommendationEligible, false);
 });
 
 test('jurisdiction firewall rejects a supplied source from another country before retrieval', async () => {

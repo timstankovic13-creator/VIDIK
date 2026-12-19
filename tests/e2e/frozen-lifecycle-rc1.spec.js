@@ -2,6 +2,27 @@ const {test,expect}=require('@playwright/test');
 
 test('frozen decision lifecycle: persistence → snapshot → override → outcome review → recalibration → drift → integrity',async({page})=>{
   await page.goto('/');
+  const visibility = await page.evaluate(() => {
+    const chain = [];
+    let node = document.querySelector('#seeAnalysis');
+    while (node) {
+      const style = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      chain.push({
+        tag: node.tagName,
+        id: node.id,
+        className: typeof node.className === 'string' ? node.className : '',
+        display: style.display,
+        visibility: style.visibility,
+        opacity: style.opacity,
+        hidden: node.hidden,
+        rect: { width: rect.width, height: rect.height, top: rect.top, left: rect.left }
+      });
+      node = node.parentElement;
+    }
+    return { interfaceJourney: document.body.dataset.interfaceJourney || null, chain };
+  });
+  console.log('seeAnalysis visibility diagnostics', JSON.stringify(visibility));
   await page.locator('#seeAnalysis').click();
   await page.locator('details.advanced').filter({hasText:'Lifecycle, scenario and governance'}).locator('summary').click();
   await page.evaluate(()=>localStorage.clear());
