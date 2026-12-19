@@ -1917,7 +1917,8 @@ test('bounded family expansion allocates a query to every expected family before
       .map(item => item.query.toLowerCase());
     assert.equal(familyQueries.length, 2, workspace + '/' + problem + ' must retain the existing two-query family budget');
     assert.ok(familyQueries.some(query => query.includes(firstFamilyTerm)),
-      workspace + '/' + problem + ' must search its first expected family');
+      workspace + '/' + problem + ' must search its first expected family; expected=' +
+      JSON.stringify(expectedInterventionFamilies(problem, workspace)) + '; familyQueries=' + JSON.stringify(familyQueries));
     assert.ok(familyQueries.some(query => query.includes(secondFamilyTerm)),
       workspace + '/' + problem + ' must also search its second expected family');
   }
