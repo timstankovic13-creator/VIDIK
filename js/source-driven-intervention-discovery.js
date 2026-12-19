@@ -1554,6 +1554,10 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
       terms: ['focused deterrence','community violence intervention','violence interruption','hot spot policing','hot spots policing','problem-oriented policing','directed patrol','hospital violence intervention','community violence prevention','violence intervention','supportive housing','housing first','housing stabilization','youth employment','paid summer employment','cognitive behavioral','behavioral intervention','substance use treatment','diversion','firearm violence risk reduction','street outreach','credible messenger','firearm violence prevention','vacant property remediation','vacant lot greening','vacant land restoration','blight remediation','place-based crime prevention','youth violence prevention','justice-system diversion','police deployment','street lighting','environmental safety','intimate partner violence prevention','domestic violence prevention','reentry support']
     },
     {
+      match: /rental affordability|rent affordability|housing affordability|rent burden|rental cost|housing cost burden/,
+      terms: ['rent assistance','rental assistance','affordable housing development','rent bank','rental arrears grant','tenant emergency grant','eviction prevention','supportive housing','housing first','rapid rehousing']
+    },
+    {
       match: /chronic homelessness|homelessness|rough sleeping|housing insecurity/,
       terms: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention','shelter diversion','tenant legal assistance','housing navigation','homelessness support','permanent supportive housing','community land trust','affordable housing development']
     },
