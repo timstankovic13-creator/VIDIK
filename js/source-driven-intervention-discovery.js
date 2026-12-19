@@ -689,7 +689,7 @@ const DISCOVERY_RECALL_PACKS = Object.freeze([
   { workspace: 'municipal', match: /energy poverty|household energy poverty|energy burden/i, terms: ['home energy assistance benefit','home energy assistance','energy bill assistance','utility assistance','utility bill assistance','home weatherization','energy efficiency retrofit'] },
   { workspace: 'municipal', match: /food insecurity|household food insecurity|food access gaps|hunger/i, terms: ['healthy food voucher','food voucher','community food distribution service','community food hub','mobile market','community kitchen','school meal program','grocery subsidy'] },
   { workspace: 'research', match: /food insecurity|household food insecurity|food access gaps|hunger/i, terms: ['income supplementation','cash transfer','income support benefit','food voucher','school meal program','grocery subsidy','healthy start scheme'] },
-  { workspace: 'municipal', match: /vacant storefronts?|vacant retail space|commercial vacancy|empty storefronts?|retail vacancy/i, terms: ['vacant storefront activation','retail vacancy activation','temporary storefront use','pop-up retail','storefront improvement','commercial facade improvement','small business facade grant','commercial vacancy reduction'] },
+  { workspace: 'municipal', match: /vacant storefronts?|vacant retail space|commercial vacancy|empty storefronts?|retail vacancy/i, terms: ['vacant storefront activation','retail vacancy activation','commercial vacancy revitalization','commercial vacancy activation','temporary storefront use','pop-up retail','storefront improvement','commercial facade improvement','small business facade grant','commercial vacancy reduction'] },
   { workspace: 'municipal', match: /food price volatility|food price instability|volatile food prices/i, terms: ['food price stabilization','food price support','food market stabilization','food price subsidy','food supply support','food affordability program'] },
   { workspace: 'business', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /customer churn|customer attrition|customer loss|client attrition/i, terms: ['customer retention program','customer success management','customer loyalty program','customer onboarding program','customer experience improvement','customer service training'] },
@@ -1583,7 +1583,7 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     },
     {
       match: /vacant storefronts?|vacant retail space|commercial vacancy|empty storefronts?|retail vacancy/,
-      terms: ['vacant storefront activation','retail vacancy activation','temporary storefront use','pop-up retail','storefront improvement','commercial facade improvement','small business facade grant','commercial vacancy reduction']
+      terms: ['vacant storefront activation','retail vacancy activation','commercial vacancy revitalization','commercial vacancy activation','temporary storefront use','pop-up retail','storefront improvement','commercial facade improvement','small business facade grant','commercial vacancy reduction']
     },
     {
       match: /traffic fatalities|traffic injuries|pedestrian injuries|road safety/,
