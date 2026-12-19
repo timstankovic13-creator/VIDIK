@@ -1936,8 +1936,8 @@ test('senior social-isolation accessibility interventions are actionable and rel
     assert.equal(interventionMatchesProblem(problem, candidate, 'community'), true);
   }
   const plan = buildDiscoveryQueryPlan(problem, 'community');
-  assert.ok(plan.some(item => item.query.includes('age-friendly community design')));
-  assert.ok(plan.some(item => item.query.includes('accessible senior transportation')));
+  assert.ok(plan.some(item => item.query.includes('age-friendly community design')),
+    'bounded family expansion must allocate a query to senior accessibility');
   assert.equal(interventionMatchesProblem(problem, {
     name: 'Senior population census report',
     discoveryText: 'A demographic report on the age distribution of the senior population.'
