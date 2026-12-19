@@ -143,6 +143,13 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     );
     assert.equal(await storePayload(), true, 'tenant A should store a bounded, hash-verified payload');
     assert.equal(await storePayload(), true, 'replaying the same snapshot payload must be idempotent');
+    const snapshotPersistence = createManagedPersistence({ pool, identity: IDENTITY_A });
+    const snapshotPayloadRead = await snapshotPersistence.getSourceSnapshotPayload(snapshotA.id);
+    assert.equal(snapshotPayloadRead.stored, true, 'tenant A must read back its stored payload');
+    assert.deepEqual(snapshotPayloadRead.payload, Buffer.from('accepted evidence snapshot'), 'payload read-back must verify and reproduce original bytes');
+    const tenantBPayloadRead = await b.getSourceSnapshotPayload(snapshotA.id);
+    assert.equal(tenantBPayloadRead, null, 'tenant B must not read tenant A snapshot payload bytes');
+
     const usageAfterStore = await withTenantTransaction(pool, IDENTITY_A, async client =>
       (await client.query('SELECT used_bytes FROM vidik_tenant_snapshot_usage WHERE tenant_id = $1', [TENANT_A])).rows[0].used_bytes
     );
