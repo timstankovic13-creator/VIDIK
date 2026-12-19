@@ -6,6 +6,7 @@ on:
       - feature/austender-cost-evidence-runtime-integration
       - governance/block-procurement-from-marginal-outcomes
       - integration/mainline-60-strong
+      - governance/explicit-marginal-evidence-role
 permissions:
   contents: read
 
