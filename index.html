@@ -146,11 +146,11 @@
   function syncAudience(){document.querySelector('.workspace-pill').lastChild.textContent=' '+audience.options[audience.selectedIndex].text+' workspace';}
   audience.addEventListener('change',syncAudience);syncAudience();
   chips.forEach(c=>c.addEventListener('click',()=>{input.value=c.dataset.problem;input.focus();}));
-  document.getElementById('seeAnalysis').addEventListener('click',()=>{activateDecisionInterface();document.getElementById('analysis').scrollIntoView({behavior:'smooth'});});
-  document.getElementById('compareOptions').addEventListener('click',()=>{activateDecisionInterface();document.getElementById('optionsSection').scrollIntoView({behavior:'smooth'});});
-  document.getElementById('challengeDecision').addEventListener('click',()=>{activateDecisionInterface();document.getElementById('challengeSection').scrollIntoView({behavior:'smooth'});});
-  nav.forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.view)?.scrollIntoView({behavior:'smooth',block:'start'})));
-  document.querySelectorAll('[data-scroll]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.scroll)?.scrollIntoView({behavior:'smooth'})));
+  document.getElementById('seeAnalysis').addEventListener('click',()=>{activateDecisionInterface();document.getElementById('analysis').scrollIntoView({behavior:'auto'});});
+  document.getElementById('compareOptions').addEventListener('click',()=>{activateDecisionInterface();document.getElementById('optionsSection').scrollIntoView({behavior:'auto'});});
+  document.getElementById('challengeDecision').addEventListener('click',()=>{activateDecisionInterface();document.getElementById('challengeSection').scrollIntoView({behavior:'auto'});});
+  nav.forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.view)?.scrollIntoView({behavior:'auto',block:'start'})));
+  document.querySelectorAll('[data-scroll]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.scroll)?.scrollIntoView({behavior:'auto'})));
   input.addEventListener('keydown',e=>{if(e.key==='Enter' && !e.shiftKey){e.preventDefault();document.getElementById('runDecision').click();}});
 })();
 </script>
