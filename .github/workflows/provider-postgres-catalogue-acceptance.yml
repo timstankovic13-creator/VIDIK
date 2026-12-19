@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/pubmed-biomedical-fallback
+      - integration/mainline-60-strong
   pull_request:
     branches:
       - feat/pubmed-biomedical-fallback
+      - main
 
 permissions:
   contents: read
