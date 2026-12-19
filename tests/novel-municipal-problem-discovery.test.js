@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+const { discoverSourceDrivenInterventions, interventionMatchesProblem } = require('../js/source-driven-intervention-discovery');
 
 const SOURCE = {
   sourceId: 'ca-program-discovery',
@@ -83,6 +83,21 @@ function mockResponse(value) {
   const bytes = Buffer.from(JSON.stringify(value));
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
+
+test('vacant storefront relevance recognizes explicit commercial vacancy activation mechanisms', () => {
+  const problem = 'reduce long-term vacant storefronts in commercial districts';
+  const candidates = [
+    { name: 'Commercial vacancy revitalization grant program', discoveryText: 'Funding and business support for long-term vacant storefronts.' },
+    { name: 'Commercial vacancy activation program', discoveryText: 'Regulatory and planning measures to return long-term vacant units to use.' }
+  ];
+  for (const candidate of candidates) {
+    assert.equal(
+      interventionMatchesProblem(problem, candidate, 'municipal'),
+      true,
+      candidate.name + ': explicit vacancy intervention should pass title-grounded relevance'
+    );
+  }
+});
 
 test('novel municipal problem tournament discovers relevant intervention families without exact-list overfitting', async () => {
   const outcomes = [];
