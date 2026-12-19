@@ -100,14 +100,16 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
     assert.equal(decisionB.tenant_id, TENANT_B);
 
     const fingerprint = 'a'.repeat(64);
+    const rawSnapshotPayload = Buffer.from('accepted evidence snapshot');
+    const rawSnapshotContentHash = crypto.createHash('sha256').update(rawSnapshotPayload).digest('hex');
     const snapshotA = await withTenantTransaction(pool, IDENTITY_A, async client => {
       const result = await client.query(
         `INSERT INTO vidik_source_snapshots
           (source_id, query_fingerprint, request_fingerprint, retrieval_status, http_status,
            retrieved_at, content_sha256, uncompressed_bytes, record_count, adapter_version)
-         VALUES ('acceptance-source', $1, $2, 'success', 200, now(), $3, 18, 1, '1')
+         VALUES ('acceptance-source', $1, $2, 'success', 200, now(), $3, $4, 1, '1')
          RETURNING id`,
-        [fingerprint, fingerprint, fingerprint]
+        [fingerprint, fingerprint, rawSnapshotContentHash, rawSnapshotPayload.length]
       );
       return result.rows[0];
     });
@@ -121,7 +123,7 @@ test('real PostgreSQL acceptance proves tenant binding, RLS, lifecycle persisten
       /permission denied/,
       'application role must not forge compressed payload state on metadata insert'
     );
-    const compressedPayload = gzipSync(Buffer.from('accepted evidence snapshot'));
+    const compressedPayload = gzipSync(rawSnapshotPayload);
     const compressedHash = crypto.createHash('sha256').update(compressedPayload).digest('hex');
     await assert.rejects(
       () => withTenantTransaction(pool, IDENTITY_A, client => client.query(
