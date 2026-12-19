@@ -161,7 +161,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
             classHits > 0 && families.size >= 2) grade = 'STRONG';
         else if (candidates.length && relevant.length) grade = 'USEFUL-INCOMPLETE';
         const evidenceCandidates = evidence?.candidateEvidence || [];
-        return {
+        result = {
           index:index+1,workspace,jurisdiction,problem,grade,
           candidateCount:candidates.length,actionableCount:actionable.length,
           relevantCount:relevant.length,relevanceRatio:Number(relevance.toFixed(3)),
