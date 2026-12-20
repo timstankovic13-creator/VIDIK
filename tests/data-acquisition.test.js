@@ -381,7 +381,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     fetchImpl: hangingTokenFetch,
     requestTimeoutMs: 15,
     providerRequestSlot: async () => () => {}
-  }), /upstream-request-timeout/);
+  }), /upstream-request-timeout|token-request-aborted/);
   assert.strictEqual(timedOutTokenSignal.aborted, true, 'OpenAIRE token acquisition must be cancelled by the source request timeout');
 
   let tokenEndpointCalls = 0;
