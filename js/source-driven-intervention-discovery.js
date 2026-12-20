@@ -477,6 +477,14 @@ function businessProblemProfile(problem) {
         'operational energy scheduling'
       ]
     },
+    { match: /apprentice completion|apprenticeship completion|construction trades.*apprentice|apprentice.*construction trades/,
+      searchTerms: ['apprenticeship completion support','employer-led apprenticeship mentoring','structured on-the-job training','apprentice mentor matching','trade qualification pathway','completion incentives','pre-apprenticeship bridge training'],
+      classes: [
+        'apprenticeship completion support','employer-led apprenticeship mentoring',
+        'structured on-the-job training','apprentice mentor matching',
+        'trade qualification pathway','completion incentives','pre-apprenticeship bridge training'
+      ]
+    },
     { match: /hiring success|recruitment success|hiring outcomes|recruitment effectiveness|improve hiring/,
       searchTerms: ['skills-based hiring','structured interviews','work-sample assessments','candidate sourcing strategy','job description redesign','recruitment process redesign','recruitment automation','candidate experience improvement'],
       classes: [
@@ -960,7 +968,7 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     'vocabulary-expansion': 2,
     'family-expansion': 2,
     'legacy-class-expansion': 6,
-    'workspace-taxonomy': 1,
+    'workspace-taxonomy': workspace === 'business' || workspace === 'enterprise' ? 2 : 1,
     'business-implementation': 3,
     'mechanism/admin': workspace === 'enterprise' ? 5 : 2
   };
