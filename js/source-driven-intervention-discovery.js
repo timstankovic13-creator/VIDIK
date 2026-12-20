@@ -312,10 +312,10 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
     cybersecurity: ['zero trust','multi factor authentication','endpoint detection','security awareness training','backup and recovery'],
     governance: ['data governance program','master data management','privacy impact assessment','compliance automation','internal controls'],
     economic: ['process automation','workflow redesign','supplier diversification','capacity planning'],
-    employment: ['workforce planning','manager training','employee assistance','skills training','internal mobility'],
+    employment: ['workforce planning','manager training','employee assistance','skills training','internal mobility','frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy'],
     accessibility: ['accessible design','assistive technology','service accommodation','inclusive service design'],
-    infrastructure: ['preventive maintenance','asset management','capacity expansion','redundancy','incident response']
+    infrastructure: ['preventive maintenance','asset management','capacity expansion','redundancy','incident response','condition based maintenance','predictive maintenance','asset criticality ranking','remote asset monitoring','leak detection','maintenance workforce scheduling','spare parts optimization','risk based asset renewal','redundant communications networks','interoperable radio systems','satellite backup communications','mobile emergency communications','resilient power backup','communications continuity exercises','mutual aid communications protocols']
   }
 });
 
@@ -416,9 +416,9 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
     digitalAccess: ['digital inclusion','digital inclusion program','digital inclusion programme','broadband subsidy','broadband voucher','broadband voucher scheme','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','public wifi','digital literacy training','community technology centre','computer access program']
   },
   business: {
-    employment: ['retention program','career pathway','manager training','flexible scheduling','employee assistance','skills training','internal mobility'],
-    economic: ['customer retention program','loyalty program','pricing intervention','price stabilization support','working capital support','supplier diversification','inventory buffer','small business grant','small business loan','small business financing','business continuity support','business retention program','business advisory service'],
-    infrastructure: ['preventive maintenance','asset management','capacity expansion','redundancy','route optimization','warehouse automation','emergency response coordination','incident command','business continuity response'],
+    employment: ['retention program','career pathway','manager training','flexible scheduling','employee assistance','skills training','internal mobility','frontline employee retention','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
+    economic: ['customer retention program','loyalty program','pricing intervention','price stabilization support','working capital support','supplier diversification','inventory buffer','small business grant','small business loan','small business financing','business continuity support','business retention program','business advisory service','low emission delivery fleet','electric delivery vehicles','route consolidation','load optimization','last mile delivery redesign','freight modal shift','carrier emissions procurement'],
+    infrastructure: ['preventive maintenance','asset management','capacity expansion','redundancy','route optimization','warehouse automation','emergency response coordination','incident command','business continuity response','cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking','warehouse process redesign'],
     safety: ['safety training','engineering control','near miss program','ergonomic assessment','safety incentive'],
     accessibility: ['accessible design','assistive technology','accommodation program','inclusive customer service'],
     governance: ['compliance automation','internal controls','data governance program','procurement reform']
