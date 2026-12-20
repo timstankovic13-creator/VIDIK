@@ -1504,18 +1504,9 @@ function normalizeDiscoveryDomainPhrase(value) {
 }
 function discoveryDomainTermPattern(term) {
   return normalizeDiscoveryDomainPhrase(term).split(/\s+/).filter(Boolean).map(word => {
-    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\function normalizeDiscoveryDomainPhrase(value) {
-  return normalizeText(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-    .split(/\s+/).map(token => token.replace(/ies$/, 'y').replace(/s$/, '')).join(' ');
-}
-function matchesDiscoveryDomainTerm(normalizedText, term) {
-  const haystack = ' ' + normalizeDiscoveryDomainPhrase(normalizedText) + ' ';
-  const needle = ' ' + normalizeDiscoveryDomainPhrase(term) + ' ';
-  return needle.length > 2 && haystack.includes(needle);
-}');
-    if (word.endsWith('y') && word.length > 2) return escaped.slice(0, -1) + '(?:y|ies)';
-    if (/(?:s|x|z|ch|sh)$/.test(word)) return escaped + '(?:es)?';
-    return escaped + 's?';
+    if (word.endsWith('y') && word.length > 2) return word.slice(0, -1) + '(?:y|ies)';
+    if (/(?:s|x|z|ch|sh)$/.test(word)) return word + '(?:es)?';
+    return word + 's?';
   }).join('\\s+');
 }
 function matchesDiscoveryDomainTerm(normalizedText, term) {
