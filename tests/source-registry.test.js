@@ -43,6 +43,14 @@ const ranked = sourceRegistry({ domains: ['causal-evidence'] });
 for (let i = 1; i < ranked.length; i++) assert(ranked[i - 1].tierRank <= ranked[i].tierRank, 'sources must be ranked by governance tier');
 
 
+const dewrApprenticeship = sourceRegistry({ domains: ['intervention-universe'], jurisdiction: 'AU' })
+  .find(source => source.sourceId === 'au-dewr-apprenticeship-support');
+assert.ok(dewrApprenticeship, 'official DEWR apprenticeship support source missing');
+assert.equal(dewrApprenticeship.accessMethod, 'official-html-programme-page', 'DEWR page must not be represented as an API');
+assert.equal(dewrApprenticeship.tier, 'official_publication');
+assert.match(dewrApprenticeship.license, /CC BY 4\.0/i);
+assert.equal(dewrApprenticeship.attribution, 'Commonwealth of Australia');
+assert.equal(dewrApprenticeship.queryLimit, 1, 'the official programme page must be acquired once per discovery');
 const procurement = sourceRegistry({ domains: ['cost-resource'], jurisdiction: 'AU' });
 assert(procurement.some(source => source.sourceId === 'au-austender-ocds'), 'AusTender procurement source missing');
 const australianPrograms = sourceRegistry({ domains: ['intervention-universe'], jurisdiction: 'AU' });

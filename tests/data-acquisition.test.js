@@ -69,6 +69,14 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   );
   if (missingDataGovKey !== undefined) process.env.DATAGOV_API_KEY = missingDataGovKey;
   assert.deepStrictEqual(Acquisition.parsePayload(bytes, retrieval.contentType).value, { value: 12 });
+  const commaHtml = Buffer.from('<!doctype html><html><body><p>Apprentices, trainees and employers receive support.</p></body></html>');
+  assert.strictEqual(Acquisition.parsePayload(commaHtml, 'text/html; charset=utf-8').format, 'text/html',
+    'HTML content type must take precedence over comma-based CSV sniffing');
+  assert.strictEqual(Acquisition.parsePayload(commaHtml).format, 'text/html',
+    'HTML markup must be recognized even when a provider omits its content type');
+  assert.strictEqual(Acquisition.parsePayload(Buffer.from('name,description\\nApprentice,Support'), 'text/csv').format, 'text/csv',
+    'explicit CSV content types must remain CSV');
+
   const record = Acquisition.normalizeRecord({ source, retrieval, value: 12, unit: 'people', period: '2026-09', geography: 'Ottawa', aggregation: 'point-in-time', extractionMethod: 'json-field', definition: 'people experiencing homelessness' });
   assert.strictEqual(Acquisition.validateRecord(record).valid, true);
   assert.strictEqual(Acquisition.classifyEvidence({ record, claimType: 'context' }).status, 'supported');
