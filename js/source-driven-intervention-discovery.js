@@ -493,7 +493,7 @@ function businessProblemProfile(problem) {
         'recruitment automation','candidate experience improvement','onboarding redesign'
       ]
     },
-    { match: /delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery/,
+    { match: /delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery(?! emissions)/,
       searchTerms: ['route optimization','dispatch optimization','fleet optimization','warehouse process automation','inventory positioning','carrier diversification','real-time delivery tracking','last-mile network redesign'],
       classes: [
         'route optimization','delivery scheduling','fleet optimization','dispatch optimization',
