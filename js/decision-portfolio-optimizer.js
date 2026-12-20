@@ -15,7 +15,7 @@ function validatePortfolioInputs({ budget, candidates = [], assumptions = {} } =
   if (!Array.isArray(candidates) || !candidates.length) failures.push('portfolio-candidates-required');
   if (assumptions.effectsAdditive !== true) failures.push('evidence-backed-additive-effects-assumption-required');
   if (unique(assumptions.interactionEvidenceIds).length < 2) failures.push('independent-interaction-evidence-required');
-  if (unique(assumptions.interactionSourceIds).length < 2) failures.push('independent-interaction-sources-required');
+  if (unique(assumptions.interactionIndependenceGroups).length < 2) failures.push('independent-interaction-sources-required');
 
   const normalized = [];
   const seen = new Set();
@@ -44,6 +44,7 @@ function validatePortfolioInputs({ budget, candidates = [], assumptions = {} } =
       const segment = raw.marginalReturns[index] || {};
       const evidenceIds = unique(segment.evidenceIds);
       const sourceIds = unique(segment.sourceIds);
+      const independenceGroups = unique(segment.independenceGroups);
       const resource = Number(segment.resource);
       const effect = Number(segment.effect);
       const low = Number(segment.uncertainty?.low);
@@ -54,9 +55,9 @@ function validatePortfolioInputs({ budget, candidates = [], assumptions = {} } =
       if (!finite(effect) || effect < 0) segmentFailures.push('marginal-segment-effect-invalid');
       if (!finite(low) || !finite(high) || low < 0 || high < low || low > effect || high < effect) segmentFailures.push('marginal-segment-uncertainty-invalid');
       if (evidenceIds.length < 3) segmentFailures.push('marginal-segment-evidence-lineage-incomplete');
-      if (sourceIds.length < 2) segmentFailures.push('marginal-segment-independent-sources-incomplete');
+      if (independenceGroups.length < 2) segmentFailures.push('marginal-segment-independent-source-groups-incomplete');
       if (segmentFailures.length) rowFailures.push(...segmentFailures.map(reason => `segment-${index}:${reason}`));
-      segments.push({ index, resource, effect, low, high, evidenceIds, sourceIds, verified: segment.verified === true });
+      segments.push({ index, resource, effect, low, high, evidenceIds, sourceIds, independenceGroups, verified: segment.verified === true });
     }
     totalSegments += segments.length;
     if (rowFailures.length) failures.push({ candidateId: id || null, reasons: unique(rowFailures) });
@@ -193,7 +194,7 @@ function evaluatePortfolioAllocation({ budget, candidates = [], assumptions = {}
     schemaVersion: 'vidik.evidence-gated-portfolio.v1',
     status: 'OPTIMIZED',
     budget: { amount, unit: validation.resourceUnit },
-    objective: { metric: validation.effectUnit, additiveEffects: true, interactionEvidenceIds: unique(assumptions.interactionEvidenceIds), interactionSourceIds: unique(assumptions.interactionSourceIds) },
+    objective: { metric: validation.effectUnit, additiveEffects: true, interactionEvidenceIds: unique(assumptions.interactionEvidenceIds), interactionIndependenceGroups: unique(assumptions.interactionIndependenceGroups) },
     scenarios: { point, downside, upside },
     robust,
     allocationSensitiveToUncertainty: !robust,
