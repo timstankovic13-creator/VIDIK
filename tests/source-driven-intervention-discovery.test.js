@@ -878,14 +878,14 @@ test('nonmunicipal workspaces expose distinct intervention coverage rather than 
 test('business and enterprise operational profiles cover cross-industry intervention mechanisms', () => {
   const { taxonomyTerms, missingInterventionClassSearchQueries } = require('../js/source-driven-intervention-discovery');
   const cases = [
-    ['reduce food distribution spoilage', 'business', 'cold chain monitoring'],
-    ['reduce retailer delivery emissions', 'business', 'electric delivery vehicles'],
-    ['retain frontline public works employees', 'business', 'frontline employee retention'],
-    ['improve adult skills programme completion', 'business', 'adult learner persistence'],
-    ['reduce regional water utility maintenance downtime', 'enterprise', 'condition based maintenance'],
-    ['improve local disaster communications reliability', 'enterprise', 'redundant communications networks'],
-    ['improve adult skills programme completion', 'enterprise', 'adult learner persistence'],
-    ['retain frontline public works employees', 'enterprise', 'frontline employee retention']
+    ['reduce spoilage in regional food distribution', 'business', 'cold chain monitoring'],
+    ['reduce delivery emissions for urban retailers', 'business', 'electric delivery vehicles'],
+    ['improve retention of frontline public works employees', 'business', 'frontline employee retention'],
+    ['improve completion rates for adult skills programmes', 'business', 'adult learner persistence'],
+    ['reduce maintenance downtime in regional water utilities', 'enterprise', 'condition based maintenance'],
+    ['improve reliability of local disaster communications', 'enterprise', 'redundant communications networks'],
+    ['improve completion rates for adult skills programmes', 'enterprise', 'adult learner persistence'],
+    ['improve retention of frontline public works employees', 'enterprise', 'frontline employee retention']
   ];
   for (const [problem, workspace, expectedMechanism] of cases) {
     const terms = taxonomyTerms(problem, workspace);
@@ -899,12 +899,12 @@ test('business and enterprise operational profiles cover cross-industry interven
 test('business mechanism profiles retain bounded query volume', () => {
   const { missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE } = require('../js/source-driven-intervention-discovery');
   const problems = [
-    ['reduce food distribution spoilage', 'business'],
-    ['reduce retailer delivery emissions', 'business'],
-    ['retain frontline public works employees', 'business'],
-    ['improve adult skills programme completion', 'business'],
-    ['reduce regional water utility maintenance downtime', 'enterprise'],
-    ['improve local disaster communications reliability', 'enterprise']
+    ['reduce spoilage in regional food distribution', 'business'],
+    ['reduce delivery emissions for urban retailers', 'business'],
+    ['improve retention of frontline public works employees', 'business'],
+    ['improve completion rates for adult skills programmes', 'business'],
+    ['reduce maintenance downtime in regional water utilities', 'enterprise'],
+    ['improve reliability of local disaster communications', 'enterprise']
   ];
   for (const [problem, workspace] of problems) {
     const queries = missingInterventionClassSearchQueries(problem, workspace, []);
