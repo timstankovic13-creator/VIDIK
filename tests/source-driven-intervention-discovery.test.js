@@ -1839,6 +1839,9 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
   const source = SOURCE_REGISTRY.find(item => item.sourceId === 'au-dewr-apprenticeship-support');
   assert.ok(source, 'official DEWR apprenticeship source must be registered');
   const problem = 'improve apprentice completion in construction trades';
+  const targetedPlan = buildDiscoveryQueryPlan(problem, 'business', 18);
+  assert.ok(targetedPlan.some(item => item.query.includes('apprentice completion support')),
+    'apprenticeship-specific recall must be represented in the bounded query plan');
   const selected = mod.selectInterventionSources({ problem, jurisdiction: 'AU' });
   assert.ok(selected.some(item => item.sourceId === source.sourceId), 'the Australian apprenticeship source must route to the relevant problem');
   const unrelated = mod.selectInterventionSources({ problem: 'reduce traffic congestion', jurisdiction: 'AU' });
