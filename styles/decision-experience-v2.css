@@ -168,3 +168,17 @@ body[data-journey-state="decision"] #analysis{
   body[data-journey-state="decision"] .answer-card{margin:26px 0!important;border-radius:28px!important}
   body[data-journey-state="decision"] .answer-grid{grid-template-columns:1fr 1fr}
 }
+
+
+/* Human challenge capture: intentionally separate from verified options and the immutable audit record. */
+.human-challenge-form{margin-top:22px;padding:20px;border:1px solid var(--vx-line,rgba(90,110,100,.2));border-radius:18px;background:rgba(245,248,245,.72)}
+.human-challenge-form>label{display:block;margin:14px 0 7px;font-size:.82rem;font-weight:700}
+.human-challenge-form textarea{display:block;width:100%;min-height:92px;padding:13px 14px;border:1px solid var(--vx-line,rgba(90,110,100,.2));border-radius:12px;background:#fff;font:inherit;resize:vertical}
+.human-challenge-form .composer-footer{align-items:center;gap:14px}
+.human-challenge-form .composer-footer small{max-width:560px;line-height:1.45;opacity:.72}
+.human-challenge-entry{margin-top:10px;padding:14px 15px;border:1px solid var(--vx-line,rgba(90,110,100,.18));border-radius:13px;background:#fff}
+.human-challenge-entry p{margin:7px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.human-challenge-entry small{display:block;font-size:.72rem;opacity:.65}
+#humanChallengeStatus{margin:10px 0;font-size:.82rem}
+#clearHumanChallenges{margin-top:12px}
+@media(max-width:650px){.human-challenge-form{padding:14px}.human-challenge-form .composer-footer{align-items:stretch;flex-direction:column}.human-challenge-form .composer-footer button{width:100%}}
