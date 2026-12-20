@@ -501,7 +501,24 @@ function businessProblemProfile(problem) {
         'real-time delivery tracking','last-mile network redesign','delivery capacity planning',
         'contingency and backup routing'
       ]
+    ,
+    { match: /food spoilage|food waste|perishable.*(distribution|supply chain)|distribution.*perishable/,
+      searchTerms: ['cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking'],
+      classes: ['cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking','warehouse process redesign']
+    },
+    { match: /delivery emissions|transport emissions|logistics emissions|freight emissions|retail.*emissions/,
+      searchTerms: ['low emission delivery fleet','electric delivery vehicles','route consolidation','load optimization','last mile delivery redesign','freight modal shift','carrier emissions procurement'],
+      classes: ['low emission delivery fleet','electric delivery vehicles','route consolidation','load optimization','last mile delivery redesign','freight modal shift','carrier emissions procurement','delivery network redesign']
+    },
+    { match: /frontline.*(retention|turnover)|retain.*frontline|employee retention|staff retention/,
+      searchTerms: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing'],
+      classes: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','internal mobility']
+    },
+    { match: /adult skills.*completion|adult.*training completion|skills programme completion|skills program completion/,
+      searchTerms: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
+      classes: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning']
     }
+    ]
   ];
   return profiles.find(profile => profile.match.test(p)) || null;
 }
@@ -523,7 +540,15 @@ function enterpriseProblemProfile(problem) {
     { match: /infrastructure maintenance backlog|maintenance backlog/, classes: ['preventive maintenance','asset management','capacity expansion','redundancy','incident response','maintenance management system','condition-based maintenance','predictive maintenance','asset renewal'] },
     { match: /emergency response coordination/, classes: ['emergency response coordination','incident command','business continuity response','emergency operations centre','mutual aid coordination'] },
     { match: /accessibility barriers.*digital services|digital services.*accessibility barriers/, classes: ['accessible design','assistive technology','service accommodation','inclusive service design'] },
-    { match: /digital access gaps/, classes: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy'] }
+    { match: /digital access gaps/, classes: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy'] },
+    { match: /regional water.*maintenance|water utility.*maintenance|utility maintenance downtime|maintenance downtime.*water/,
+      classes: ['condition based maintenance','predictive maintenance','asset criticality ranking','remote asset monitoring','leak detection','maintenance workforce scheduling','spare parts optimization','risk based asset renewal'] },
+    { match: /disaster communications|emergency communications reliability|critical communications.*reliability/,
+      classes: ['redundant communications networks','interoperable radio systems','satellite backup communications','mobile emergency communications','resilient power backup','communications continuity exercises','mutual aid communications protocols'] },
+    { match: /adult skills.*completion|adult.*training completion|skills programme completion|skills program completion/,
+      classes: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'] },
+    { match: /frontline.*(retention|turnover)|retain.*frontline|employee retention|staff retention/,
+      classes: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','internal mobility'] }
   ];
   return profiles.find(profile => profile.match.test(p)) || null;
 }
