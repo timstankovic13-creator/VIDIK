@@ -62,7 +62,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     discoveryUrl: 'https://www.find-government-grants.service.gov.uk/',
     integrationState: 'third-party-api-not-verified', ingestionAllowed: false,
     gate: 'Obtain an authorized interface and reuse terms before automated ingestion.'
-  }
+  },
   {
     candidateId: 'uk-dfe-apprenticeship-display-adverts', provider: 'UK Department for Education Apprenticeship Service',
     jurisdiction: 'UK-ENG', roles: ['intervention-universe', 'implementation'],
