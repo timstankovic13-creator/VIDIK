@@ -62,7 +62,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     accessState: 'catalogue-discovery', accessMethod: 'lode-dataset-discovery',
     discoveryUrl: 'https://www.statcan.gc.ca/en/developers/wds',
     integrationState: 'api-and-reuse-review', ingestionAllowed: false,
-    gate: 'Confirm current LODE distribution/API access and dataset-specific licence before implementation.'
+    gate: 'Baseline/context only; do not treat LODE records as intervention effectiveness or causal evidence. Confirm current LODE distribution/API access and dataset-specific licence before implementation.'
   },
   {
     candidateId: 'ca-business-benefits-finder', provider: 'Innovation, Science and Economic Development Canada', jurisdiction: 'CA',
