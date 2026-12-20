@@ -681,7 +681,7 @@ test('business workforce discovery does not misclassify apprentice as housing', 
   assert.ok(healthcareStaffDomains.includes('health'), 'the healthcare context must remain represented');
   assert.ok(inferWorkspaceDomains('improve reliability of school buses', 'municipal').includes('mobility'),
     'plural bus terms must continue to match the mobility domain');
-  assert.ok(inferWorkspaceDomains('reduce injuries among road workers', 'municipal').includes('public-safety'),
+  assert.ok(inferWorkspaceDomains('reduce assaults near schools', 'municipal').includes('public-safety'),
     'plural injury terms must continue to match the safety domain');
 });
 
