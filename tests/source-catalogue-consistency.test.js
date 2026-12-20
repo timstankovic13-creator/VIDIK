@@ -88,7 +88,15 @@ assert.match(awards.gate, /streaming/i);
 assert.match(awards.gate, /Business Number/i);
 assert.match(awards.gate, /Expected results are intended outcomes/i);
 assert.match(awards.gate, /never infer programme effectiveness/i);
-assert.equal(byId('ca-business-benefits-finder').candidateDiscovery, 'manual-only');
+const businessBenefits = byId('ca-business-benefits-finder');
+assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');
+assert.equal(businessBenefits.causalEffectEvidence, false);
+assert.equal(businessBenefits.ingestionAllowed, false, 'XLSX source remains gated until workbook schema and parser are validated');
+assert.equal(businessBenefits.resourceFormat, 'xlsx');
+assert.equal(businessBenefits.resourceUpdatedAt, '2025-07-17');
+assert.equal(businessBenefits.license, 'Open Government Licence - Canada');
+assert.match(businessBenefits.reuseStatus, /commercial reuse permitted/i);
+assert.ok(businessBenefits.resourceUrl.endsWith('.xlsx'));
 assert.equal(byId('uk-find-a-grant').candidateDiscovery, 'authorized-interface-only');
 
 console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' active sources, ' +
