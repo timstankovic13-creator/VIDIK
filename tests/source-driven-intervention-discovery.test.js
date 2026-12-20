@@ -1853,8 +1853,12 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
     <a href="/australian-apprenticeships/priority-list">Australian Apprenticeship Priority List</a>
   </body></html>`;
   const leads = extractDeWRApprenticeshipLeads(html, source, problem, 'business');
-  assert.ok(leads.some(item => item.name === 'Australian Apprenticeships Incentive System'));
-  assert.ok(leads.some(item => item.name === 'Apprentice Connect Australia Provider support services'));
+  const programmeLead = leads.find(item => item.name === 'Apprentice completion support');
+  assert.ok(programmeLead, 'the official programme must be normalized to a problem-aligned intervention label');
+  assert.equal(programmeLead.discovery.officialProgrammeName, 'Australian Apprenticeships Incentive System');
+  assert.deepEqual(programmeLead.discovery.relatedDeliveryProviders, ['Apprentice Connect Australia Providers']);
+  assert.equal(interventionMatchesProblem(problem, programmeLead, 'business'), true,
+    'the source-backed completion-support lead must pass the ordinary relevance gate');
   assert.ok(leads.every(item => item.evidenceStatus === 'potential'));
   assert.ok(leads.every(item => item.discovery.leadOnly === true && item.discovery.effectsImported === false));
   assert.ok(leads.every(item => item.discovery.referenceUrls.some(ref => /guidelines|priority list/i.test(ref.label))));
@@ -1878,6 +1882,6 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
     }
   });
   assert.equal(requests, 1, 'the source must be acquired once within its one-page request budget');
-  assert.ok(result.candidates.some(item => item.name === 'Australian Apprenticeships Incentive System'));
+  assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'));
   assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
 });
