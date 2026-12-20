@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/pubmed-biomedical-fallback
+      - feat/free-first-evidence-resilience
   pull_request:
     branches:
       - feat/pubmed-biomedical-fallback
+      - feat/free-first-evidence-resilience
 
 permissions:
   contents: read
@@ -20,6 +22,10 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Data acquisition and provider timeout regressions
+        run: node --test tests/data-acquisition.test.js
+      - name: Evidence-provider extraction, provenance and deduplication
+        run: node --test tests/source-driven-evidence-discovery.test.js
       - name: Source registry contracts
         run: npm run test:source-registry
       - name: Runtime and PostgreSQL source catalogue parity
