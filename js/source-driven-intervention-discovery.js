@@ -502,7 +502,7 @@ function businessProblemProfile(problem) {
         'contingency and backup routing'
       ]
     },
-    { match: /food spoilage|food waste|perishable.*(distribution|supply chain)|distribution.*perishable/,
+    { match: /food spoilage|spoilage.*food|food.*spoilage|spoilage.*distribution|distribution.*spoilage|food waste|perishable.*(distribution|supply chain)|distribution.*perishable/,
       searchTerms: ['cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking'],
       classes: ['cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking','warehouse process redesign']
     },
@@ -510,11 +510,11 @@ function businessProblemProfile(problem) {
       searchTerms: ['low emission delivery fleet','electric delivery vehicles','route consolidation','load optimization','last mile delivery redesign','freight modal shift','carrier emissions procurement'],
       classes: ['low emission delivery fleet','electric delivery vehicles','route consolidation','load optimization','last mile delivery redesign','freight modal shift','carrier emissions procurement','delivery network redesign']
     },
-    { match: /frontline.*(retention|turnover)|retain.*frontline|employee retention|staff retention/,
+    { match: /frontline.*(retention|turnover)|retention.*frontline|retain.*frontline|employee retention|staff retention|retention.*employees/,
       searchTerms: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing'],
       classes: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','internal mobility']
     },
-    { match: /adult skills.*completion|adult.*training completion|skills programme completion|skills program completion/,
+    { match: /adult skills.*completion|completion.*adult skills|adult.*training completion|skills programme completion|skills program completion|completion rates.*skills/,
       searchTerms: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
       classes: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning']
     }
