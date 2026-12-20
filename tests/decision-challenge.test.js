@@ -29,6 +29,12 @@ test('clear decision challenge does not alter recommendation eligibility or impo
   assert.equal(result.status, 'MATERIAL_CHALLENGES');
   assert.ok(result.challenges.some(item => item.id === 'candidate-evidence-gaps'));
   assert.ok(result.challenges.some(item => item.id === 'single-source-support'));
+  const unsupported = buildDecisionChallenge({
+    ...base,
+    run: { ...base.run, candidates: [{ id: 'c', evidenceState: 'potential', evidence: [{ sourceId: 'lead-only', evidenceLeadOnly: true }] }] }
+  });
+  assert.ok(unsupported.challenges.some(item => item.id === 'single-source-support'),
+    'candidates with no identifiable independent evidence group must be challenged, not silently omitted');
 });
 
 test('hostile or incomplete decision inputs surface explicit blocking challenges', () => {
