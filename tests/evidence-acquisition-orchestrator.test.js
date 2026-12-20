@@ -33,7 +33,7 @@ function response(body, contentType='text/html') { const bytes=Buffer.from(body)
   const generatedMunicipalPlan=buildDiscoveryQueryPlan('reduce violent crime','municipal',20);
   assert(generatedMunicipalPlan.length>4,
     'the shared planner must generate multiple problem-led search lanes without a hand-authored phrase pack');
-  assert(municipalQueries.slice(2).every(query=>generatedMunicipalPlan.some(item=>item.query===query)),
+  assert(municipalQueries.slice(2).every(query=>generatedMunicipalPlan.some(item=>query===`${item.query} Ottawa`)),
     'municipal acquisition must execute generated planner queries rather than hand-picking keywords');
   assert(new Set(generatedMunicipalPlan.map(item=>item.queryLayer)).size>=4,
     'the generated municipal plan must cover multiple independent search lanes');
