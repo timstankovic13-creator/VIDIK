@@ -105,6 +105,18 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     apiRoot: 'https://data.nsw.gov.au/data/api/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
     ingestionAllowed: false, licensePolicy: 'package-level-review-required',
     gate: 'Use the documented CKAN catalogue API for dataset discovery only. Validate live API health, dataset-level Creative Commons or other reuse terms, resource format, update date, geographic coverage and provenance before ingestion. Exclude datasets without an explicit reusable licence; catalogue results are leads, not causal evidence.'
+  },
+  {
+    candidateId: 'au-austender-ocds', provider: 'Australian Government Department of Finance AusTender', jurisdiction: 'AU',
+    roles: ['cost-resource', 'implementation', 'programme-delivery-context'],
+    evidenceRole: 'public-procurement-contract-notice-amendment-and-supplier-cost-context',
+    candidateDiscovery: false, causalEffectEvidence: false,
+    accessState: 'public-api-documented-auth-and-rate-limit-validation-required', accessMethod: 'austender-ocds-rest',
+    discoveryUrl: 'https://github.com/austender/austender-ocds-api',
+    apiRoot: 'https://api.tenders.gov.au/ocds/', resourceFormat: 'ocds-json',
+    licence: 'CC BY 3.0 Australia (verify response-level licence and attribution requirements)',
+    integrationState: 'adapter-not-implemented', ingestionAllowed: false,
+    gate: 'Use the documented OCDS findById and findByDates endpoints for procurement contract notices and amendments only. Confirm current authentication, rate limits, date-window bounds, response pagination/completeness and response-level licence before ingestion. Preserve OCID, contract notice IDs, award/contract/amendment relationships, supplier and procuring-entity provenance, currencies and effective dates. Procurement awards establish contracted spend and supplier context, not intervention effectiveness, programme outcomes or causal effects. Apply CC BY 3.0 AU attribution only after confirming the licence in the returned records.'
   }
 ]);
 
