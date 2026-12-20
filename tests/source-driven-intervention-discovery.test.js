@@ -28,6 +28,33 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('source discovery does not stop at five candidates until it has sampled multiple query lanes', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.discoveryBreadthSatisfied([
+    { status: 'candidates-found', queryLayer: 'original' },
+    { status: 'candidates-found', queryLayer: 'recall' },
+    { status: 'candidates-found', queryLayer: 'recall' },
+    { status: 'candidates-found', queryLayer: 'vocabulary-expansion' },
+    { status: 'candidates-found', queryLayer: 'family-expansion' }
+  ]), false, 'five successful queries across only four lanes are still below the breadth floor');
+  assert.equal(mod.discoveryBreadthSatisfied([
+    { status: 'candidates-found', queryLayer: 'original' },
+    { status: 'candidates-found', queryLayer: 'recall' },
+    { status: 'searched-empty', queryLayer: 'recall' },
+    { status: 'candidates-found', queryLayer: 'vocabulary-expansion' },
+    { status: 'candidates-found', queryLayer: 'family-expansion' },
+    { status: 'searched-empty', queryLayer: 'mechanism/admin' }
+  ]), true, 'discovery can stop after a minimum breadth sample across independent query lanes');
+  assert.equal(mod.discoveryBreadthSatisfied([
+    { status: 'search-failed', queryLayer: 'original' },
+    { status: 'search-failed', queryLayer: 'recall' },
+    { status: 'search-failed', queryLayer: 'vocabulary-expansion' },
+    { status: 'search-failed', queryLayer: 'family-expansion' },
+    { status: 'search-failed', queryLayer: 'mechanism/admin' },
+    { status: 'search-failed', queryLayer: 'workspace-taxonomy' }
+  ]), false, 'failed retrievals cannot count as breadth coverage');
+});
+
 test('Crossref intervention fallback is skipped only when OpenAlex meets candidate and family coverage thresholds', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   assert.equal(mod.shouldRunCrossrefInterventionFallback(
