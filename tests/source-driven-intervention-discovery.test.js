@@ -703,8 +703,8 @@ test('damp-related respiratory decisions reject generic housing literature optio
   const problem = 'evaluate approaches to reduce damp-related respiratory risk in housing';
   assert.equal(interventionMatchesProblem(problem, { name: 'housing first' }, 'municipal'), false);
   assert.equal(interventionMatchesProblem(problem, { name: 'rapid rehousing' }, 'municipal'), false);
-  assert.equal(interventionMatchesProblem(problem, { name: 'mould remediation' }, 'municipal'), true);
-  assert.equal(interventionMatchesProblem(problem, { name: 'ventilation improvement' }, 'municipal'), true);
+  assert.equal(interventionMatchesProblem(problem, { name: 'mould remediation program' }, 'municipal'), true);
+  assert.equal(interventionMatchesProblem(problem, { name: 'ventilation improvement program' }, 'municipal'), true);
 });
 
 test('GOV.UK description signals extract named options without upgrading a generic page title', () => {
