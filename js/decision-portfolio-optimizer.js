@@ -6,7 +6,7 @@ const MAX_SEGMENTS = 100;
 const MAX_STATES = 50000;
 const finite = value => Number.isFinite(Number(value));
 const unique = values => [...new Set((Array.isArray(values) ? values : []).map(value => String(value ?? '').trim()).filter(Boolean))];
-const keyFor = value => Number(value.toFixed(8)).toFixed(8);
+const keyFor = value => Number(value.toFixed(10)).toFixed(10);
 
 function validatePortfolioInputs({ budget, candidates = [], assumptions = {} } = {}) {
   const failures = [];
@@ -147,6 +147,7 @@ function optimizeScenario(candidates, budget, valueKey) {
     selected: best.selected,
     selectedByCandidate,
     nextTranches,
+    opportunityCosts: nextTranches.map(item => ({ candidateId: item.candidateId, foregoneNextTrancheEffect: item.pointEffect, foregoneResource: item.resource, effectUnit: candidates.find(candidate => candidate.id === item.candidateId)?.effectUnit || null, fundableWithRemainingBudget: item.fundableWithRemainingBudget, evidenceIds: item.evidenceIds })),
     stateCount: states.size,
     method: 'exact-discrete-dynamic-programming-with-sequential-candidate-tranches'
   };
