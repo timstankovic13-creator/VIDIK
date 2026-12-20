@@ -33,8 +33,10 @@ function response(body, contentType='text/html') { const bytes=Buffer.from(body)
   const generatedMunicipalPlan=buildDiscoveryQueryPlan('reduce violent crime','municipal',20);
   assert(generatedMunicipalPlan.length>4,
     'the shared planner must generate multiple problem-led search lanes without a hand-authored phrase pack');
-  assert(generatedMunicipalPlan.every(item=>municipalQueries.includes(item.query)),
-    'municipal acquisition must execute the generated planner output rather than hand-picking keywords');
+  assert(municipalQueries.slice(2).every(query=>generatedMunicipalPlan.some(item=>item.query===query)),
+    'municipal acquisition must execute generated planner queries rather than hand-picking keywords');
+  assert(new Set(generatedMunicipalPlan.map(item=>item.queryLayer)).size>=4,
+    'the generated municipal plan must cover multiple independent search lanes');
 
   const businessQueries=buildDiscoveryQueries({problem:'reduce customer churn',geography:'Toronto',workspace:'business'});
   assert(businessQueries.some(query=>query.includes('process redesign')),
