@@ -54,6 +54,8 @@ jobs:
         run: node tests/decision-quantification-bridge.test.js && node tests/vidik-resource-optimization.test.js && node tests/independent-evidence-parameter-verification.test.js
       - name: Evidence-gated multi-intervention portfolio allocation
         run: npm run test:decision-portfolio
+      - name: Install Chromium for portfolio workbench browser acceptance
+        run: npx playwright install chromium
       - name: Browser portfolio allocation workbench
         run: npm run test:portfolio-ui
       - name: Production intelligence 1-7 certification
