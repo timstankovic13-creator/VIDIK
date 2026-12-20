@@ -1500,6 +1500,11 @@ function buildInterventionUniverseAssessment({ problem, jurisdiction = null, sou
 const DISCOVERY_DOMAIN_GROUPS = [['public-safety',['crime','violence','assault','robbery','homicide','policing','enforcement','patrol','public safety']],['housing',['housing','homeless','shelter','rent','rehousing','tenancy','eviction']],['food',['food','nutrition','grocery','meal','hunger','food insecurity','food access']],['energy',['energy','utility','electricity','weatherization','heating','cooling','fuel','power','energy burden']],['mobility',['transit','bus','rail','mobility','commute','signal','traffic','congestion','travel time','pedestrian','crossing','sidewalk','bike','bicycle','road safety']],['health',['health','healthcare','hospital','clinic','patient','treatment','emergency department','urgent care','overcrowding','patient flow','opioid','overdose','mortality']],['climate',['wildfire','smoke','air quality','filtration','clean air','fire season','heat','heatwave','extreme heat','cooling','temperature','flood','flooding','stormwater','drainage','resilience']],['employment',['employment','worker','job','workforce','training','displacement']],['economic',['poverty','low income','income','benefit','subsidy','grant','voucher','affordability','economic hardship']],['education',['youth','child','children','student','school','education']],['accessibility',['senior','seniors','aging','elderly','disability','accessible','accessibility','caregiver']],['environment',['environment','pollution','waste','recycling','emissions','air pollution']],['infrastructure',['infrastructure','road resurfacing','water billing','drainage','stormwater','utility billing']]];
 const CROSS_DOMAIN_COMPATIBILITY = {'public-safety':new Set(['housing','health','mobility','food','climate']),housing:new Set(['public-safety','health','economic','infrastructure']),food:new Set(['housing','economic','health','infrastructure']),energy:new Set(['housing','health','climate','economic','infrastructure']),mobility:new Set(['public-safety','infrastructure']),health:new Set(['public-safety','housing','food','energy','climate','infrastructure']),climate:new Set(['health','mobility','infrastructure']),employment:new Set(['economic','housing']),economic:new Set(['housing','food','employment','health','energy']),education:new Set(['housing','employment','health']),accessibility:new Set(['housing','health','mobility']),environment:new Set(['climate','health','infrastructure']),infrastructure:new Set(['mobility','climate','environment'])};
 function normalizeDiscoveryDomainPhrase(value) {
+  return normalizeText(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function discoveryDomainTermPattern(term) {
+  return normalizeDiscoveryDomainPhrase(term).split(/\s+/).filter(Boolean).map(word => {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\function normalizeDiscoveryDomainPhrase(value) {
   return normalizeText(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
     .split(/\s+/).map(token => token.replace(/ies$/, 'y').replace(/s$/, '')).join(' ');
 }
@@ -1507,6 +1512,16 @@ function matchesDiscoveryDomainTerm(normalizedText, term) {
   const haystack = ' ' + normalizeDiscoveryDomainPhrase(normalizedText) + ' ';
   const needle = ' ' + normalizeDiscoveryDomainPhrase(term) + ' ';
   return needle.length > 2 && haystack.includes(needle);
+}');
+    if (word.endsWith('y') && word.length > 2) return escaped.slice(0, -1) + '(?:y|ies)';
+    if (/(?:s|x|z|ch|sh)$/.test(word)) return escaped + '(?:es)?';
+    return escaped + 's?';
+  }).join('\\s+');
+}
+function matchesDiscoveryDomainTerm(normalizedText, term) {
+  const pattern = discoveryDomainTermPattern(term);
+  return Boolean(pattern) && new RegExp('\\b' + pattern + '\\b', 'i')
+    .test(normalizeDiscoveryDomainPhrase(normalizedText));
 }
 function discoveryDomains(text) {
   const normalized = normalizeText(text).toLowerCase();
