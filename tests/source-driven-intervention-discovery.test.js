@@ -882,6 +882,7 @@ test('business and enterprise operational profiles cover cross-industry interven
     ['reduce delivery emissions for urban retailers', 'business', 'electric delivery vehicles'],
     ['improve retention of frontline public works employees', 'business', 'frontline employee retention'],
     ['improve completion rates for adult skills programmes', 'business', 'adult learner persistence'],
+    ['improve retention of rural healthcare staff', 'business', 'rural workforce retention'],
     ['reduce maintenance downtime in regional water utilities', 'enterprise', 'condition based maintenance'],
     ['improve reliability of local disaster communications', 'enterprise', 'redundant communications networks'],
     ['improve completion rates for adult skills programmes', 'enterprise', 'adult learner persistence'],
@@ -903,6 +904,7 @@ test('business mechanism profiles retain bounded query volume', () => {
     ['reduce delivery emissions for urban retailers', 'business'],
     ['improve retention of frontline public works employees', 'business'],
     ['improve completion rates for adult skills programmes', 'business'],
+    ['improve retention of rural healthcare staff', 'business'],
     ['reduce maintenance downtime in regional water utilities', 'enterprise'],
     ['improve reliability of local disaster communications', 'enterprise']
   ];
