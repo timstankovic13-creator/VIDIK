@@ -77,6 +77,16 @@ const EVIDENCE_FAMILY_TERMS = Object.freeze({
   education:['school meal program','after-school program','student support','early childhood education','tutoring'],
   infrastructure:['preventive maintenance','asset management','capacity expansion','retrofit','emergency response coordination','incident command','business continuity response']
 });
+function selectDefaultEvidenceSources(candidate, problem) {
+  const families = Array.isArray(candidate?.interventionFamily) ? candidate.interventionFamily : [];
+  const text = String(problem || '').toLowerCase();
+  const biomedicalNeed = families.some(family =>
+    ['health-service', 'accessibility'].includes(family)
+  ) || /health|healthcare|medical|patient|disability|accessible|accessibility|overdose|opioid|mental health|clinical/.test(text);
+  return SOURCE_REGISTRY
+    .filter(source => DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
+    .filter(source => biomedicalNeed || !['pubmed-eutils', 'europe-pmc'].includes(source.sourceId));
+}
 function queryFor(candidate, problem) {
   const name = String(candidate?.name || '').trim();
   const families = Array.isArray(candidate?.interventionFamily) ? candidate.interventionFamily : [];
@@ -349,7 +359,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   if (!candidate?.id) throw new Error('candidate-required');
   if (!Number.isInteger(maxQueriesPerSource) || maxQueriesPerSource < 1 || maxQueriesPerSource > EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE) throw new Error('evidence-query-limit-invalid');
   const supplied = Array.isArray(sources) ? sources : null;
-  const selected = (supplied ? supplied : SOURCE_REGISTRY.filter(source => DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId)))
+  const selected = (supplied ? supplied : selectDefaultEvidenceSources(candidate, problem))
     .filter(sourceIsAuthoritative).map(source => canonicalEvidenceSource(source));
   const query = queryFor(candidate, problem);
   const discoveryTerms = evidenceConceptTokens(candidate?.discoveryText).slice(0, 8);
@@ -466,4 +476,4 @@ async function discoverCandidateUniverseEvidence({ problem, candidates = [], sou
     effectsImported: false
   };
 }
-module.exports = { DEFAULT_EVIDENCE_SOURCE_IDS, DEFAULT_EVIDENCE_RETRY_ATTEMPTS, DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, isRetryableEvidenceError, retrieveEvidenceWithRetry, EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };
+module.exports = { selectDefaultEvidenceSources, DEFAULT_EVIDENCE_SOURCE_IDS, DEFAULT_EVIDENCE_RETRY_ATTEMPTS, DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, isRetryableEvidenceError, retrieveEvidenceWithRetry, EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };
