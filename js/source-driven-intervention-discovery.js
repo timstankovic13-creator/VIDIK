@@ -1939,7 +1939,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             missingFamilies: coverage.missingFamilies
           });
           consecutiveFailures = 0;
-          if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) && discoveryBreadthSatisfied(attempts)) break;
+          if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE) && discoveryBreadthSatisfied(attempts)) break;
           continue;
         }
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
