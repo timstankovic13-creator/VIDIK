@@ -550,7 +550,7 @@ function enterpriseProblemProfile(problem) {
       classes: ['redundant communications networks','interoperable radio systems','satellite backup communications','mobile emergency communications','resilient power backup','communications continuity exercises','mutual aid communications protocols'] },
     { match: /adult skills.*completion|adult.*training completion|skills programme completion|skills program completion|completion rates.*adult skills/,
       classes: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'] },
-    { match: /frontline.*(retention|turnover)|retain.*frontline|employee retention|staff retention/,
+    { match: /frontline.*(retention|turnover)|retention.*frontline|retain.*frontline|employee retention|staff retention/,
       classes: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','internal mobility'] }
   ];
   return profiles.find(profile => profile.match.test(p)) || null;
