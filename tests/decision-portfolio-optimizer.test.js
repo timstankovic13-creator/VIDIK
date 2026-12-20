@@ -59,10 +59,10 @@ test('portfolio refuses incomparable outcomes and incompatible resource units', 
 });
 
 test('portfolio optimizer enforces sequential tranches and exact bounded search', () => {
-  const invalid = [{ ...candidates[0], marginalReturns: [candidates[0].marginalReturns[1]] }];
-  const validation = validatePortfolioInputs({ budget: { amount: 90000, unit: 'CAD' }, candidates: invalid, assumptions });
-  assert.equal(validation.valid, true);
-  const result = evaluatePortfolioAllocation({ budget: { amount: 90000, unit: 'CAD' }, candidates: invalid, assumptions });
+  const sequential = [{ ...candidates[0], marginalReturns: [segment(30000, 2, 1, 3, 'first'), segment(40000, 100, 90, 110, 'second')] }];
+  const result = evaluatePortfolioAllocation({ budget: { amount: 40000, unit: 'CAD' }, candidates: sequential, assumptions });
   assert.equal(result.status, 'OPTIMIZED');
-  assert.equal(result.scenarios.point.selected[0].segmentIndex, 0);
+  assert.deepEqual(result.scenarios.point.selected.map(item => item.segmentIndex), [0]);
+  assert.equal(result.scenarios.point.opportunityCosts[0].candidateId, 'prevention');
+  assert.equal(result.scenarios.point.opportunityCosts[0].foregoneNextTrancheEffect, 100);
 });
