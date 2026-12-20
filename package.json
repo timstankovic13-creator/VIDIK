@@ -73,7 +73,7 @@
     "test:radical-decision-canvas": "node --test tests/radical-decision-canvas.test.js",
     "test:evidence-provider-scope": "node --test tests/evidence-provider-scope.test.js",
     "test:discovery-capture": "node --test tests/discovery-capture.test.js",
-    "test:decision-challenge": "node --test tests/decision-challenge.test.js tests/production-decision-pipeline.test.js"
+    "test:decision-challenge": "node --test tests/decision-challenge.test.js tests/decision-challenge-ui.test.js tests/production-decision-pipeline.test.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"
