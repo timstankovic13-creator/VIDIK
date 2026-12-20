@@ -107,6 +107,19 @@ for (const id of ['au-qld-open-data', 'au-nsw-data-nsw']) {
   assert.equal(item.licensePolicy, 'package-level-review-required');
   assert.match(item.apiRoot, /\/api\/action\/$/);
 }
+
+const austender = byId('au-austender-ocds');
+assert.equal(austender.jurisdiction, 'AU');
+assert.equal(austender.accessMethod, 'austender-ocds-rest');
+assert.equal(austender.apiRoot, 'https://api.tenders.gov.au/ocds/');
+assert.equal(austender.candidateDiscovery, false, 'procurement records must not be promoted into intervention options');
+assert.equal(austender.causalEffectEvidence, false, 'procurement awards must not be treated as causal outcomes');
+assert.equal(austender.ingestionAllowed, false, 'AusTender remains gated pending auth, rate, response licence and completeness validation');
+assert.equal(austender.resourceFormat, 'ocds-json');
+assert.match(austender.gate, /amendment/i);
+assert.match(austender.gate, /response-level licence/i);
+assert.match(austender.gate, /not intervention effectiveness/i);
+
 const businessBenefits = byId('ca-business-benefits-finder');
 assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');
 assert.equal(businessBenefits.causalEffectEvidence, false);
