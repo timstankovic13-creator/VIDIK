@@ -48,7 +48,7 @@ for (const [id, jurisdiction, accessMethod, enabled] of [
 
 assert.equal(new Set(FEDERATED_SOURCE_CANDIDATES.map(item => item.candidateId)).size,
   FEDERATED_SOURCE_CANDIDATES.length, 'federated candidate IDs must be unique');
-assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 7, 'expected seven reviewed federated source candidates');
+assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 9, 'expected nine reviewed federated source candidates');
 for (const candidate of FEDERATED_SOURCE_CANDIDATES) {
   assert.ok(candidate.discoveryUrl.startsWith('https://'), candidate.candidateId + ' must use HTTPS');
   assert.ok(candidate.roles.length > 0, candidate.candidateId + ' must declare evidence roles');
@@ -96,6 +96,17 @@ assert.match(awards.gate, /streaming/i);
 assert.match(awards.gate, /Business Number/i);
 assert.match(awards.gate, /Expected results are intended outcomes/i);
 assert.match(awards.gate, /never infer programme effectiveness/i);
+
+for (const id of ['au-qld-open-data', 'au-nsw-data-nsw']) {
+  const item = byId(id);
+  assert.equal(item.jurisdiction, 'AU');
+  assert.equal(item.accessMethod, 'ckan-action-api');
+  assert.equal(item.candidateDiscovery, 'dataset-lead-only');
+  assert.equal(item.causalEffectEvidence, false);
+  assert.equal(item.ingestionAllowed, false, id + ' must remain gated pending live health and record-level licence validation');
+  assert.equal(item.licensePolicy, 'package-level-review-required');
+  assert.match(item.apiRoot, /\/api\/3\/action\/$/);
+}
 const businessBenefits = byId('ca-business-benefits-finder');
 assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');
 assert.equal(businessBenefits.causalEffectEvidence, false);
