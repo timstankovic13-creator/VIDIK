@@ -38,6 +38,18 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     gate: 'Requires a Census API key; preserve geography, industry, worker-demographic and time-series dimensions; baseline/outcome only.'
   },
   {
+    candidateId: 'ca-grants-contributions-awards', provider: 'Government of Canada Open Government Portal', jurisdiction: 'CA',
+    roles: ['implementation', 'cost-resource', 'programme-delivery-context'],
+    evidenceRole: 'historical-transfer-payment-award-and-recipient-context', candidateDiscovery: false, causalEffectEvidence: false,
+    accessState: 'public-dataset-documented', accessMethod: 'open-canada-grants-contributions-dataset',
+    discoveryUrl: 'https://search.open.canada.ca/grants/',
+    apiRoot: 'https://open.canada.ca/data/en/api/3/action/',
+    licence: 'Open Government Licence - Canada',
+    reuseStatus: 'Open Government Licence - Canada; attribution and licence exclusions apply',
+    integrationState: 'adapter-not-implemented', ingestionAllowed: false,
+    gate: 'Verify current bulk/API record schema, pagination, stable award identifiers, correction and deletion behavior, recipient privacy exclusions, date and currency normalization before ingestion. Awards establish transfer-payment activity and reported amounts only; never infer programme effectiveness or treat award records as intervention options.'
+  },
+  {
     candidateId: 'ca-statcan-lode', provider: 'Statistics Canada Linkable Open Data Environment', jurisdiction: 'CA',
     roles: ['local-baseline', 'population-equity', 'geospatial-context'],
     accessState: 'catalogue-discovery', accessMethod: 'lode-dataset-discovery',
