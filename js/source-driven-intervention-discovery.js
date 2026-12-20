@@ -501,7 +501,7 @@ function businessProblemProfile(problem) {
         'real-time delivery tracking','last-mile network redesign','delivery capacity planning',
         'contingency and backup routing'
       ]
-    ,
+    },
     { match: /food spoilage|food waste|perishable.*(distribution|supply chain)|distribution.*perishable/,
       searchTerms: ['cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking'],
       classes: ['cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking','warehouse process redesign']
@@ -518,7 +518,6 @@ function businessProblemProfile(problem) {
       searchTerms: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
       classes: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning']
     }
-    ]
   ];
   return profiles.find(profile => profile.match.test(p)) || null;
 }
