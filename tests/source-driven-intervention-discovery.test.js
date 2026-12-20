@@ -698,12 +698,25 @@ test('digital-access taxonomy expands into concrete intervention queries', () =>
   assert.ok(terms.includes('digital lifeline fund'));
 });
 
-test('GOV.UK extraction can use intervention signals in the official description', () => {
+test('GOV.UK description signals extract named options without upgrading a generic page title', () => {
   const leads = extractGovUkInterventionLeads({ results: [
     { title: 'Digital inclusion', description: 'A government programme provides device grants and broadband vouchers to improve access.', link: '/digital-inclusion', format: 'guide' }
   ] }, GOVUK_SOURCE, 'reduce digital access gaps', 'municipal');
-  assert.equal(leads.length, 1);
-  assert.equal(leads[0].name, 'Digital inclusion');
+  assert.ok(leads.length >= 1);
+  assert.ok(leads.every(lead => lead.name !== 'Digital inclusion'));
+  assert.ok(leads.every(lead => isActionableInterventionTitle(lead.name)),
+    'description-derived options must be independently actionable by title');
+  assert.ok(leads.some(lead => /device grant|broadband voucher/i.test(lead.name)));
+});
+
+test('GOV.UK health guidance does not become an executable housing intervention from descriptive wording alone', () => {
+  const leads = extractGovUkInterventionLeads({ results: [
+    { title: 'Damp and mould: understanding and addressing the health risks for rented housing providers',
+      description: 'Guidance explains the health risks of damp and mould and helps housing providers understand how to address the issue.',
+      link: '/guidance/damp-and-mould-health-risks', format: 'guidance' }
+  ] }, GOVUK_SOURCE, 'reduce damp and mould in social housing', 'municipal');
+  assert.equal(leads.length, 0,
+    'contextual guidance must not be promoted as an executable intervention without a separately named delivery mechanism');
 });
 
 test('GOV.UK query construction remains HTTPS and bounded', () => {
