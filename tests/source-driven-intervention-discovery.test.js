@@ -1844,6 +1844,9 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
     'apprenticeship-specific recall must be represented in the bounded query plan');
   const selected = mod.selectInterventionSources({ problem, jurisdiction: 'AU' });
   assert.ok(selected.some(item => item.sourceId === source.sourceId), 'the Australian apprenticeship source must route to the relevant problem');
+  const applicability = mod.buildApplicabilityAudit({ problem, jurisdiction: 'AU' });
+  assert.ok(applicability.eligibleSources.includes(source.sourceId), 'the applicability audit must include the DEWR source');
+  assert.ok(applicability.matchedSources.includes(source.sourceId), 'the applicability audit must show a tag match, not broad fallback');
   const unrelated = mod.selectInterventionSources({ problem: 'reduce traffic congestion', jurisdiction: 'AU' });
   assert.equal(unrelated.some(item => item.sourceId === source.sourceId), false, 'apprenticeship page must not be queried for unrelated problems');
 
