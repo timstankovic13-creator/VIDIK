@@ -7,6 +7,7 @@ const EvidenceDiscovery = require('./source-driven-evidence-discovery');
 const Promotion = require('./evidence-promotion-gate');
 const Orchestrator = require('./decision-discovery-orchestrator');
 const ArtifactStore = require('./decision-artifact-store');
+const DecisionChallenge = require('./decision-challenge');
 
 const stable = value => Array.isArray(value)
   ? `[${value.map(stable).join(',')}]`
@@ -113,7 +114,7 @@ function buildProductionReadiness({ discoveryComplete = false, evidenceVerified 
   };
 }
 
-function assembleDecision({ run, promotion, transfer, operational, readiness, overrides = {} } = {}) {
+function assembleDecision({ run, promotion, transfer, operational, readiness, challenge = null, overrides = {} } = {}) {
   const artifact = Orchestrator.buildDecisionArtifact(run, {
     ...overrides,
     decision: {
@@ -121,9 +122,10 @@ function assembleDecision({ run, promotion, transfer, operational, readiness, ov
       enginePromotion: promotion,
       comparableCityTransfer: transfer,
       operationalGate: operational,
-      readiness
+      readiness,
+      decisionChallenge: challenge
     },
-    governance: { ...(run.governance || {}), operationalGate: operational, productionReadiness: readiness },
+    governance: { ...(run.governance || {}), operationalGate: operational, productionReadiness: readiness, decisionChallenge: challenge },
     learning: { ...(run.learning || {}), appendOnly: true, automaticParameterMutation: false }
   });
   if (!ArtifactStore.verifyArtifact(artifact).ok) throw new Error('decision-artifact-integrity-failed');
@@ -144,8 +146,9 @@ function runEngine({ problem, acquisitionSources = [], researchLeads = [], local
     outcomeLearningReady: true,
     operationalGate: operational
   });
-  const artifact = assembleDecision({ run, promotion, transfer, operational, readiness });
-  return { schemaVersion: 'vidik.production-decision.v1', run, promotion, transfer, operational, readiness, artifact, pipelineHash: sha256({ runHash: run.runHash, promotion, transfer, operational, readiness, artifactHash: artifact.integrity.contentHash }) };
+  const challenge = DecisionChallenge.buildDecisionChallenge({ run, promotion, transfer, operational, readiness });
+  const artifact = assembleDecision({ run, promotion, transfer, operational, readiness, challenge });
+  return { schemaVersion: 'vidik.production-decision.v1', run, promotion, transfer, operational, readiness, challenge, artifact, pipelineHash: sha256({ runHash: run.runHash, promotion, transfer, operational, readiness, challengeHash: challenge.challengeHash, artifactHash: artifact.integrity.contentHash }) };
 }
 
 async function discoverInterventionUniverse({ problem, jurisdiction, sources, fetchImpl, now = new Date(), rows = 25 } = {}) {
