@@ -6,10 +6,18 @@ const path = require('node:path');
 const { SOURCE_REGISTRY } = require('../js/source-registry');
 const { FEDERATED_SOURCE_CANDIDATES, federatedSourceCandidates } = require('../js/federated-source-catalogue');
 
-const migrationPath = path.join(__dirname, '..', 'infra/postgres/003_source_catalogue_snapshots.sql');
-const sql = fs.readFileSync(migrationPath, 'utf8');
-const seed = sql.split('ON CONFLICT (source_id)')[0];
-const seedRows = seed.split(/\r?\n/).filter(line => /^\s*\('[^']+'\s*,/.test(line));
+const migrationPaths = [
+  path.join(__dirname, '..', 'infra/postgres/003_source_catalogue_snapshots.sql'),
+  path.join(__dirname, '..', 'infra/postgres/005_research_provider_licensing.sql'),
+  path.join(__dirname, '..', 'infra/postgres/006_au_dewr_apprenticeship_source.sql')
+];
+// The runtime catalogue is assembled across additive migrations; compare against
+// all migration seed rows rather than only the original 003 bootstrap seed.
+const seedRows = migrationPaths.flatMap(migrationPath => {
+  const sql = fs.readFileSync(migrationPath, 'utf8');
+  const seed = sql.split(/ON CONFLICT\s*\(source_id\)/i)[0];
+  return seed.split(/\r?\n/).filter(line => /^\s*\('[^']+'\s*,/.test(line));
+});
 const seededIds = seedRows.map(line => line.match(/^\s*\('([^']+)'/)[1]);
 const registryIds = SOURCE_REGISTRY.map(source => source.sourceId);
 
