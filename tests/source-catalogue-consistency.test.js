@@ -107,7 +107,6 @@ for (const id of ['au-qld-open-data', 'au-nsw-data-nsw']) {
   assert.equal(item.licensePolicy, 'package-level-review-required');
   assert.match(item.apiRoot, /\/api\/action\/$/);
 }
-
 const austender = byId('au-austender-ocds');
 assert.equal(austender.jurisdiction, 'AU');
 assert.equal(austender.accessMethod, 'austender-ocds-rest');
@@ -131,6 +130,7 @@ assert.equal(austenderRuntime.license, 'CC BY 3.0 AU (Approach to Market materia
 assert.equal(austenderRuntime.requestIntervalMs, 2000);
 assert.equal(austenderRuntime.queryTemplates.maxWindowDays, 1, 'AusTender date searches must remain bounded to one-day windows');
 assert.deepEqual(austenderRuntime.queryTemplates.dateSearchFields, ['contractPublished', 'contractStart', 'contractEnd', 'contractLastModified']);
+
 
 const businessBenefits = byId('ca-business-benefits-finder');
 assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');

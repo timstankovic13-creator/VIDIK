@@ -105,8 +105,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     apiRoot: 'https://data.nsw.gov.au/data/api/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
     ingestionAllowed: false, licensePolicy: 'package-level-review-required',
     gate: 'Use the documented CKAN catalogue API for dataset discovery only. Validate live API health, dataset-level Creative Commons or other reuse terms, resource format, update date, geographic coverage and provenance before ingestion. Exclude datasets without an explicit reusable licence; catalogue results are leads, not causal evidence.'
-  },
-
+  }
 ]);
 
 function federatedSourceCandidates({ jurisdiction = null, roles = [] } = {}) {
