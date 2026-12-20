@@ -1962,8 +1962,9 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
 
 test('provider load diagnostics aggregate attempts across source IDs sharing one host', async () => {
   const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
-  const first = { ...SOURCE, sourceId: 'shared-host-source-a', queryLimit: 1 };
-  const second = { ...SOURCE, sourceId: 'shared-host-source-b', queryLimit: 1 };
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const first = { ...SOURCE_REGISTRY.find(source => source.sourceId === 'ca-program-discovery'), queryLimit: 1 };
+  const second = { ...SOURCE_REGISTRY.find(source => source.sourceId === 'ca-ontario-program-discovery'), url: SOURCE_REGISTRY.find(source => source.sourceId === 'ca-program-discovery').url, queryLimit: 1 };
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce violent crime', jurisdiction: 'CA', sources: [first, second],
     fetchImpl: async () => mockResponse({ result: { results: [] } })
