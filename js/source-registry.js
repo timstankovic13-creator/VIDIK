@@ -66,6 +66,18 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['municipal','state','programs','services','health','safety','transport','housing','environment','crime','employment','education','business']
   },
   {
+    sourceId: 'au-dewr-apprenticeship-support',
+    provider: 'Australian Government Department of Employment and Workplace Relations',
+    jurisdiction: 'AU', domain: 'intervention-universe', tier: 'official_publication',
+    accessMethod: 'official-html-programme-page',
+    url: 'https://www.dewr.gov.au/australian-apprenticeships/apprenticeship-support',
+    license: 'CC BY 4.0 (DEWR website content; third-party material and marks excluded)',
+    attribution: 'Commonwealth of Australia',
+    requestIntervalMs: 2000, queryLimit: 1, updateFrequency: 'as-published',
+    discoveryTags: ['apprenticeship','employment','workforce','training','construction','business','completion'],
+    description: 'Official Australian Apprenticeships Incentive System and Apprentice Connect Australia Provider support information.'
+  },
+  {
     sourceId: 'au-austender-ocds', provider: 'Australian Government Department of Finance / AusTender',
     jurisdiction: 'AU', domain: 'cost-resource', tier: 'official_machine_readable',
     accessMethod: 'ocds-rest-api', url: 'https://api.tenders.gov.au/ocds/',
