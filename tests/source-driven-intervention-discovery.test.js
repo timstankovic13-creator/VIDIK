@@ -662,6 +662,29 @@ test('workspace thesaurus uses pertinent terminology for non-municipal discovery
   assert.ok(enterprise.includes('reduce digital divide'));
 });
 
+test('business workforce discovery does not misclassify apprentice as housing', () => {
+  const { inferWorkspaceDomains, expectedInterventionFamilies, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
+  const apprenticeshipProblem = 'improve apprentice completion in construction trades';
+  const apprenticeshipDomains = inferWorkspaceDomains(apprenticeshipProblem, 'business');
+  assert.ok(apprenticeshipDomains.includes('employment'));
+  assert.ok(!apprenticeshipDomains.includes('housing'), 'the substring “rent” inside “apprentice” must not create a housing domain');
+  const apprenticeshipFamilies = expectedInterventionFamilies(apprenticeshipProblem, 'business');
+  assert.ok(apprenticeshipFamilies.includes('employment'));
+  assert.ok(!apprenticeshipFamilies.includes('housing'));
+  const apprenticeshipQueries = buildDiscoveryQueryPlan(apprenticeshipProblem, 'business').map(item => item.query.toLowerCase());
+  assert.ok(apprenticeshipQueries.some(query => /job placement|career pathway|manager training|skills training/.test(query)));
+  assert.ok(!apprenticeshipQueries.some(query => /housing first|rapid rehousing|supportive housing/.test(query)));
+
+  const healthcareStaffProblem = 'improve retention of rural healthcare staff';
+  const healthcareStaffDomains = inferWorkspaceDomains(healthcareStaffProblem, 'business');
+  assert.ok(healthcareStaffDomains.includes('employment'), 'staff retention must enter the business employment domain');
+  assert.ok(healthcareStaffDomains.includes('health'), 'the healthcare context must remain represented');
+  assert.ok(inferWorkspaceDomains('improve reliability of school buses', 'municipal').includes('mobility'),
+    'plural bus terms must continue to match the mobility domain');
+  assert.ok(inferWorkspaceDomains('reduce assaults near schools', 'municipal').includes('public-safety'),
+    'plural injury terms must continue to match the safety domain');
+});
+
 test('digital-access taxonomy expands into concrete intervention queries', () => {
   const terms = taxonomyTerms('reduce digital access gaps', 'municipal');
   assert.ok(terms.includes('digital inclusion'));
