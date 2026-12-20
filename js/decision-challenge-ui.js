@@ -107,6 +107,32 @@
     if (status && !saved) status.textContent = 'Challenge captured for this page only; browser storage was unavailable.';
   }
 
+  function exportChallenges() {
+    const status = document.getElementById('humanChallengeStatus');
+    if (!challenges.length) {
+      if (status) status.textContent = 'There are no challenge drafts to export yet.';
+      return;
+    }
+    const bundle = {
+      schemaVersion: 'vidik.human-challenge-export.v1',
+      exportedAt: new Date().toISOString(),
+      decisionProblem: String(document.getElementById('decisionProblem')?.value || '').trim().slice(0, 500),
+      recordClass: 'UNVERIFIED_USER_CHALLENGES',
+      officialAuditRecord: false,
+      recommendationEligible: false,
+      evidenceVerified: false,
+      challenges: challenges.map(item => ({ ...item }))
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'vidik-human-challenges-' + new Date().toISOString().slice(0, 10) + '.json';
+    link.click();
+    URL.revokeObjectURL(url);
+    if (status) status.textContent = challenges.length + ' unverified challenge(s) exported. The file is a review handoff, not an official audit record.';
+  }
+
   function bind() {
     document.getElementById('challengeAssumption')?.addEventListener('click', () => setChallengeType('assumption'));
     document.getElementById('challengeAddOption')?.addEventListener('click', () => setChallengeType('alternative'));
@@ -116,6 +142,7 @@
       document.getElementById('pool')?.focus();
     });
     document.getElementById('recordHumanChallenge')?.addEventListener('click', recordChallenge);
+    document.getElementById('exportHumanChallenges')?.addEventListener('click', exportChallenges);
     document.getElementById('humanChallengeText')?.addEventListener('keydown', event => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) recordChallenge();
     });
