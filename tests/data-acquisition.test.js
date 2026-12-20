@@ -163,7 +163,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   };
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
     assert.equal(error.status, 429);
-    assert.equal(error.retryAfterMs, 120000);
+    assert.equal(error.retryAfterMs, Acquisition.PROVIDER_QUOTA_COOLDOWN_MS, 'explicit exhausted daily quota must not be retried after a short Retry-After');
     assert.equal(error.providerReason, 'daily budget exhausted');
     return true;
   });
@@ -175,6 +175,19 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     return true;
   });
   assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
+
+  const noHeaderCooldowns = new Map();
+  const exhaustedWithoutRetryHeader = async () => ({
+    ok: false, status: 429,
+    headers: { get: () => null },
+    text: async () => JSON.stringify({ error: { message: 'monthly quota exceeded' } }),
+    arrayBuffer: async () => Buffer.alloc(0)
+  });
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: exhaustedWithoutRetryHeader, providerCooldowns: noHeaderCooldowns }), error => {
+    assert.equal(error.retryAfterMs, Acquisition.PROVIDER_QUOTA_COOLDOWN_MS);
+    return true;
+  });
+  assert.equal(noHeaderCooldowns.size, 1, 'quota exhaustion without Retry-After must still open a provider cooldown');
 
   let wrappedFetchCalls = 0;
   const wrappedFetch = async () => {
