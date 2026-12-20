@@ -48,7 +48,7 @@ const dewrApprenticeship = sourceRegistry({ domains: ['intervention-universe'], 
 assert.ok(dewrApprenticeship, 'official DEWR apprenticeship support source missing');
 assert.equal(dewrApprenticeship.accessMethod, 'official-html-programme-page', 'DEWR page must not be represented as an API');
 assert.equal(dewrApprenticeship.tier, 'official_publication');
-assert.match(dewrApprenticeship.license, /CC BY 4\\.0/i);
+assert.match(dewrApprenticeship.license, /CC BY 4\.0/i);
 assert.equal(dewrApprenticeship.attribution, 'Commonwealth of Australia');
 assert.equal(dewrApprenticeship.queryLimit, 1, 'the official programme page must be acquired once per discovery');
 const procurement = sourceRegistry({ domains: ['cost-resource'], jurisdiction: 'AU' });
