@@ -81,7 +81,7 @@ function selectDefaultEvidenceSources(candidate, problem) {
   const families = Array.isArray(candidate?.interventionFamily) ? candidate.interventionFamily : [];
   const text = String(problem || '').toLowerCase();
   const biomedicalNeed = families.some(family =>
-    ['health-service', 'accessibility'].includes(family)
+    ['health-service', 'accessibility', 'public-safety'].includes(family)
   ) || /health|healthcare|medical|patient|disability|accessible|accessibility|overdose|opioid|mental health|clinical/.test(text);
   return SOURCE_REGISTRY
     .filter(source => DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
