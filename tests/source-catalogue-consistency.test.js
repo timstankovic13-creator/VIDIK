@@ -40,7 +40,7 @@ for (const [id, jurisdiction, accessMethod, enabled] of [
 
 assert.equal(new Set(FEDERATED_SOURCE_CANDIDATES.map(item => item.candidateId)).size,
   FEDERATED_SOURCE_CANDIDATES.length, 'federated candidate IDs must be unique');
-assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 6, 'expected six reviewed federated source candidates');
+assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 7, 'expected seven reviewed federated source candidates');
 for (const candidate of FEDERATED_SOURCE_CANDIDATES) {
   assert.ok(candidate.discoveryUrl.startsWith('https://'), candidate.candidateId + ' must use HTTPS');
   assert.ok(candidate.roles.length > 0, candidate.candidateId + ' must declare evidence roles');
@@ -55,7 +55,7 @@ assert.deepEqual(federatedSourceCandidates({ jurisdiction: 'US', roles: ['proble
 // Federated records must not be mistaken for causal effect evidence or
 // production intervention candidates merely because an API is documented.
 const byId = id => FEDERATED_SOURCE_CANDIDATES.find(item => item.candidateId === id);
-for (const id of ['us-epa-envirofacts', 'us-census-qwi', 'ca-statcan-lode']) {
+for (const id of ['us-epa-envirofacts', 'us-census-qwi', 'ca-statcan-lode', 'ca-grants-contributions-awards']) {
   const item = byId(id);
   assert.equal(item.candidateDiscovery, false, id + ' is contextual/outcome data, not an intervention catalogue');
   assert.equal(item.causalEffectEvidence, false, id + ' must not be promoted to causal effect evidence');
@@ -69,6 +69,25 @@ const lode = byId('ca-statcan-lode');
 assert.equal(lode.license, 'Open Government Licence - Canada (LODE collection; verify dataset notice)');
 assert.equal(lode.ingestionAllowed, false, 'LODE remains gated until dataset endpoints and notices are verified');
 assert.match(lode.gate, /baseline\/context only/);
+const awards = byId('ca-grants-contributions-awards');
+assert.equal(awards.evidenceRole, 'historical-transfer-payment-award-and-recipient-context');
+assert.deepEqual(awards.roles, ['implementation', 'cost-resource', 'programme-delivery-context']);
+assert.equal(awards.candidateDiscovery, false, 'award records must not be treated as programme options');
+assert.equal(awards.causalEffectEvidence, false, 'award records must not be treated as evidence of effectiveness');
+assert.equal(awards.ingestionAllowed, false, 'award ingestion remains gated pending schema and privacy review');
+assert.equal(awards.licence, 'Open Government Licence - Canada');
+assert.equal(awards.resourceFormat, 'csv');
+assert.equal(awards.resourceSizeBytes, 2458439112);
+assert.equal(awards.resourceUpdatedAt, '2026-12-04');
+assert.deepEqual(awards.stableRecordKey, ['ref_number', 'amendment_number']);
+assert.equal(awards.amountField, 'agreement_value');
+assert.equal(awards.amountCurrency, 'CAD');
+assert.ok(awards.resourceUrl.endsWith('/grants.csv'));
+assert.ok(awards.schemaUrl.endsWith('/grants.json'));
+assert.match(awards.gate, /streaming/i);
+assert.match(awards.gate, /Business Number/i);
+assert.match(awards.gate, /Expected results are intended outcomes/i);
+assert.match(awards.gate, /never infer programme effectiveness/i);
 const businessBenefits = byId('ca-business-benefits-finder');
 assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');
 assert.equal(businessBenefits.causalEffectEvidence, false);
