@@ -1,0 +1,30 @@
+name: Business Apprenticeship Source Contract Regression
+
+on:
+  push:
+    branches:
+      - research/business-apprenticeship-source-contract-gate
+    paths:
+      - 'js/federated-source-catalogue.js'
+      - 'tests/source-catalogue-consistency.test.js'
+      - 'tests/source-registry.test.js'
+      - 'tests/source-snapshot-schema-contract.test.js'
+      - 'infra/postgres/003_source_catalogue_snapshots.sql'
+      - '.github/workflows/business-apprenticeship-source-contract.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  focused-source-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Source registry and catalogue consistency
+        run: npm run test:source-registry
+      - name: Runtime and PostgreSQL snapshot schema contract
+        run: node tests/source-snapshot-schema-contract.test.js
