@@ -1798,7 +1798,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   }
   // Damp-related respiratory decisions require a housing-health mechanism, not merely a generic housing intervention.
   // This prevents literature terms such as Housing First and rapid rehousing from passing on the word "housing" alone.
-  if (/\\b(damp|mould|mold|moisture|condensation|respiratory risk)\\b/i.test(String(problem || '')) && /\\bhousing\\b/i.test(String(problem || ''))) {
+  if (/\b(damp|mould|mold|moisture|condensation|respiratory risk)\b/i.test(String(problem || '')) && /\bhousing\b/i.test(String(problem || ''))) {
     const title = normalizeText(candidate?.name || '').toLowerCase();
     const dampMechanisms = [
       'damp remediation', 'mould remediation', 'mold remediation', 'moisture remediation',
