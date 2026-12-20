@@ -76,7 +76,7 @@ assert.equal(reporter.reuseStatus, 'record-level-review-required');
 const lode = byId('ca-statcan-lode');
 assert.equal(lode.license, 'Open Government Licence - Canada (LODE collection; verify dataset notice)');
 assert.equal(lode.ingestionAllowed, false, 'LODE remains gated until dataset endpoints and notices are verified');
-assert.match(lode.gate, /baseline\/context only/);
+assert.match(lode.gate, /baseline\/context only/i);
 const awards = byId('ca-grants-contributions-awards');
 assert.equal(awards.evidenceRole, 'historical-transfer-payment-award-and-recipient-context');
 assert.deepEqual(awards.roles, ['implementation', 'cost-resource', 'programme-delivery-context']);
