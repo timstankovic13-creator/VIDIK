@@ -890,6 +890,7 @@ test('business and enterprise operational profiles cover cross-industry interven
   for (const [problem, workspace, expectedMechanism] of cases) {
     const terms = taxonomyTerms(problem, workspace);
     assert.ok(terms.includes(expectedMechanism), `${workspace} profile missing ${expectedMechanism} for: ${problem}`);
+    assert.ok(expectedInterventionFamilies(problem, workspace).length > 0, `${workspace} profile did not map to an expected intervention family for: ${problem}`);
     const searches = missingInterventionClassSearchQueries(problem, workspace, []);
     assert.ok(searches.some(query => query.toLowerCase().includes(expectedMechanism)), `bounded retrieval plan omitted ${expectedMechanism} for: ${problem}`);
   }
