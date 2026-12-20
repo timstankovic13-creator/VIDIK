@@ -318,6 +318,9 @@ test('Europe PMC and OpenAIRE use documented free public search endpoints', () =
   assert.equal(openaireUrl.searchParams.get('search'), 'community violence intervention');
   assert.equal(openaireUrl.searchParams.get('page_size'), '20');
   assert.match(openaireUrl.searchParams.get('select'), /descriptions/);
+  assert.match(openaireUrl.searchParams.get('select'), /pids/);
+  assert.match(openaireUrl.searchParams.get('select'), /dateOfCollection/);
+  assert.match(openaireUrl.searchParams.get('select'), /lastUpdateTimeStamp/);
 });
 
 test('OpenAIRE extracts publication metadata but remains an aggregator lead', () => {
@@ -326,8 +329,9 @@ test('OpenAIRE extracts publication metadata but remains an aggregator lead', ()
     results: [{
       id: 'openaire:record-1',
       mainTitle: 'Community violence interruption evaluation',
-      descriptions: [{ description: 'Evaluation of community violence interruption.' }],
-      ids: { doi: '10.5555/openaire.1' }
+      descriptions: ['Evaluation of community violence interruption.'],
+      pids: [{ scheme: 'doi', value: '10.5555/openaire.1' }],
+      publicationDate: '2024-03-01', dateOfCollection: '2026-12-01', lastUpdateTimeStamp: 1796083200000
     }]
   }, source, { id: 'candidate:openaire', name: 'community violence interruption', interventionFamily: ['public-safety'] }, 'reduce violent crime');
   assert.equal(rows.length, 1);
@@ -335,6 +339,10 @@ test('OpenAIRE extracts publication metadata but remains an aggregator lead', ()
   assert.equal(rows[0].sourceType, 'open-literature-aggregator');
   assert.equal(rows[0].evidenceLeadOnly, true);
   assert.equal(rows[0].causalEffectImported, false);
+  assert.equal(rows[0].provenance.doi, '10.5555/openaire.1');
+  assert.equal(rows[0].provenance.publicationDate, '2024-03-01');
+  assert.equal(rows[0].provenance.dateOfCollection, '2026-12-01');
+  assert.equal(rows[0].provenance.lastUpdatedAt, 1796083200000);
 });
 
 test('Europe PMC extracts candidate-matched metadata without importing effects', () => {
@@ -346,7 +354,8 @@ test('Europe PMC extracts candidate-matched metadata without importing effects',
       pmid: '12345',
       doi: '10.5555/vidik.123',
       title: 'Community violence interruption evaluation',
-      abstractText: 'Evaluation of a community violence interruption program.'
+      abstractText: '<p>Evaluation of a community violence interruption program.</p>\n  Follow-up results.',
+      firstPublicationDate: '2023-04-15', firstIndexDate: '2023-05-01'
     }] }
   }, source, { id: 'candidate:violence', name: 'community violence interruption', interventionFamily: ['public-safety'] }, 'reduce violent crime');
   assert.equal(rows.length, 1);
@@ -354,6 +363,8 @@ test('Europe PMC extracts candidate-matched metadata without importing effects',
   assert.equal(rows[0].evidenceLeadOnly, true);
   assert.equal(rows[0].causalEffectImported, false);
   assert.equal(rows[0].provenance.contentBasis, 'title-and-abstract');
+  assert.equal(rows[0].provenance.publicationDate, '2023-04-15');
+  assert.equal(rows[0].provenance.firstIndexDate, '2023-05-01');
 });
 
 test('default evidence providers remain free-first and keep slow OpenAIRE opt-in', () => {
