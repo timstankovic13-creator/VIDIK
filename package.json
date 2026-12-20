@@ -73,7 +73,8 @@
     "test:radical-decision-canvas": "node --test tests/radical-decision-canvas.test.js",
     "test:evidence-provider-scope": "node --test tests/evidence-provider-scope.test.js",
     "test:discovery-capture": "node --test tests/discovery-capture.test.js",
-    "test:decision-portfolio": "node --test tests/decision-portfolio-optimizer.test.js tests/decision-portfolio-quantification-bridge.test.js"
+    "test:decision-portfolio": "node --test tests/decision-portfolio-optimizer.test.js tests/decision-portfolio-quantification-bridge.test.js",
+    "test:portfolio-ui": "node --check js/decision-portfolio-optimizer.js && node --check js/decision-portfolio-ui.js && node --test tests/decision-portfolio-ui.test.js tests/decision-portfolio-optimizer.test.js tests/decision-portfolio-quantification-bridge.test.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"
