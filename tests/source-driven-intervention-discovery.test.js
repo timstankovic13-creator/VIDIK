@@ -1971,7 +1971,7 @@ test('provider load diagnostics aggregate attempts across source IDs sharing one
   });
   const hostLoad = result.providerLoad.find(item => item.host === new URL(SOURCE.url).hostname);
   assert.ok(hostLoad, 'shared provider host must be reported');
-  assert.deepEqual(hostLoad.sourceIds, ['shared-host-source-a', 'shared-host-source-b']);
+  assert.deepEqual(hostLoad.sourceIds, ['ca-ontario-program-discovery', 'ca-program-discovery']);
   assert.equal(hostLoad.queryAttempts, 2, 'aggregate count must include both source IDs');
   assert.equal(hostLoad.failedAttempts, 0);
 });
