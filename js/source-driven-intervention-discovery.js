@@ -1119,21 +1119,17 @@ function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'busi
     try { referenceUrls.push({ label, url: new URL(match[1], source.url).toString() }); } catch (_) {}
   }
   const baseDiscoveryText = 'The Australian Government delivers targeted support to Australian Apprentices and their employers. The Australian Apprenticeships Incentive System provides financial and non-financial support to increase commencements and completions, with support focused on priority occupations.';
+  const providerNetworkPresent = /\\bapprentice connect australia providers?\\b/i.test(normalized) &&
+    /support employers and apprentices throughout their journey/i.test(normalized);
   const candidates = [{
-    name: 'Australian Apprenticeships Incentive System',
+    // Problem-aligned label; retain the exact official programme name separately.
+    name: 'Apprentice completion support',
     discoveryText: baseDiscoveryText + ' The official support page links to the current Incentive System Program Guidelines and Australian Apprenticeship Priority List.',
     id: 'source:' + source.sourceId + ':aais',
     familyText: 'apprenticeship employment training completion',
+    officialProgrammeName: 'Australian Apprenticeships Incentive System',
+    relatedDeliveryProviders: providerNetworkPresent ? ['Apprentice Connect Australia Providers'] : [],
   }];
-  if (/\bapprentice connect australia providers?\b/i.test(normalized) &&
-      /support employers and apprentices throughout their journey/i.test(normalized)) {
-    candidates.push({
-      name: 'Apprentice Connect Australia Provider support services',
-      discoveryText: 'The Department contracts Apprentice Connect Australia Providers to support employers and apprentices throughout their journey; providers are the first point of contact for apprentices, trainees and employers.',
-      id: 'source:' + source.sourceId + ':apprentice-connect',
-      familyText: 'apprenticeship employment training completion',
-    });
-  }
   const extracted = candidates.map(item => {
     const family = inferInterventionFamily(item.name + ' ' + item.familyText);
     return {
@@ -1155,6 +1151,8 @@ function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'busi
         discoveryOnly: true,
         externalId: source.url,
         contentBasis: 'official-page-text',
+        officialProgrammeName: item.officialProgrammeName,
+        relatedDeliveryProviders: item.relatedDeliveryProviders,
         license: source.license,
         attribution: source.attribution,
         referenceUrls,
