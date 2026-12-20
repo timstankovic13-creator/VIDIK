@@ -356,6 +356,24 @@ test('Europe PMC extracts candidate-matched metadata without importing effects',
   assert.equal(rows[0].provenance.contentBasis, 'title-and-abstract');
 });
 
+test('default evidence source selection avoids biomedical-only providers for non-health problems', () => {
+  const employment = EvidenceDriven.selectDefaultEvidenceSources(
+    { interventionFamily: ['employment'] },
+    'improve apprentice completion in construction trades'
+  ).map(source => source.sourceId);
+  assert.ok(employment.includes('openalex-works'));
+  assert.ok(employment.includes('crossref-works'));
+  assert.ok(!employment.includes('pubmed-eutils'));
+  assert.ok(!employment.includes('europe-pmc'));
+
+  const health = EvidenceDriven.selectDefaultEvidenceSources(
+    { interventionFamily: ['health-service'] },
+    'improve community health access'
+  ).map(source => source.sourceId);
+  assert.ok(health.includes('pubmed-eutils'));
+  assert.ok(health.includes('europe-pmc'));
+});
+
 test('default evidence providers remain free-first and keep slow OpenAIRE opt-in', () => {
   assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('europe-pmc'));
   assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('crossref-works'));
