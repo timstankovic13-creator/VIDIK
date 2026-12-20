@@ -66,3 +66,26 @@ test('portfolio optimizer enforces sequential tranches and exact bounded search'
   assert.equal(result.scenarios.point.opportunityCosts[0].candidateId, 'prevention');
   assert.equal(result.scenarios.point.opportunityCosts[0].foregoneNextTrancheEffect, 100);
 });
+
+
+test('portfolio requires two distinct source identifiers for every marginal tranche', () => {
+  for (const sourceIds of [[], ['single-source'], ['same-source', 'same-source']]) {
+    const invalid = [{ ...candidates[0], marginalReturns: [{ ...candidates[0].marginalReturns[0], sourceIds }] }];
+    const result = evaluatePortfolioAllocation({ budget: { amount: 50000, unit: 'CAD' }, candidates: invalid, assumptions });
+    assert.equal(result.status, 'BLOCKED');
+    assert.ok(result.validation.failures.some(item => item.reasons.some(reason => reason.includes('source-lineage-incomplete'))));
+  }
+});
+
+test('portfolio search enforces its state limit while expanding, not after materializing the full layer', () => {
+  const { optimizeScenario } = require('../js/decision-portfolio-optimizer');
+  const manySegments = [{ id: 'bounded', name: 'Bounded', effectUnit: 'incidents avoided', resourceUnit: 'CAD', segments: [
+    { index: 0, resource: 1, effect: 1, low: 1, high: 1, evidenceIds: [], sourceIds: [], independenceGroups: [] },
+    { index: 1, resource: 2, effect: 2, low: 2, high: 2, evidenceIds: [], sourceIds: [], independenceGroups: [] },
+    { index: 2, resource: 3, effect: 3, low: 3, high: 3, evidenceIds: [], sourceIds: [], independenceGroups: [] }
+  ] }];
+  const result = optimizeScenario(manySegments, 10, 'effect', 2);
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.reason, 'portfolio-state-space-limit-exceeded');
+  assert.equal(result.stateCount, 3);
+});

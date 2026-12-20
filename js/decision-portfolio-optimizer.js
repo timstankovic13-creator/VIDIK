@@ -69,6 +69,7 @@ function validatePortfolioInputs({ budget, candidates = [], assumptions = {} } =
       if (!finite(effect) || effect < 0) segmentFailures.push('marginal-segment-effect-invalid');
       if (!finite(low) || !finite(high) || low < 0 || high < low || low > effect || high < effect) segmentFailures.push('marginal-segment-uncertainty-invalid');
       if (evidenceIds.length < 3) segmentFailures.push('marginal-segment-evidence-lineage-incomplete');
+      if (sourceIds.length < 2) segmentFailures.push('marginal-segment-source-lineage-incomplete');
       if (independenceGroups.length < 2) segmentFailures.push('marginal-segment-independent-source-groups-incomplete');
       if (segmentFailures.length) rowFailures.push(...segmentFailures.map(reason => `segment-${index}:${reason}`));
       segments.push({ index, resource, effect, low, high, evidenceIds, sourceIds, independenceGroups, verified: segment.verified === true });
@@ -115,7 +116,8 @@ function allocationOptions(candidate, valueKey) {
   return options;
 }
 
-function optimizeScenario(candidates, budget, valueKey) {
+function optimizeScenario(candidates, budget, valueKey, maxStates = MAX_STATES) {
+  if (!Number.isInteger(maxStates) || maxStates < 1) throw new Error('portfolio-state-limit-invalid');
   let states = new Map([[keyFor(0), { resource: 0, effect: 0, selected: [] }]]);
   for (const candidate of candidates) {
     const choices = allocationOptions(candidate, valueKey);
@@ -131,10 +133,10 @@ function optimizeScenario(candidates, budget, valueKey) {
         if (!current || effect > current.effect + 1e-10 ||
           (Math.abs(effect - current.effect) <= 1e-10 && JSON.stringify(selected.map(x => [x.candidateId,x.segmentIndex])) < JSON.stringify(current.selected.map(x => [x.candidateId,x.segmentIndex])))) {
           next.set(key, { resource, effect, selected });
+          if (next.size > maxStates) return { status: 'BLOCKED', reason: 'portfolio-state-space-limit-exceeded', stateCount: next.size };
         }
       }
     }
-    if (next.size > MAX_STATES) return { status: 'BLOCKED', reason: 'portfolio-state-space-limit-exceeded', stateCount: next.size };
     states = next;
   }
   const best = [...states.values()].sort((a,b) => b.effect-a.effect || a.resource-b.resource || JSON.stringify(a.selected.map(x=>[x.candidateId,x.segmentIndex])).localeCompare(JSON.stringify(b.selected.map(x=>[x.candidateId,x.segmentIndex]))))[0] || { resource: 0, effect: 0, selected: [] };
