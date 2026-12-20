@@ -26,6 +26,12 @@ function response(body, contentType='text/html') { const bytes=Buffer.from(body)
   const autoSources=buildInterventionUniverseSources({problem:'reduce violent crime',geography:'Ottawa'});
   assert(autoSources.length>=2); assert(autoSources.every(source=>source.domain==='intervention-universe')); assert(autoSources.some(source=>source.url.includes('q=reduce+violent+crime+Ottawa')));
 
+  const municipalQueries=buildDiscoveryQueries({problem:'reduce violent crime',geography:'Ottawa',workspace:'municipal'});
+  assert(municipalQueries.length>4 && municipalQueries.length<=10,
+    'municipal acquisition must use the shared generated multi-lane query plan, not the old four-query special case');
+  assert(municipalQueries.some(query=>/violent crime.*(prevention|outreach|program|service)/i.test(query)),
+    'municipal discovery must automatically expand unfamiliar problems into intervention-oriented search lanes');
+
   const businessQueries=buildDiscoveryQueries({problem:'reduce customer churn',geography:'Toronto',workspace:'business'});
   assert(businessQueries.some(query=>query.includes('process redesign')),
     'business acquisition must include workspace-specific operational intervention queries');
