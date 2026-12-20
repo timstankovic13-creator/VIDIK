@@ -40,7 +40,7 @@ for (const [id, jurisdiction, accessMethod, enabled] of [
 
 assert.equal(new Set(FEDERATED_SOURCE_CANDIDATES.map(item => item.candidateId)).size,
   FEDERATED_SOURCE_CANDIDATES.length, 'federated candidate IDs must be unique');
-assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 6, 'expected six reviewed federated source candidates');
+assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 8, 'expected eight reviewed federated source candidates');
 for (const candidate of FEDERATED_SOURCE_CANDIDATES) {
   assert.ok(candidate.discoveryUrl.startsWith('https://'), candidate.candidateId + ' must use HTTPS');
   assert.ok(candidate.roles.length > 0, candidate.candidateId + ' must declare evidence roles');
@@ -71,6 +71,21 @@ assert.equal(lode.ingestionAllowed, false, 'LODE remains gated until dataset end
 assert.match(lode.gate, /baseline\/context only/);
 assert.equal(byId('ca-business-benefits-finder').candidateDiscovery, 'manual-only');
 assert.equal(byId('uk-find-a-grant').candidateDiscovery, 'authorized-interface-only');
+const ukApprenticeship = byId('uk-dfe-apprenticeship-display-adverts');
+assert.equal(ukApprenticeship.evidenceRole, 'live-apprenticeship-vacancy-opportunity-lead');
+assert.equal(ukApprenticeship.candidateDiscovery, 'opportunity-lead-only');
+assert.equal(ukApprenticeship.causalEffectEvidence, false);
+assert.equal(ukApprenticeship.ingestionAllowed, false, 'DfE API remains gated pending commercial reuse terms');
+assert.match(ukApprenticeship.gate, /vacancy adverts, not a governed programme catalogue/);
+assert.match(ukApprenticeship.gate, /150 requests per five minutes/);
+
+const trainingRegister = byId('au-training-gov-national-register');
+assert.equal(trainingRegister.evidenceRole, 'training-standard-and-provider-catalogue-context');
+assert.equal(trainingRegister.candidateDiscovery, 'programme-standard-context-only');
+assert.equal(trainingRegister.causalEffectEvidence, false);
+assert.equal(trainingRegister.ingestionAllowed, false, 'National Training Register remains gated pending reuse and production-access verification');
+assert.match(trainingRegister.gate, /not funded support programmes or employer-level interventions/);
+
 
 console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' active sources, ' +
   FEDERATED_SOURCE_CANDIDATES.length + ' gated candidates)');
