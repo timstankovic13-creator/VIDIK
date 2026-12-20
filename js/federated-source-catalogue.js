@@ -9,6 +9,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   {
     candidateId: 'us-epa-envirofacts', provider: 'US Environmental Protection Agency', jurisdiction: 'US',
     roles: ['local-baseline', 'problem-outcome', 'constraints-feasibility'],
+    evidenceRole: 'environmental-baseline-and-compliance-context', candidateDiscovery: false, causalEffectEvidence: false,
     accessState: 'public-api-documented', accessMethod: 'epa-envirofacts-rest',
     discoveryUrl: 'https://www.epa.gov/enviro/envirofacts-data-service-api',
     apiRoot: 'https://data.epa.gov/dmapservice/', integrationState: 'adapter-not-implemented',
@@ -17,7 +18,9 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   },
   {
     candidateId: 'us-nih-reporter', provider: 'US National Institutes of Health RePORTER', jurisdiction: 'US',
-    roles: ['causal-evidence', 'intervention-universe', 'implementation'],
+    roles: ['intervention-universe', 'implementation'],
+    evidenceRole: 'funded-research-project-lead', candidateDiscovery: 'project-lead-only', causalEffectEvidence: false,
+    reuseStatus: 'record-level-review-required',
     accessState: 'public-api-documented', accessMethod: 'nih-reporter-search-api',
     discoveryUrl: 'https://api.reporter.nih.gov/',
     apiRoot: 'https://api.reporter.nih.gov/v2/projects/search', requestIntervalMs: 1000,
@@ -27,6 +30,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   {
     candidateId: 'us-census-qwi', provider: 'US Census Bureau Quarterly Workforce Indicators', jurisdiction: 'US',
     roles: ['local-baseline', 'population-equity', 'problem-outcome'],
+    evidenceRole: 'workforce-outcome-and-equity-baseline', candidateDiscovery: false, causalEffectEvidence: false,
     accessState: 'public-api-documented', accessMethod: 'census-qwi-api',
     discoveryUrl: 'https://www.census.gov/data/developers/data-sets/qwi.html',
     apiRoot: 'https://api.census.gov/data/timeseries/qwi/', integrationState: 'adapter-not-implemented',
@@ -44,6 +48,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   {
     candidateId: 'ca-business-benefits-finder', provider: 'Innovation, Science and Economic Development Canada', jurisdiction: 'CA',
     roles: ['intervention-universe', 'cost-resource', 'implementation'],
+    evidenceRole: 'human-reviewed-business-program-discovery', candidateDiscovery: 'manual-only', causalEffectEvidence: false,
     accessState: 'human-discovery-only', accessMethod: 'business-benefits-finder',
     discoveryUrl: 'https://innovation.canada.ca/', integrationState: 'public-api-not-verified',
     ingestionAllowed: false,
@@ -52,6 +57,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   {
     candidateId: 'uk-find-a-grant', provider: 'UK Government', jurisdiction: 'UK',
     roles: ['intervention-universe', 'cost-resource', 'implementation'],
+    evidenceRole: 'authorized-grant-opportunity-discovery', candidateDiscovery: 'authorized-interface-only', causalEffectEvidence: false,
     accessState: 'controlled-integration', accessMethod: 'find-a-grant',
     discoveryUrl: 'https://www.find-government-grants.service.gov.uk/',
     integrationState: 'third-party-api-not-verified', ingestionAllowed: false,
