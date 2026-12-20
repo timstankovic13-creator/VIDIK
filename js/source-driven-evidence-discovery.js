@@ -115,7 +115,7 @@ function buildEvidenceSearchUrl(source, query) {
   } else if (source.sourceId === 'openaire-graph') {
     url.searchParams.set('search', query);
     url.searchParams.set('page_size', '20');
-    url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
+    url.searchParams.set('select', 'id,pids,mainTitle,descriptions,publicationDate,dateOfCollection,lastUpdateTimeStamp');
   } else url.searchParams.set('search', query);
   return url.toString();
 }
@@ -222,7 +222,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
     const rows = Array.isArray(payload?.resultList?.result) ? payload.resultList.result : [];
     return rows.slice(0, 20).map(row => {
       const title = String(row.title || '').trim();
-      const abstract = String(row.abstractText || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const abstract = String(row.abstractText || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const searchable = `${title} ${abstract}`.trim();
       const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
       const externalId = row.doi || row.pmid || row.id || null;
@@ -234,7 +234,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
         sourceType: 'biomedical-literature-aggregator',
         title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
         relevanceStatus,
-        provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId, doi: row.doi || null, pmid: row.pmid || null, contentBasis: abstract ? 'title-and-abstract' : 'title-only', recordSource: row.source || null }
+        provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId, doi: row.doi || null, pmid: row.pmid || null, contentBasis: abstract ? 'title-and-abstract' : 'title-only', recordSource: row.source || null, publicationDate: row.firstPublicationDate || null, firstIndexDate: row.firstIndexDate || null }
       };
     }).filter(row => row.title && Boolean(row.relevanceStatus));
   }
@@ -261,7 +261,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
         sourceType: 'open-literature-aggregator',
         title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
         relevanceStatus,
-        provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId, doi, contentBasis: abstract ? 'title-and-abstract' : 'title-only' }
+        provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId, doi, contentBasis: abstract ? 'title-and-abstract' : 'title-only', publicationDate: row.publicationDate || null, dateOfCollection: row.dateOfCollection || null, lastUpdatedAt: row.lastUpdateTimeStamp || null }
       };
     }).filter(row => row.title && Boolean(row.relevanceStatus));
   }
