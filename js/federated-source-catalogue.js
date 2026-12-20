@@ -40,6 +40,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   {
     candidateId: 'ca-statcan-lode', provider: 'Statistics Canada Linkable Open Data Environment', jurisdiction: 'CA',
     roles: ['local-baseline', 'population-equity', 'geospatial-context'],
+    evidenceRole: 'geospatial-and-population-baseline-context', candidateDiscovery: false, causalEffectEvidence: false,
     accessState: 'catalogue-discovery', accessMethod: 'lode-dataset-discovery',
     discoveryUrl: 'https://www.statcan.gc.ca/en/developers/wds',
     integrationState: 'api-and-reuse-review', ingestionAllowed: false,
