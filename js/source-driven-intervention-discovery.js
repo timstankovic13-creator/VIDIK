@@ -1796,6 +1796,21 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
     // statement (which drops valid mechanisms such as AI plan prechecks).
     return true;
   }
+  // Damp-related respiratory decisions require a housing-health mechanism, not merely a generic housing intervention.
+  // This prevents literature terms such as Housing First and rapid rehousing from passing on the word "housing" alone.
+  if (/\\b(damp|mould|mold|moisture|condensation|respiratory risk)\\b/i.test(String(problem || '')) && /\\bhousing\\b/i.test(String(problem || ''))) {
+    const title = normalizeText(candidate?.name || '').toLowerCase();
+    const dampMechanisms = [
+      'damp remediation', 'mould remediation', 'mold remediation', 'moisture remediation',
+      'damp and mould remediation', 'damp and mold remediation', 'mould removal', 'mold removal',
+      'leak repair', 'water ingress repair', 'ventilation improvement', 'mechanical ventilation',
+      'dehumidification', 'condensation control', 'heating improvement', 'insulation retrofit',
+      'housing inspection', 'landlord enforcement', 'building remediation', 'housing repair',
+      'indoor air quality improvement', 'respiratory health intervention'
+    ];
+    if (!dampMechanisms.some(term => title.includes(term))) return false;
+    return true;
+  }
   if (/\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\b/i.test(String(problem || ''))) {
     const floodTitle = normalizeText(candidate?.name || '').toLowerCase();
     const floodMechanisms = [

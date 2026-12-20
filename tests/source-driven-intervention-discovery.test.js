@@ -698,6 +698,15 @@ test('digital-access taxonomy expands into concrete intervention queries', () =>
   assert.ok(terms.includes('digital lifeline fund'));
 });
 
+test('damp-related respiratory decisions reject generic housing literature options', () => {
+  const { interventionMatchesProblem } = require('../js/source-driven-intervention-discovery');
+  const problem = 'evaluate approaches to reduce damp-related respiratory risk in housing';
+  assert.equal(interventionMatchesProblem(problem, { name: 'housing first' }, 'municipal'), false);
+  assert.equal(interventionMatchesProblem(problem, { name: 'rapid rehousing' }, 'municipal'), false);
+  assert.equal(interventionMatchesProblem(problem, { name: 'mould remediation' }, 'municipal'), true);
+  assert.equal(interventionMatchesProblem(problem, { name: 'ventilation improvement' }, 'municipal'), true);
+});
+
 test('GOV.UK description signals extract named options without upgrading a generic page title', () => {
   const leads = extractGovUkInterventionLeads({ results: [
     { title: 'Digital inclusion', description: 'A government programme provides device grants and broadband vouchers to improve access.', link: '/digital-inclusion', format: 'guide' }
