@@ -4,7 +4,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
 const discoverSourceDrivenInterventions = options => discoverSourceDrivenInterventionsRaw({
   providerRequestSlot: async () => () => {},
   ...options
@@ -1830,4 +1830,54 @@ test('research food-security topic records are not treated as interventions', ()
     name: 'food voucher program',
     discoveryText: 'A targeted food voucher program for low-income households.'
   }, 'research'), true);
+});
+
+
+test('official DEWR apprenticeship support page yields bounded programme leads only for apprenticeship problems', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'au-dewr-apprenticeship-support');
+  assert.ok(source, 'official DEWR apprenticeship source must be registered');
+  const problem = 'improve apprentice completion in construction trades';
+  const selected = mod.selectInterventionSources({ problem, jurisdiction: 'AU' });
+  assert.ok(selected.some(item => item.sourceId === source.sourceId), 'the Australian apprenticeship source must route to the relevant problem');
+  const unrelated = mod.selectInterventionSources({ problem: 'reduce traffic congestion', jurisdiction: 'AU' });
+  assert.equal(unrelated.some(item => item.sourceId === source.sourceId), false, 'apprenticeship page must not be queried for unrelated problems');
+
+  const html = `<!doctype html><html><body>
+    <h1>Apprenticeship Support</h1>
+    <p>The Australian Apprenticeships Incentive System supports Australian Apprentices and their employers by providing financial and non-financial support to increase commencements and completions.</p>
+    <p>Government support will focus on priority occupations, ensuring that support is targeted to build skills in demand.</p>
+    <p>The Department contracts Apprentice Connect Australia Providers to support employers and apprentices throughout their journey. A Provider is the first point of contact for apprentices, trainees and employers.</p>
+    <a href="/guidelines/current">Download the Apprenticeship Incentive System Program Guidelines</a>
+    <a href="/australian-apprenticeships/priority-list">Australian Apprenticeship Priority List</a>
+  </body></html>`;
+  const leads = extractDeWRApprenticeshipLeads(html, source, problem, 'business');
+  assert.ok(leads.some(item => item.name === 'Australian Apprenticeships Incentive System'));
+  assert.ok(leads.some(item => item.name === 'Apprentice Connect Australia Provider support services'));
+  assert.ok(leads.every(item => item.evidenceStatus === 'potential'));
+  assert.ok(leads.every(item => item.discovery.leadOnly === true && item.discovery.effectsImported === false));
+  assert.ok(leads.every(item => item.discovery.referenceUrls.some(ref => /guidelines|priority list/i.test(ref.label))));
+
+  const obsolete = '<html><body>Australian Apprenticeships Incentives Program closed to new entrants on 1 July 2022.</body></html>';
+  assert.equal(extractDeWRApprenticeshipLeads(obsolete, source, problem, 'business').length, 0,
+    'the adapter must not resurrect the superseded pre-2022 incentive programme');
+
+  let requests = 0;
+  const bytes = Buffer.from(html);
+  const result = await discoverSourceDrivenInterventions({
+    problem, jurisdiction: 'AU', workspace: 'business', sources: [source],
+    fetchImpl: async url => {
+      requests += 1;
+      assert.equal(url, source.url, 'the fixed official programme page must be fetched without query-string fan-out');
+      return {
+        ok: true, status: 200,
+        headers: { get: key => key.toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null },
+        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+      };
+    }
+  });
+  assert.equal(requests, 1, 'the source must be acquired once within its one-page request budget');
+  assert.ok(result.candidates.some(item => item.name === 'Australian Apprenticeships Incentive System'));
+  assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
 });
