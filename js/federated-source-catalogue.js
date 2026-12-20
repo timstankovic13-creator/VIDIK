@@ -42,12 +42,18 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     roles: ['implementation', 'cost-resource', 'programme-delivery-context'],
     evidenceRole: 'historical-transfer-payment-award-and-recipient-context', candidateDiscovery: false, causalEffectEvidence: false,
     accessState: 'public-dataset-documented', accessMethod: 'open-canada-grants-contributions-dataset',
-    discoveryUrl: 'https://search.open.canada.ca/grants/',
+    discoveryUrl: 'https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013',
+    resourceUrl: 'https://open.canada.ca/data/dataset/432527ab-7aac-45b5-81d6-7597107a7013/resource/1d15a62f-5656-49ad-8c88-f40ce689d831/download/grants.csv',
+    schemaUrl: 'https://open.canada.ca/data/recombinant-published-schema/grants.json',
+    dictionaryUrl: 'https://open.canada.ca/data/recombinant-published-dictionary/grants',
     apiRoot: 'https://open.canada.ca/data/en/api/3/action/',
+    resourceFormat: 'csv', resourceSizeBytes: 2458439112, resourceUpdatedAt: '2026-12-04',
+    stableRecordKey: ['ref_number', 'amendment_number'],
+    amountField: 'agreement_value', amountCurrency: 'CAD',
     licence: 'Open Government Licence - Canada',
     reuseStatus: 'Open Government Licence - Canada; attribution and licence exclusions apply',
-    integrationState: 'adapter-not-implemented', ingestionAllowed: false,
-    gate: 'Verify current bulk/API record schema, pagination, stable award identifiers, correction and deletion behavior, recipient privacy exclusions, date and currency normalization before ingestion. Awards establish transfer-payment activity and reported amounts only; never infer programme effectiveness or treat award records as intervention options.'
+    integrationState: 'streaming-adapter-and-data-minimization-review-required', ingestionAllowed: false,
+    gate: 'The official CSV is approximately 2.46 GB. Implement bounded streaming and selective filtering, not whole-file in-memory loading. Preserve ref_number plus amendment_number as the versioned record key; correctly handle amendments and terminations. Normalize agreement_value as CAD. Exclude Business Number and unnecessary recipient identifiers from VIDIK storage; review recipient privacy exclusions. Expected results are intended outcomes, not observed outcomes. Awards establish transfer-payment activity and reported amounts only; never infer programme effectiveness or treat award records as intervention options.'
   },
   {
     candidateId: 'ca-statcan-lode', provider: 'Statistics Canada Linkable Open Data Environment', jurisdiction: 'CA',
