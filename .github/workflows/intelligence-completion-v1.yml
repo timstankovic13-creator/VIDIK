@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, intelligence-completion-v1]
+    branches: [main, intelligence-completion-v1, feat/browser-portfolio-allocation-workbench]
 concurrency:
   group: vidik-intelligence-completion-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
