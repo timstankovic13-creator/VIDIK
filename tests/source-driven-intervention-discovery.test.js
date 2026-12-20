@@ -668,6 +668,12 @@ test('business workforce discovery does not misclassify apprentice as housing', 
   const apprenticeshipDomains = inferWorkspaceDomains(apprenticeshipProblem, 'business');
   assert.ok(apprenticeshipDomains.includes('employment'));
   assert.ok(!apprenticeshipDomains.includes('housing'), 'the substring “rent” inside “apprentice” must not create a housing domain');
+  const apprenticeshipTaxonomy = taxonomyTerms(apprenticeshipProblem, 'business');
+  assert.ok(apprenticeshipTaxonomy.includes('apprenticeship completion support'));
+  assert.ok(apprenticeshipTaxonomy.includes('employer-led apprenticeship mentoring'));
+  const apprenticeshipPlan = buildDiscoveryQueryPlan(apprenticeshipProblem, 'business');
+  assert.ok(apprenticeshipPlan.some(item => /apprenticeship completion support/.test(item.query)));
+  assert.ok(apprenticeshipPlan.some(item => /employer-led apprenticeship mentoring/.test(item.query)));
   const apprenticeshipFamilies = expectedInterventionFamilies(apprenticeshipProblem, 'business');
   assert.ok(apprenticeshipFamilies.includes('employment'));
   assert.ok(!apprenticeshipFamilies.includes('housing'));
