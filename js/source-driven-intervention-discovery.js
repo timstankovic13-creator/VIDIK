@@ -548,7 +548,7 @@ function enterpriseProblemProfile(problem) {
       classes: ['condition based maintenance','predictive maintenance','asset criticality ranking','remote asset monitoring','leak detection','maintenance workforce scheduling','spare parts optimization','risk based asset renewal'] },
     { match: /disaster communications|emergency communications reliability|critical communications.*reliability/,
       classes: ['redundant communications networks','interoperable radio systems','satellite backup communications','mobile emergency communications','resilient power backup','communications continuity exercises','mutual aid communications protocols'] },
-    { match: /adult skills.*completion|adult.*training completion|skills programme completion|skills program completion/,
+    { match: /adult skills.*completion|adult.*training completion|skills programme completion|skills program completion|completion rates.*adult skills/,
       classes: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'] },
     { match: /frontline.*(retention|turnover)|retain.*frontline|employee retention|staff retention/,
       classes: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','internal mobility'] }
