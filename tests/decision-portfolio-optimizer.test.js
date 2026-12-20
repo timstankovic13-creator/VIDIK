@@ -8,13 +8,13 @@ const sources = ['trial-a', 'registry-b'];
 const segment = (resource, effect, low, high, prefix) => ({
   resource, effect, uncertainty: { low, high }, verified: true,
   evidenceIds: [prefix + '-causal', prefix + '-capacity', prefix + '-activity'],
-  sourceIds: sources
+  sourceIds: sources, independenceGroups: ['research-group-a','government-group-b']
 });
 const candidates = [
   { id: 'prevention', name: 'Prevention', status: 'ADMISSIBLE', effectUnit: 'serious incidents avoided', resourceUnit: 'CAD', marginalReturns: [segment(40000, 8, 6, 10, 'p1'), segment(40000, 4, 2, 6, 'p2')] },
   { id: 'outreach', name: 'Targeted outreach', status: 'ADMISSIBLE', effectUnit: 'serious incidents avoided', resourceUnit: 'CAD', marginalReturns: [segment(50000, 15, 12, 18, 'o1'), segment(50000, 5, 3, 7, 'o2')] }
 ];
-const assumptions = { effectsAdditive: true, interactionEvidenceIds: ['interaction-a', 'interaction-b'], interactionSourceIds: ['study-a', 'study-b'] };
+const assumptions = { effectsAdditive: true, interactionEvidenceIds: ['interaction-a', 'interaction-b'], interactionIndependenceGroups: ['research-group-a', 'government-group-b'] };
 
 test('evidence-gated portfolio optimizer allocates budget across candidate tranches without inventing curves', () => {
   const result = evaluatePortfolioAllocation({ budget: { amount: 90000, unit: 'CAD' }, candidates, assumptions });
@@ -41,7 +41,7 @@ test('uncertainty scenarios expose allocation flips instead of hiding sensitivit
 });
 
 test('portfolio fails closed for missing independent evidence or interaction evidence', () => {
-  const invalid = [{ ...candidates[0], marginalReturns: [{ ...candidates[0].marginalReturns[0], sourceIds: ['only-one'] }] }];
+  const invalid = [{ ...candidates[0], marginalReturns: [{ ...candidates[0].marginalReturns[0], sourceIds: ['only-one'], independenceGroups: ['one-group'] }] }];
   const result = evaluatePortfolioAllocation({ budget: { amount: 50000, unit: 'CAD' }, candidates: invalid, assumptions: { effectsAdditive: true, interactionEvidenceIds: [], interactionSourceIds: [] } });
   assert.equal(result.status, 'BLOCKED');
   assert.equal(result.recommendationEligible, false);
