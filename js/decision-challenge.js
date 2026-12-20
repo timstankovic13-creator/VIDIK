@@ -87,13 +87,13 @@ function buildDecisionChallenge({ run = {}, promotion = {}, transfer = {}, opera
 
   const thin = candidates.filter(item => {
     const groups = candidateSourceGroups(item);
-    return groups.length === 1;
+    return groups.length <= 1;
   });
   if (thin.length) {
     challenges.push(challenge(
       'single-source-support', 'warning',
       'Is the apparent support independent, or does it trace back to one source?',
-      `${thin.length} candidate(s) have only one identifiable non-lead evidence source group.`,
+      `${thin.length} candidate(s) have zero or one identifiable non-lead evidence source group.`,
       thin.map(item => item.id)
     ));
   }
