@@ -52,6 +52,8 @@ jobs:
         run: node --test tests/intelligence-completion-evidence-sufficiency.test.js tests/source-driven-evidence-discovery.test.js tests/evidence-promotion-gate.test.js tests/evidence-acquisition-orchestrator.test.js
       - name: Quantitative evidence-to-decision bridge
         run: node tests/decision-quantification-bridge.test.js && node tests/vidik-resource-optimization.test.js && node tests/independent-evidence-parameter-verification.test.js
+      - name: Evidence-gated multi-intervention portfolio allocation
+        run: npm run test:decision-portfolio
       - name: Production intelligence 1-7 certification
         run: node --test tests/production-intelligence-certification.test.js
       - name: Canonical production integration
