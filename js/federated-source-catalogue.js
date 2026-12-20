@@ -48,11 +48,17 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   {
     candidateId: 'ca-business-benefits-finder', provider: 'Innovation, Science and Economic Development Canada', jurisdiction: 'CA',
     roles: ['intervention-universe', 'cost-resource', 'implementation'],
-    evidenceRole: 'human-reviewed-business-program-discovery', candidateDiscovery: 'manual-only', causalEffectEvidence: false,
-    accessState: 'human-discovery-only', accessMethod: 'business-benefits-finder',
-    discoveryUrl: 'https://innovation.canada.ca/', integrationState: 'public-api-not-verified',
+    evidenceRole: 'business-programme-catalogue-lead', candidateDiscovery: 'programme-lead-only', causalEffectEvidence: false,
+    accessState: 'public-download-documented', accessMethod: 'open-canada-xlsx-download',
+    discoveryUrl: 'https://open.canada.ca/data/en/dataset/4e75337e-70d0-4ed7-92d1-3b85192ec6b1',
+    resourceUrl: 'https://open.canada.ca/data/dataset/4e75337e-70d0-4ed7-92d1-3b85192ec6b1/resource/d07f854d-1cac-4f18-b4f4-5b3c4c7ffa21/download/ic_programs_and_services__ic_programmes_et_services_2025_07.xlsx',
+    resourceFormat: 'xlsx', resourceUpdatedAt: '2025-07-17',
+    license: 'Open Government Licence - Canada',
+    reuseStatus: 'Commercial reuse permitted subject to attribution and licence exclusions',
+    attribution: 'Contains information licensed under the Open Government Licence – Canada.',
+    integrationState: 'workbook-schema-and-parser-validation-required',
     ingestionAllowed: false,
-    gate: 'Do not scrape or ingest until a supported API and commercial reuse terms are confirmed.'
+    gate: 'Validate workbook sheets, bilingual field mappings, record identity and current programme status; implement bounded XLSX ingestion with attribution and record provenance before activation. Programme listings are leads only, not causal evidence.'
   },
   {
     candidateId: 'uk-find-a-grant', provider: 'UK Government', jurisdiction: 'UK',
