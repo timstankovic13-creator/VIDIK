@@ -77,7 +77,7 @@ assert.equal(ukApprenticeship.candidateDiscovery, 'opportunity-lead-only');
 assert.equal(ukApprenticeship.causalEffectEvidence, false);
 assert.equal(ukApprenticeship.ingestionAllowed, false, 'DfE API remains gated pending commercial reuse terms');
 assert.match(ukApprenticeship.gate, /vacancy adverts, not a governed programme catalogue/);
-assert.match(ukApprenticeship.gate, /150 requests per five minutes/);
+assert.match(ukApprenticeship.gate, /150 requests per 5 minutes/);
 
 const trainingRegister = byId('au-training-gov-national-register');
 assert.equal(trainingRegister.evidenceRole, 'training-standard-and-provider-catalogue-context');
