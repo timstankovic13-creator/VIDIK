@@ -26,7 +26,7 @@ test('clear decision challenge does not alter recommendation eligibility or impo
   assert.equal(result.recommendationChanged, false);
   assert.equal(result.recommendationEligibilityChanged, false);
   assert.equal(result.effectsImported, false);
-  assert.equal(result.status, 'REVIEW_WARNINGS');
+  assert.equal(result.status, 'MATERIAL_CHALLENGES');
   assert.ok(result.challenges.some(item => item.id === 'candidate-evidence-gaps'));
   assert.ok(result.challenges.some(item => item.id === 'single-source-support'));
 });
