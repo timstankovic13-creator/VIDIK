@@ -620,6 +620,8 @@ const NON_INTERVENTION_ARTIFACT_PATTERNS = [
 function isActionableInterventionTitle(title,notes='',{allowDescriptionSignals=false}={}){
   const titleText=normalizeText(title).toLowerCase(), text=normalizeText(title+' '+notes).toLowerCase(), signalText=allowDescriptionSignals ? text : titleText;
   if(!titleText) return false;
+  // Broad domain labels are not executable delivery mechanisms, even when a workspace taxonomy recognizes the domain.
+  if (/^(digital inclusion|community safety|affordable housing|economic development|workforce development)$/i.test(titleText)) return false;
   // Exact workspace-profile intervention classes are executable interventions even when
   // a shared noun (for example "data") would otherwise trip the artifact guard.
   if (isEnterpriseProfileAlignedTitle(titleText)) return true;
