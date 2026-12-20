@@ -85,14 +85,14 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     discoveryUrl: 'https://www.find-government-grants.service.gov.uk/',
     integrationState: 'third-party-api-not-verified', ingestionAllowed: false,
     gate: 'Obtain an authorized interface and reuse terms before automated ingestion.'
-  }
-  ,{
+  },
+  {
     candidateId: 'au-qld-open-data', provider: 'Queensland Government Open Data Portal', jurisdiction: 'AU',
     roles: ['local-baseline', 'problem-outcome', 'population-equity', 'intervention-universe', 'implementation', 'cost-resource', 'geospatial-context'],
     evidenceRole: 'government-dataset-and-programme-discovery-lead', candidateDiscovery: 'dataset-lead-only', causalEffectEvidence: false,
     accessState: 'public-catalogue-api-documented', accessMethod: 'ckan-action-api',
     discoveryUrl: 'https://www.data.qld.gov.au/about',
-    apiRoot: 'https://www.data.qld.gov.au/api/3/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
+    apiRoot: 'https://www.data.qld.gov.au/api/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
     ingestionAllowed: false, licensePolicy: 'package-level-review-required',
     gate: 'Use CKAN package_search for catalogue discovery only. Validate live API health, dataset-level licence, resource format, update date, geographic coverage and provenance before ingestion. Catalogue results are leads, not intervention effectiveness or causal evidence.'
   },
@@ -102,7 +102,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     evidenceRole: 'government-dataset-and-programme-discovery-lead', candidateDiscovery: 'dataset-lead-only', causalEffectEvidence: false,
     accessState: 'public-catalogue-api-documented', accessMethod: 'ckan-action-api',
     discoveryUrl: 'https://www.data.nsw.gov.au/open-data/learn-about-datansw-open-data-portal',
-    apiRoot: 'https://data.nsw.gov.au/data/api/3/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
+    apiRoot: 'https://data.nsw.gov.au/data/api/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
     ingestionAllowed: false, licensePolicy: 'package-level-review-required',
     gate: 'Use the documented CKAN catalogue API for dataset discovery only. Validate live API health, dataset-level Creative Commons or other reuse terms, resource format, update date, geographic coverage and provenance before ingestion. Exclude datasets without an explicit reusable licence; catalogue results are leads, not causal evidence.'
   }
