@@ -51,5 +51,26 @@ for (const candidate of FEDERATED_SOURCE_CANDIDATES) {
 assert.deepEqual(federatedSourceCandidates({ jurisdiction: 'US', roles: ['problem-outcome'] }).map(item => item.candidateId),
   ['us-epa-envirofacts', 'us-census-qwi'], 'role/jurisdiction filtering must be deterministic');
 
+
+// Federated records must not be mistaken for causal effect evidence or
+// production intervention candidates merely because an API is documented.
+const byId = id => FEDERATED_SOURCE_CANDIDATES.find(item => item.candidateId === id);
+for (const id of ['us-epa-envirofacts', 'us-census-qwi', 'ca-statcan-lode']) {
+  const item = byId(id);
+  assert.equal(item.candidateDiscovery, false, id + ' is contextual/outcome data, not an intervention catalogue');
+  assert.equal(item.causalEffectEvidence, false, id + ' must not be promoted to causal effect evidence');
+}
+const reporter = byId('us-nih-reporter');
+assert.equal(reporter.evidenceRole, 'funded-research-project-lead');
+assert.equal(reporter.candidateDiscovery, 'project-lead-only');
+assert.equal(reporter.causalEffectEvidence, false, 'funded projects are not proof of impact');
+assert.equal(reporter.reuseStatus, 'record-level-review-required');
+const lode = byId('ca-statcan-lode');
+assert.equal(lode.license, 'Open Government Licence - Canada (LODE collection; verify dataset notice)');
+assert.equal(lode.ingestionAllowed, false, 'LODE remains gated until dataset endpoints and notices are verified');
+assert.match(lode.gate, /baseline\/context only/);
+assert.equal(byId('ca-business-benefits-finder').candidateDiscovery, 'manual-only');
+assert.equal(byId('uk-find-a-grant').candidateDiscovery, 'authorized-interface-only');
+
 console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' active sources, ' +
   FEDERATED_SOURCE_CANDIDATES.length + ' gated candidates)');
