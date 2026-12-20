@@ -12,6 +12,9 @@ class FakeNode {
   replaceChildren(...children) { this.children = children; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
 }
+function treeHasText(node, expected) {
+  return node.textContent === expected || node.children.some(child => treeHasText(child, expected));
+}
 function mountWorkbench({ model = '', pool = '90000' } = {}) {
   const ids = ['portfolioModelInput', 'runPortfolioAllocation', 'portfolioStatus', 'portfolioResults', 'pool', 'portfolioCurrency'];
   const elements = Object.fromEntries(ids.map(id => [id, new FakeNode(id)]));
@@ -46,9 +49,9 @@ test('portfolio workbench executes the optimizer and renders point, downside and
   const app = mountWorkbench({ model: JSON.stringify(validModel) });
   app.click();
   assert.match(app.elements.portfolioStatus.textContent, /All three scenarios agree/i);
-  assert.ok(app.elements.portfolioResults.children.some(child => child.textContent === 'Expected / point estimate'));
-  assert.ok(app.elements.portfolioResults.children.some(child => child.textContent === 'Downside case'));
-  assert.ok(app.elements.portfolioResults.children.some(child => child.textContent === 'Upside case'));
+  assert.ok(treeHasText(app.elements.portfolioResults, 'Expected / point estimate'));
+  assert.ok(treeHasText(app.elements.portfolioResults, 'Downside case'));
+  assert.ok(treeHasText(app.elements.portfolioResults, 'Upside case'));
   assert.ok(app.elements.portfolioResults.children.some(child => /does not independently verify supplied evidence/.test(child.textContent)));
 });
 
