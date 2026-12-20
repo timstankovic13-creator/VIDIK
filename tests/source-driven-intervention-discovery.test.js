@@ -1885,6 +1885,6 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
     }
   });
   assert.equal(requests, 1, 'the source must be acquired once within its one-page request budget');
-  assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'));
+  assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'), JSON.stringify({ rawCandidateCount: result.rawCandidateCount, sourcesSelected: result.sourcesSelected, sourceSearches: result.sourceSearches }));
   assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
 });
