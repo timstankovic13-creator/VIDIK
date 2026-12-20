@@ -27,11 +27,13 @@ const semanticScholar = SOURCE_REGISTRY.find(source => source.sourceId === 'sema
 const openAire = SOURCE_REGISTRY.find(source => source.sourceId === 'openaire-graph');
 const crossref = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');
 assert.equal(openAire.requestIntervalMs, 60000, 'unauthenticated OpenAIRE must obey its 60/hour limit');
-assert.match(openAire.url, /\/graph\/v4\/research-products$/, 'OpenAIRE must use the stable Graph v3 search endpoint');
+assert.match(openAire.url, /\/graph\/v4\/research-products$/, 'OpenAIRE must use the documented Graph v4 research-products endpoint (currently beta)');
 const europePmc = SOURCE_REGISTRY.find(source => source.sourceId === 'europe-pmc');
 assert.ok(europePmc, 'Europe PMC must remain available as a free biomedical literature aggregator');
 assert.equal(europePmc.requestIntervalMs, 1000, 'Europe PMC public requests must be paced conservatively');
-assert.match(openAire.license, /CC-BY.*attribution/i);
+assert.match(openAire.license, /CC-BY.*reuse\/redistribution permitted with attribution/i);
+assert.match(openAire.license, /verify underlying record terms/i);
+assert.match(openAire.license, /article PDFs require separate rights/i);
 assert.match(crossref.license, /CC0.*abstracts remain/i);
 assert.ok(semanticScholar, 'Semantic Scholar adapter should remain documented for future licensed use');
 assert.equal(semanticScholar.enabled, false, 'default non-commercial API terms must not enter VIDIK production discovery');
