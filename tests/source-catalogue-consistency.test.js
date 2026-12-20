@@ -8,7 +8,6 @@ const { FEDERATED_SOURCE_CANDIDATES, federatedSourceCandidates } = require('../j
 
 const migrationPaths = [
   path.join(__dirname, '..', 'infra/postgres/003_source_catalogue_snapshots.sql'),
-  path.join(__dirname, '..', 'infra/postgres/004_semantic_scholar_source.sql'),
   path.join(__dirname, '..', 'infra/postgres/005_research_provider_licensing.sql'),
   path.join(__dirname, '..', 'infra/postgres/006_au_dewr_apprenticeship_source.sql')
 ];
