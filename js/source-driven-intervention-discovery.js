@@ -1119,7 +1119,7 @@ function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'busi
     try { referenceUrls.push({ label, url: new URL(match[1], source.url).toString() }); } catch (_) {}
   }
   const baseDiscoveryText = 'The Australian Government delivers targeted support to Australian Apprentices and their employers. The Australian Apprenticeships Incentive System provides financial and non-financial support to increase commencements and completions, with support focused on priority occupations.';
-  const providerNetworkPresent = /\\bapprentice connect australia providers?\\b/i.test(normalized) &&
+  const providerNetworkPresent = /\bapprentice connect australia providers?\b/i.test(normalized) &&
     /support employers and apprentices throughout their journey/i.test(normalized);
   const candidates = [{
     // Problem-aligned label; retain the exact official programme name separately.
