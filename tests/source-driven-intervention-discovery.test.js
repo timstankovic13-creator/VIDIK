@@ -1958,3 +1958,19 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
   assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'), JSON.stringify({ rawCandidateCount: result.rawCandidateCount, sourcesSelected: result.sourcesSelected, sourceSearches: result.sourceSearches }));
   assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
 });
+
+
+test('provider load diagnostics aggregate attempts across source IDs sharing one host', async () => {
+  const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+  const first = { ...SOURCE, sourceId: 'shared-host-source-a', queryLimit: 1 };
+  const second = { ...SOURCE, sourceId: 'shared-host-source-b', queryLimit: 1 };
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'reduce violent crime', jurisdiction: 'CA', sources: [first, second],
+    fetchImpl: async () => mockResponse({ result: { results: [] } })
+  });
+  const hostLoad = result.providerLoad.find(item => item.host === new URL(SOURCE.url).hostname);
+  assert.ok(hostLoad, 'shared provider host must be reported');
+  assert.deepEqual(hostLoad.sourceIds, ['shared-host-source-a', 'shared-host-source-b']);
+  assert.equal(hostLoad.queryAttempts, 2, 'aggregate count must include both source IDs');
+  assert.equal(hostLoad.failedAttempts, 0);
+});
