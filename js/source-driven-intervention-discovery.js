@@ -1091,8 +1091,8 @@ function recordExtractionDiagnostics(diagnostics, extracted, reason) {
 function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'business', diagnostics = null) {
   const raw = String(html || '');
   const text = raw
-    .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
@@ -1100,21 +1100,21 @@ function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'busi
     .replace(/&#39;|&#x27;/gi, "'")
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
   const normalized = text.toLowerCase();
-  const apprenticeshipProblem = /\\b(apprentice|apprenticeship|trainee|training completion)\\b/i.test(String(problem || ''));
+  const apprenticeshipProblem = /\b(apprentice|apprenticeship|trainee|training completion)\b/i.test(String(problem || ''));
   const currentSystemVerified =
-    /\\baustralian apprenticeships incentive system\\b/i.test(normalized) &&
-    /\\bfinancial and non[- ]financial support\\b/i.test(normalized) &&
-    /\\bincrease commencements and completions\\b/i.test(normalized);
+    /\baustralian apprenticeships incentive system\b/i.test(normalized) &&
+    /\bfinancial and non[- ]financial support\b/i.test(normalized) &&
+    /\bincrease commencements and completions\b/i.test(normalized);
   if (!apprenticeshipProblem || !currentSystemVerified) {
     recordExtractionDiagnostics(diagnostics, [], 'current-apprenticeship-programme-contract-not-found');
     return [];
   }
   const referenceUrls = [];
-  for (const match of raw.matchAll(/<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)) {
-    const label = match[2].replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+  for (const match of raw.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const label = match[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     if (!/guidelines|priority list/i.test(label)) continue;
     try { referenceUrls.push({ label, url: new URL(match[1], source.url).toString() }); } catch (_) {}
   }
@@ -1125,7 +1125,7 @@ function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'busi
     id: 'source:' + source.sourceId + ':aais',
     familyText: 'apprenticeship employment training completion',
   }];
-  if (/\\bapprentice connect australia providers?\\b/i.test(normalized) &&
+  if (/\bapprentice connect australia providers?\b/i.test(normalized) &&
       /support employers and apprentices throughout their journey/i.test(normalized)) {
     candidates.push({
       name: 'Apprentice Connect Australia Provider support services',
@@ -1579,7 +1579,7 @@ function buildCrossrefInterventionFallbackQueries(problem, workspace = 'municipa
 }
 function canonicalSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceMatchesJurisdiction(source, jurisdiction) { const canonical = canonicalSource(source); if (!canonical || source.enabled === false || canonical.enabled === false) return false; if (source.jurisdiction !== canonical.jurisdiction) return false; return !jurisdiction || canonical.jurisdiction === jurisdiction || canonical.jurisdiction === 'international' || (jurisdiction === 'AU' && ['ACT','NSW','NT','QLD','SA','TAS','VIC','WA'].includes(canonical.jurisdiction)); }
-function selectInterventionSources({ problem, jurisdiction = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => source.enabled !== false && (CKAN_SOURCE_IDS.has(source.sourceId) || DATA_GOV_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId) || (DEWR_SOURCE_IDS.has(source.sourceId) && /\\b(apprentice|apprenticeship|trainee|training completion)\\b/i.test(normalizedProblem)) || (FEMA_SOURCE_IDS.has(source.sourceId) && /flood|stormwater|coastal|inundation/i.test(normalizedProblem))) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const unmatched = eligible.filter(source => !matched.includes(source)); return [...matched, ...unmatched]; }
+function selectInterventionSources({ problem, jurisdiction = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => source.enabled !== false && (CKAN_SOURCE_IDS.has(source.sourceId) || DATA_GOV_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId) || (DEWR_SOURCE_IDS.has(source.sourceId) && /\b(apprentice|apprenticeship|trainee|training completion)\b/i.test(normalizedProblem)) || (FEMA_SOURCE_IDS.has(source.sourceId) && /flood|stormwater|coastal|inundation/i.test(normalizedProblem))) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const unmatched = eligible.filter(source => !matched.includes(source)); return [...matched, ...unmatched]; }
 function buildApplicabilityAudit({ problem, jurisdiction = null, suppliedSources = null } = {}) { const normalizedProblem = String(problem || '').toLowerCase(); const terms = normalizedProblem.split(/[^a-z0-9-]+/).filter(Boolean); const eligible = SOURCE_REGISTRY.filter(source => source.enabled !== false && (CKAN_SOURCE_IDS.has(source.sourceId) || DATA_GOV_SOURCE_IDS.has(source.sourceId) || GOVUK_SOURCE_IDS.has(source.sourceId) || (FEMA_SOURCE_IDS.has(source.sourceId) && /flood|stormwater|coastal|inundation/i.test(normalizedProblem))) && sourceMatchesJurisdiction(source, jurisdiction)); const matched = eligible.filter(source => source.discoveryTags.some(tag => terms.includes(String(tag).toLowerCase()) || normalizedProblem.includes(String(tag).toLowerCase()))); const rejectedSuppliedSources = Array.isArray(suppliedSources) && jurisdiction ? suppliedSources.filter(source => !sourceMatchesJurisdiction(source, jurisdiction)).map(source => ({ sourceId: source.sourceId, jurisdiction: source.jurisdiction, canonicalJurisdiction: canonicalSource(source)?.jurisdiction || null, reason: source.enabled === false ? 'source-disabled' : (canonicalSource(source) ? 'jurisdiction-mismatch' : 'unregistered-source') })) : []; return { problem, jurisdiction, eligibleSources: eligible.map(source => source.sourceId), matchedSources: matched.map(source => source.sourceId), rejectedSuppliedSources, fallbackUsed: matched.length === 0 && eligible.length > 0, decision: matched.length ? 'tag-matched' : (eligible.length ? 'broad-fallback' : 'no-eligible-source'), consideredCount: eligible.length }; }
 function deduplicateInterventionLeads(leads = []) { const groups = new Map(); for (const lead of leads) { const key = lead.canonicalName || normalizeInterventionName(lead.name); if (!key) continue; const existing = groups.get(key); if (!existing) { groups.set(key, { ...lead, id: `universe:${sha256(key).slice(0, 16)}`, sourceIds: [lead.discovery?.source].filter(Boolean), sourceCount: 1, sourceProvenance: lead.discovery?.provenance || [], interventionFamily: lead.interventionFamily || ['other'] }); continue; } existing.sourceIds = [...new Set([...existing.sourceIds, lead.discovery?.source].filter(Boolean))]; existing.sourceCount = existing.sourceIds.length; existing.sourceProvenance = [...existing.sourceProvenance, ...(lead.discovery?.provenance || [])]; existing.interventionFamily = [...new Set([...existing.interventionFamily, ...(lead.interventionFamily || [])])]; existing.discovery = { ...existing.discovery, corroboratedBySources: existing.sourceIds.length, leadOnly: true, effectsImported: false, discoveryOnly: true }; } return [...groups.values()]; }
 function buildInterventionUniverseAssessment({ problem, jurisdiction = null, sourceSearches = [], candidates = [], requestedSourceCount = 0 } = {}) { const usable = sourceSearches.filter(search => search.status !== 'search-failed'); const failed = sourceSearches.filter(search => search.status === 'search-failed'); const deduped = deduplicateInterventionLeads(candidates); const families = [...new Set(deduped.flatMap(candidate => candidate.interventionFamily || ['other']))]; const coverage = requestedSourceCount > 0 ? usable.length / requestedSourceCount : 0; const evidenceReadyLeads = deduped.filter(candidate => candidate.requiredEvidence?.length).length; return { problem, jurisdiction, sourcesAttempted: sourceSearches.length, usableSources: usable.length, failedSources: failed.length, sourceCoverageRatio: coverage, rawCandidateCount: candidates.length, uniqueCandidateCount: deduped.length, interventionFamilies: families, evidenceRequirementsAttached: evidenceReadyLeads === deduped.length, discoveryComplete: sourceSearches.length > 0 && failed.length === 0 && deduped.length > 0, recommendationEligible: false, stoppingReason: sourceSearches.length === 0 ? 'no-source-searches' : failed.length === sourceSearches.length ? 'all-sources-failed' : deduped.length === 0 ? 'no-intervention-candidates' : failed.length ? 'partial-source-failure' : 'candidate-universe-discovered' }; }
