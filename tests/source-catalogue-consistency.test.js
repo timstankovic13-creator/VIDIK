@@ -105,7 +105,7 @@ for (const id of ['au-qld-open-data', 'au-nsw-data-nsw']) {
   assert.equal(item.causalEffectEvidence, false);
   assert.equal(item.ingestionAllowed, false, id + ' must remain gated pending live health and record-level licence validation');
   assert.equal(item.licensePolicy, 'package-level-review-required');
-  assert.match(item.apiRoot, /\/api\/3\/action\/$/);
+  assert.match(item.apiRoot, /\/api\/action\/$/);
 }
 const businessBenefits = byId('ca-business-benefits-finder');
 assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');
