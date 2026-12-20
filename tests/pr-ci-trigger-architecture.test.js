@@ -6,10 +6,11 @@ const assert = require('node:assert/strict');
 const workflowDir = path.join(process.cwd(), '.github', 'workflows');
 const canonicalPrWorkflows = new Set([
   'intelligence-completion-v1.yml',
-  'pr-ci-orchestrator.yml'
+  'pr-ci-orchestrator.yml',
+  'independent-generalization-60.yml'
 ]);
 
-test('PR CI trigger architecture allows only canonical gates and orchestrator; expensive batteries remain manual-only', () => {
+test('PR CI trigger architecture allows canonical gates plus only the scoped independent 60-case benchmark', () => {
   const files = fs.readdirSync(workflowDir).filter((name) => name.endsWith('.yml'));
   const offenders = [];
 
@@ -21,9 +22,27 @@ test('PR CI trigger architecture allows only canonical gates and orchestrator; e
     }
   }
 
-  assert.deepEqual(offenders, [], `duplicate PR-triggered workflows remain: ${offenders.join(', ')}`);
-});
+  assert.deepEqual(offenders, [], 'unapproved PR-triggered workflows remain: ' + offenders.join(', '));
 
+  const benchmark = fs.readFileSync(path.join(workflowDir, 'independent-generalization-60.yml'), 'utf8');
+  assert.match(benchmark, /pull_request:\s*\n\s+branches:\s*\n\s+- main/);
+  assert.match(benchmark, /pull_request:[\s\S]*?paths:\s*\n(?:\s+- [^\n]+\n)+/);
+  assert.match(benchmark, /cancel-in-progress:\s*false/, 'the frozen benchmark must not cancel an in-flight run');
+  for (const requiredPath of [
+    'js/data-acquisition.js',
+    'js/source-driven-intervention-discovery.js',
+    'js/source-driven-evidence-discovery.js',
+    'js/source-registry.js',
+    'js/source-license-policy.js',
+    'tests/independent-generalization-60.test.js',
+    'tests/discovery-quality-60-baseline.test.js',
+    'tests/source-driven-intervention-discovery.test.js',
+    'tests/source-driven-evidence-discovery.test.js',
+    'tests/data-acquisition.test.js'
+  ]) {
+    assert.ok(benchmark.includes('      - ' + requiredPath), 'benchmark PR trigger must remain limited to ' + requiredPath);
+  }
+});
 
 test('Insight Quality fast contracts gate PR checks while live 100-problem capture remains an explicit benchmark lane', () => {
   const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
