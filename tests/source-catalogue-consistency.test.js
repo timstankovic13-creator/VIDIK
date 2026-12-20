@@ -120,6 +120,18 @@ assert.match(austender.gate, /amendment/i);
 assert.match(austender.gate, /response-level licence/i);
 assert.match(austender.gate, /not intervention effectiveness/i);
 
+
+const austenderRuntime = SOURCE_REGISTRY.find(item => item.sourceId === 'au-austender-ocds');
+assert.ok(austenderRuntime, 'AusTender already exists in the runtime source registry; do not duplicate it as a discovery-only lead');
+assert.equal(austenderRuntime.jurisdiction, 'AU');
+assert.equal(austenderRuntime.domain, 'cost-resource');
+assert.equal(austenderRuntime.accessMethod, 'ocds-rest-api');
+assert.equal(austenderRuntime.url, 'https://api.tenders.gov.au/ocds/');
+assert.equal(austenderRuntime.license, 'CC BY 3.0 AU (Approach to Market materials excluded)');
+assert.equal(austenderRuntime.requestIntervalMs, 2000);
+assert.equal(austenderRuntime.queryTemplates.maxWindowDays, 1, 'AusTender date searches must remain bounded to one-day windows');
+assert.deepEqual(austenderRuntime.queryTemplates.dateSearchFields, ['contractPublished', 'contractStart', 'contractEnd', 'contractLastModified']);
+
 const businessBenefits = byId('ca-business-benefits-finder');
 assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');
 assert.equal(businessBenefits.causalEffectEvidence, false);
