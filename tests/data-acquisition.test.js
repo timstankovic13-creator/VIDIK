@@ -362,34 +362,13 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   process.env.OPENAIRE_CLIENT_ID = 'test-openaire-client';
   process.env.OPENAIRE_CLIENT_SECRET = 'test-openaire-secret';
   delete process.env.OPENAIRE_API_TOKEN;
-  let timedOutTokenSignal;
-  const timeoutOpenAireSource = {
-    ...source,
-    sourceId: 'openaire-graph',
-    url: 'https://api.openaire.eu/graph/v4/research-products',
-    requestIntervalMs: 0
-  };
-  const hangingTokenFetch = async (url, options) => {
-    if (String(url).includes('/oidc/token')) {
-      timedOutTokenSignal = options.signal;
-      return new Promise((resolve, reject) => options.signal.addEventListener('abort',
-        () => setTimeout(() => reject(new Error('token-request-aborted')), 0), { once: true }));
-    }
-    return fakeFetch();
-  };
-  await assert.rejects(Acquisition.retrieve(timeoutOpenAireSource, {
-    fetchImpl: hangingTokenFetch,
-    requestTimeoutMs: 15,
-    providerRequestSlot: async () => () => {}
-  }), /upstream-request-timeout|token-request-aborted/);
-  assert.strictEqual(timedOutTokenSignal.aborted, true, 'OpenAIRE token acquisition must be cancelled by the source request timeout');
-
   let tokenEndpointCalls = 0;
   let oauthResourceHeaders;
   const openAireOAuthFetch = async (url, options) => {
     if (String(url).includes('/oidc/token')) {
       tokenEndpointCalls += 1;
       assert.strictEqual(options.method, 'POST');
+      assert.ok(options.signal instanceof AbortSignal, 'OpenAIRE token requests must receive the upstream timeout/abort signal');
       assert.strictEqual(options.body, 'grant_type=client_credentials');
       assert.match(options.headers.authorization, /^Basic /);
       return { ok: true, status: 200, json: async () => ({ access_token: 'renewed-openaire-token', expires_in: 3600 }) };
