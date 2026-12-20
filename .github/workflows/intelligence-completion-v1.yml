@@ -64,6 +64,8 @@ jobs:
         run: node tests/production-boundary-hardening.test.js
       - name: Core discovery regression
         run: node tests/decision-discovery-execution.test.js && node tests/decision-discovery-orchestrator.test.js
+      - name: Independent decision challenger and production artifact integration
+        run: npm run test:decision-challenge
       - name: Flagship open-world decision validation
         run: node --test tests/flagship-open-world-decision.test.js
       - name: Full scope regression
