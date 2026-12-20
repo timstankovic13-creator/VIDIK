@@ -17,7 +17,29 @@ function buildDiscoveryQueries({ problem, geography, workspace = 'municipal' } =
   // municipal-only four-query path bypassed recall, class, taxonomy and mechanism
   // expansion, making arbitrary municipal problems materially less discoverable.
   const plan=buildDiscoveryQueryPlan(problem,workspace,20);
-  const generated=plan.map(item=>[item.query,place].filter(Boolean).join(' '));
+  // Select across query layers before filling remaining capacity. A flat slice
+  // starves later lanes (notably business implementation) even though the
+  // planner generated them correctly. Preserve the ten-request source bound,
+  // but make the bounded set representative of the available discovery lanes.
+  const byLayer=new Map();
+  for(const item of plan){
+    const query=[item.query,place].filter(Boolean).join(' ');
+    if(!query)continue;
+    if(!byLayer.has(item.queryLayer))byLayer.set(item.queryLayer,[]);
+    byLayer.get(item.queryLayer).push(query);
+  }
+  const generated=[],seen=new Set();
+  const layers=[...byLayer.values()];
+  for(let offset=0;generated.length<8;offset++){
+    let added=false;
+    for(const lane of layers){
+      const query=lane[offset];
+      if(!query||seen.has(query))continue;
+      generated.push(query);seen.add(query);added=true;
+      if(generated.length>=8)break;
+    }
+    if(!added)break;
+  }
   return [...new Set([...baseQueries,...generated].filter(Boolean))].slice(0,10);
 }
 function buildEvidenceAcquisitionTasks({ problem, geography, candidates = [] } = {}) { if(!problem||!geography) throw new Error('evidence-acquisition-task-context-required'); const tasks=[]; for(const candidate of candidates) for(const evidenceType of candidate.missingEvidence||[]){const domain=evidenceType==='causal'?'causal-evidence':evidenceType==='implementation'?'implementation':evidenceType==='cost'?'cost-resource':evidenceType==='equity'?'population-equity':evidenceType==='safety'?'constraints-feasibility':'intervention-universe'; tasks.push({id:`ACQ-${candidate.id}-${evidenceType}`,candidateId:candidate.id,evidenceType,domain,geography,problem,status:'OPEN',priority:evidenceType==='causal'?'critical':'required',query:`${candidate.id} ${problem} ${geography} ${evidenceType} evidence`});} return tasks; }
