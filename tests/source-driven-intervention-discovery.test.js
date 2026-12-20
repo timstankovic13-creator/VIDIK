@@ -875,6 +875,43 @@ test('nonmunicipal workspaces expose distinct intervention coverage rather than 
   assert.ok(enterprise.some(term => /zero trust|multi factor authentication|endpoint detection/i.test(term)));
 });
 
+test('business and enterprise operational profiles cover cross-industry intervention mechanisms', () => {
+  const { taxonomyTerms, missingInterventionClassSearchQueries } = require('../js/source-driven-intervention-discovery');
+  const cases = [
+    ['reduce food distribution spoilage', 'business', 'cold chain monitoring'],
+    ['reduce retailer delivery emissions', 'business', 'electric delivery vehicles'],
+    ['retain frontline public works employees', 'business', 'frontline employee retention'],
+    ['improve adult skills programme completion', 'business', 'adult learner persistence'],
+    ['reduce regional water utility maintenance downtime', 'enterprise', 'condition based maintenance'],
+    ['improve local disaster communications reliability', 'enterprise', 'redundant communications networks'],
+    ['improve adult skills programme completion', 'enterprise', 'adult learner persistence'],
+    ['retain frontline public works employees', 'enterprise', 'frontline employee retention']
+  ];
+  for (const [problem, workspace, expectedMechanism] of cases) {
+    const terms = taxonomyTerms(problem, workspace);
+    assert.ok(terms.includes(expectedMechanism), `${workspace} profile missing ${expectedMechanism} for: ${problem}`);
+    const searches = missingInterventionClassSearchQueries(problem, workspace, []);
+    assert.ok(searches.some(query => query.toLowerCase().includes(expectedMechanism)), `bounded retrieval plan omitted ${expectedMechanism} for: ${problem}`);
+  }
+});
+
+test('business mechanism profiles retain bounded query volume', () => {
+  const { missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE } = require('../js/source-driven-intervention-discovery');
+  const problems = [
+    ['reduce food distribution spoilage', 'business'],
+    ['reduce retailer delivery emissions', 'business'],
+    ['retain frontline public works employees', 'business'],
+    ['improve adult skills programme completion', 'business'],
+    ['reduce regional water utility maintenance downtime', 'enterprise'],
+    ['improve local disaster communications reliability', 'enterprise']
+  ];
+  for (const [problem, workspace] of problems) {
+    const queries = missingInterventionClassSearchQueries(problem, workspace, []);
+    assert.ok(queries.length > 0, `no mechanism queries generated for: ${problem}`);
+    assert.ok(queries.length <= 8 && queries.length <= DISCOVERY_MAX_QUERIES_PER_SOURCE, `profile exceeded bounded discovery for: ${problem}`);
+  }
+});
+
 test('class-level missing-option expansion is bounded and source-backed', async () => {
   const { discoverSourceDrivenInterventions, DISCOVERY_MAX_QUERIES_PER_SOURCE } = require('../js/source-driven-intervention-discovery');
   const seen = [];
