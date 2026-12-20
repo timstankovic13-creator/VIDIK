@@ -22,7 +22,7 @@ test('PR CI trigger architecture allows canonical gates plus only the scoped ind
     }
   }
 
-  assert.deepEqual(offenders, [], \`unapproved PR-triggered workflows remain: \${offenders.join(', ')}\`);
+  assert.deepEqual(offenders, [], 'unapproved PR-triggered workflows remain: ' + offenders.join(', '));
 
   const benchmark = fs.readFileSync(path.join(workflowDir, 'independent-generalization-60.yml'), 'utf8');
   assert.match(benchmark, /pull_request:\s*\n\s+branches:\s*\n\s+- main/);
@@ -40,7 +40,7 @@ test('PR CI trigger architecture allows canonical gates plus only the scoped ind
     'tests/source-driven-evidence-discovery.test.js',
     'tests/data-acquisition.test.js'
   ]) {
-    assert.ok(benchmark.includes(\`      - \${requiredPath}\`), \`benchmark PR trigger must remain limited to \${requiredPath}\`);
+    assert.ok(benchmark.includes('      - ' + requiredPath), 'benchmark PR trigger must remain limited to ' + requiredPath);
   }
 });
 
