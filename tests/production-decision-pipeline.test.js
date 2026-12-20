@@ -35,6 +35,9 @@ test('Engine 3: the existing artifact store remains the persistence and integrit
   assert.ok(result.artifact.integrity.contentHash);
   assert.equal(require('../js/decision-artifact-store').verifyArtifact(result.artifact).ok, true);
   assert.ok(result.pipelineHash);
+  assert.equal(result.challenge.schemaVersion, 'vidik.decision-challenge.v1');
+  assert.equal(result.artifact.decision.decisionChallenge.challengeHash, result.challenge.challengeHash);
+  assert.equal(result.artifact.governance.decisionChallenge.recommendationEligibilityChanged, false);
 });
 
 test('Engine 4: outcome review anchors to the immutable decision hash and cannot rewrite history', () => {
