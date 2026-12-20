@@ -2,6 +2,21 @@ name: VIDIK Independent 60-Problem Generalization
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/independent-generalization-60.yml
+      - js/data-acquisition.js
+      - js/source-driven-intervention-discovery.js
+      - js/source-driven-evidence-discovery.js
+      - js/source-registry.js
+      - js/source-license-policy.js
+      - tests/independent-generalization-60.test.js
+      - tests/discovery-quality-60-baseline.test.js
+      - tests/source-driven-intervention-discovery.test.js
+      - tests/source-driven-evidence-discovery.test.js
+      - tests/data-acquisition.test.js
   push:
     branches:
       - main
