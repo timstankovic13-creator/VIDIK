@@ -2146,3 +2146,24 @@ test('provider load diagnostics aggregate attempts across source IDs sharing one
   assert.equal(hostLoad.queryAttempts, 2, 'aggregate count must include both source IDs');
   assert.equal(hostLoad.failedAttempts, 0);
 });
+
+
+test('problem-specific climate terms survive initial class expansion and missing-family retry', () => {
+  const { missingFamilySearchQueries } = require('../js/source-driven-intervention-discovery');
+  const cases = [
+    ['reduce basement flooding in older neighbourhoods', 'stormwater management', 'drainage improvement'],
+    ['reduce extreme heat illness', 'cooling centre', 'home cooling'],
+    ['reduce wildfire smoke exposure', 'wildfire smoke mitigation', 'smoke filtration'],
+    ['reduce wildfire evacuation barriers', 'wildfire evacuation support', 'emergency transportation']
+  ];
+  for (const [problem, first, second] of cases) {
+    const initialClassQueries = buildDiscoveryQueryPlan(problem, 'municipal')
+      .filter(item => item.queryLayer === 'legacy-class-expansion')
+      .map(item => item.query.toLowerCase());
+    assert.ok(initialClassQueries.some(query => query.endsWith(first)), problem + ': initial class lane must prioritize ' + first);
+    assert.ok(initialClassQueries.some(query => query.endsWith(second)), problem + ': initial class lane must retain ' + second);
+    const retryQueries = missingFamilySearchQueries(problem, 'municipal', []);
+    assert.ok(retryQueries.some(query => query.endsWith(first)), problem + ': missing-family retry must use ' + first);
+    assert.ok(retryQueries.some(query => query.endsWith(second)), problem + ': missing-family retry must use ' + second);
+  }
+});
