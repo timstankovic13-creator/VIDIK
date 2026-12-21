@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - integration/discovery-acquisition-relevance-60
 
 permissions:
   contents: read
