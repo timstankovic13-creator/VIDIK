@@ -271,6 +271,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
           topCandidates:candidates.slice(0,5).map(x=>x.name),
           candidateQualityDefects:candidates.filter(x=>!isActionableInterventionTitle(x.name,x.discoveryText)).length
         };
+        console.log('VIDIK_INDEPENDENT_60_CASE=' + JSON.stringify(result));
       });
     return result || {
       index:index+1,workspace,jurisdiction,problem,grade:'NO-RESULT',
