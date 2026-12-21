@@ -1232,6 +1232,11 @@ test('customer churn discovery explicitly searches economic-support mechanisms w
     assert.ok(classes.includes(term), 'customer churn profile must retain expected class: ' + term);
   }
 
+  for (const term of expectedClasses) {
+    assert.ok(mod.inferInterventionFamily(term).includes('economic-support'),
+      'customer churn mechanism must classify into economic-support: ' + term);
+  }
+
   const classQueries = mod.missingInterventionClassSearchQueries(problem, 'business', []);
   for (const term of expectedClasses.slice(0, 6)) {
     assert.ok(classQueries.some(query => query.endsWith(term)), 'bounded class search omitted: ' + term);
