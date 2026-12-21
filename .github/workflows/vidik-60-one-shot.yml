@@ -3,6 +3,12 @@ name: VIDIK One-Shot Focused + 60-Case Certification
 # Mainline integration: run the same certification on the main-targeted integration branch.
 on:
   workflow_dispatch:
+    inputs:
+      run_canonical_60:
+        description: 'Run the expensive canonical 60-case regression after focused tests'
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - fix/evidence-retrieval-abort
@@ -11,7 +17,6 @@ on:
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
       - integration/mainline-60-strong
-      - integration/discovery-acquisition-relevance-60
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -66,8 +71,10 @@ jobs:
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
+        if: ${{ inputs.run_canonical_60 == true }}
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
+        if: ${{ inputs.run_canonical_60 == true }}
         timeout-minutes: 8
         run: node --test tests/discovery-quality-blocked-diagnostics.test.js

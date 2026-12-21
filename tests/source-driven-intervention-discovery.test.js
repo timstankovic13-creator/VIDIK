@@ -2296,3 +2296,51 @@ test('Crossref fallback specializes broad families to the actual problem instead
     for (const term of excluded) assert.ok(!queries.includes(term), problem + ': unrelated query leaked into fallback: ' + term);
   }
 });
+
+test('independent-60 recovery vocabulary targets blocked intervention profiles without bypassing relevance gates', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const fixtures = [
+    ['shorten ambulance offload delays at hospitals', 'ambulance offload reduction'],
+    ['reduce damp and mould in social housing', 'damp mould remediation'],
+    ['reduce missed outpatient appointments', 'outpatient appointment reminders'],
+    ['improve cyber incident recovery time for local agencies', 'cyber incident response'],
+    ['improve support for unpaid family caregivers', 'caregiver respite services'],
+    ['identify effective strategies for reducing road deaths on regional highways', 'regional road safety engineering']
+  ];
+  for (const [problem, expected] of fixtures) {
+    const plan = mod.buildDiscoveryQueryPlan(problem, 'municipal');
+    assert.ok(plan.some(item => item.query.toLowerCase().includes(expected)), 'missing targeted recovery query for ' + problem);
+  }
+  assert.deepEqual(mod.problemRecoverySearchTerms('reduce unrelated issue'), []);
+});
+
+test('Crossref repeated exact queries share one in-flight retrieval and cache successful responses', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works?query.bibliographic=shared+query&rows=20' };
+  let fetchCalls = 0, slotAcquisitions = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1; await new Promise(resolve => setTimeout(resolve, 15));
+    return mockResponse({ message: { items: [{ DOI: '10.5555/shared', title: ['Shared query result'] }] } });
+  };
+  const providerRequestSlot = async () => { slotAcquisitions += 1; return () => {}; };
+  const [first, second] = await Promise.all([
+    mod.retrieveCrossrefWithReuse(source, { fetchImpl, providerRequestSlot, sleep: async () => {} }),
+    mod.retrieveCrossrefWithReuse(source, { fetchImpl, providerRequestSlot, sleep: async () => {} })
+  ]);
+  assert.equal(fetchCalls, 1, 'identical in-flight Crossref requests should be coalesced');
+  assert.equal(slotAcquisitions, 1, 'coalesced requests should consume one provider queue slot');
+  assert.equal(first.snapshot.bytes.length, second.snapshot.bytes.length);
+  assert.equal([first.sharedRequest, second.sharedRequest].filter(Boolean).length, 1);
+  const third = await mod.retrieveCrossrefWithReuse(source, { fetchImpl, providerRequestSlot, sleep: async () => {} });
+  assert.equal(fetchCalls, 1, 'a successful response should be reused during the bounded cache window');
+  assert.equal(third.cacheHit, true);
+});
+
+test('provider quota exhaustion is distinguished from ordinary transient rate limiting', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const quota = mod.classifyDiscoveryFailure({ message: 'upstream-http:429', status: 429, providerReason: 'Daily API budget exhausted' });
+  assert.deepEqual(quota, { class: 'provider-quota-exhausted', stage: 'provider-budget', terminal: true });
+  const throttled = mod.classifyDiscoveryFailure({ message: 'upstream-http:429', status: 429, providerReason: 'Too many requests', retryAfterMs: 2000 });
+  assert.equal(throttled.class, 'rate-limited');
+  assert.equal(throttled.terminal, false);
+});

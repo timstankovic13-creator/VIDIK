@@ -157,6 +157,8 @@ function summarizeSourceDiagnostics(discovery) {
       recordsConsidered: attempt.recordsConsidered || 0,
       licenseRejectedRecords: attempt.licenseRejectedRecords || 0,
       failureReason: attempt.failureReason || null,
+      cacheHit: attempt.cacheHit || false,
+      sharedRequest: attempt.sharedRequest || false,
       failureStatus: attempt.failureStatus || null,
       providerReason: attempt.providerReason || null,
       failureClass: attempt.failureClass || null,
@@ -319,6 +321,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
     casesWithSourceFailures:results.filter(x=>x.sourceFailures>0).length,
     totalSourceFailures:results.reduce((n,x)=>n+x.sourceFailures,0),
     totalCandidateQualityDefects:results.reduce((n,x)=>n+x.candidateQualityDefects,0),
+    crossrefQueryReuse:{queryAttempts:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).length,0),cacheHits:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.cacheHit).length,0),sharedRequests:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.sharedRequest).length,0)},
     note:'Exploratory first-look measurement only. No 60/60 STRONG pass threshold is imposed. Preserve this result before any tuning; compare only against this same frozen case set for subsequent change measurement.'
   };
   console.log('VIDIK_INDEPENDENT_60_SUMMARY=' + JSON.stringify(summary));

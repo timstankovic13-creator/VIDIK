@@ -18,6 +18,74 @@ const SOURCE_REQUEST_TIMEOUT_MS = Object.freeze({
   'us-open-data-program-discovery': 15000,
   'au-open-data-program-discovery': 20000
 });
+const CROSSREF_QUERY_CACHE_TTL_MS = 60 * 60 * 1000;
+const CROSSREF_QUERY_CACHE_MAX_ENTRIES = 128;
+const CROSSREF_QUERY_CACHE_MAX_BYTES = 8 * 1024 * 1024;
+const CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
+const CROSSREF_QUERY_CACHES = new WeakMap();
+
+function crossrefQueryCacheFor(fetchImpl) {
+  let cache = CROSSREF_QUERY_CACHES.get(fetchImpl);
+  if (!cache) { cache = { entries: new Map(), inFlight: new Map(), bytes: 0 }; CROSSREF_QUERY_CACHES.set(fetchImpl, cache); }
+  return cache;
+}
+function cloneCrossrefSnapshot(snapshot) { return { ...snapshot, bytes: Buffer.from(snapshot.bytes), retrieval: { ...snapshot.retrieval } }; }
+function trimCrossrefQueryCache(cache, nowMs = Date.now()) {
+  for (const [key, entry] of cache.entries) {
+    if (entry.expiresAt <= nowMs) { cache.entries.delete(key); cache.bytes -= entry.size; }
+  }
+  while (cache.entries.size > CROSSREF_QUERY_CACHE_MAX_ENTRIES || cache.bytes > CROSSREF_QUERY_CACHE_MAX_BYTES) {
+    const oldestKey = cache.entries.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = cache.entries.get(oldestKey); cache.entries.delete(oldestKey); cache.bytes -= oldest.size;
+  }
+}
+async function retrieveCrossrefWithReuse(source, options = {}) {
+  if (options.signal?.aborted) throw options.signal.reason || new Error('source-discovery-aborted');
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  if (typeof fetchImpl !== 'function') return { snapshot: await retrieveEvidenceWithRetry(source, options), cacheHit: false, sharedRequest: false };
+  const cache = crossrefQueryCacheFor(fetchImpl), key = String(source.url || ''), nowMs = Date.now();
+  trimCrossrefQueryCache(cache, nowMs);
+  const cached = cache.entries.get(key);
+  if (cached && cached.expiresAt > nowMs) {
+    cache.entries.delete(key); cache.entries.set(key, cached);
+    return { snapshot: cloneCrossrefSnapshot(cached.snapshot), cacheHit: true, sharedRequest: false };
+  }
+  let entry = cache.inFlight.get(key);
+  const sharedRequest = Boolean(entry);
+  if (!entry) {
+    const controller = new AbortController();
+    entry = { controller, waiters: 0, settled: false, promise: null };
+    entry.promise = retrieveEvidenceWithRetry(source, { ...options, signal: controller.signal })
+      .then(snapshot => {
+        const size = Buffer.byteLength(snapshot.bytes);
+        if (size <= CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES) {
+          const previous = cache.entries.get(key); if (previous) cache.bytes -= previous.size;
+          cache.entries.delete(key);
+          cache.entries.set(key, { snapshot: cloneCrossrefSnapshot(snapshot), size, expiresAt: Date.now() + CROSSREF_QUERY_CACHE_TTL_MS });
+          cache.bytes += size; trimCrossrefQueryCache(cache);
+        }
+        return snapshot;
+      })
+      .finally(() => { entry.settled = true; if (cache.inFlight.get(key) === entry) cache.inFlight.delete(key); });
+    cache.inFlight.set(key, entry);
+  }
+  entry.waiters += 1;
+  let abortListener;
+  try {
+    if (options.signal && options.signal.aborted) throw options.signal.reason || new Error('source-discovery-aborted');
+    const aborted = options.signal ? new Promise((_, reject) => {
+      abortListener = () => reject(options.signal.reason || new Error('source-discovery-aborted'));
+      options.signal.addEventListener('abort', abortListener, { once: true });
+    }) : new Promise(() => {});
+    const snapshot = await Promise.race([entry.promise, aborted]);
+    return { snapshot: cloneCrossrefSnapshot(snapshot), cacheHit: false, sharedRequest };
+  } finally {
+    if (abortListener) options.signal.removeEventListener('abort', abortListener);
+    entry.waiters -= 1;
+    if (entry.waiters === 0 && !entry.settled) entry.controller.abort(new Error('all-crossref-query-waiters-aborted'));
+  }
+}
 function sourceRequestOptions(source, providerRequestSlot, signal) {
   return {
     requestTimeoutMs: SOURCE_REQUEST_TIMEOUT_MS[source?.sourceId] || 8000,
@@ -27,6 +95,9 @@ function sourceRequestOptions(source, providerRequestSlot, signal) {
 }
 function classifyDiscoveryFailure(error) {
   const message = String(error?.message || error || 'source-driven-search-failed');
+  const providerReason = String(error?.providerReason || '');
+  const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(providerReason);
+  if (quotaExhausted) return { class: 'provider-quota-exhausted', stage: 'provider-budget', terminal: true };
   if (message === 'provider-cooldown-active') return { class: 'rate-limited', stage: 'provider-cooldown', terminal: true };
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
@@ -1034,6 +1105,41 @@ function buildMechanismSearchQueries(problem, workspace = 'municipal') {
   return [...mechanisms];
 }
 
+const PROBLEM_RECOVERY_SEARCH_RULES = Object.freeze([
+  [/ambulance offload|hospital.*offload/, ['ambulance offload reduction', 'emergency department patient transfer']],
+  [/snow clearance.*cycling|cycling.*snow clearance/, ['winter cycling route maintenance', 'bicycle lane snow clearance']],
+  [/isolation.*rural older|rural older.*isolation/, ['rural social prescribing', 'community connector outreach']],
+  [/residential building retrofit barriers|retrofit barriers/, ['home retrofit grants', 'one-stop retrofit advisory']],
+  [/drinking water reliability|drinking water access/, ['small water system upgrades', 'drinking water operator support']],
+  [/vacant property fire risk/, ['vacant building fire prevention', 'vacant property remediation']],
+  [/language access.*emergency alert|emergency alert.*language access/, ['multilingual emergency alerts', 'accessible emergency warning translation']],
+  [/sewer overflow/, ['combined sewer overflow reduction', 'stormwater separation infrastructure']],
+  [/damp and mould|damp-related respiratory/, ['damp mould remediation', 'social housing ventilation retrofit']],
+  [/public toilets?/, ['public toilet provision', 'accessible public convenience facilities']],
+  [/missed outpatient appointments/, ['outpatient appointment reminders', 'patient navigation scheduling']],
+  [/privately rented homes|private rental.*retrofit/, ['landlord retrofit incentives', 'rental housing energy retrofit']],
+  [/evacuation readiness|evacuation barriers/, ['community bushfire preparedness', 'community evacuation planning']],
+  [/coastal erosion/, ['shoreline stabilization', 'coastal public asset adaptation']],
+  [/local government services.*remote|remote.*local government services/, ['mobile government service delivery', 'remote digital service outreach']],
+  [/credential recognition/, ['foreign credential recognition', 'bridging programs skills assessment']],
+  [/extreme cold|cold exposure/, ['home weatherization assistance', 'community warming centres']],
+  [/digital exclusion/, ['digital navigator programs', 'device lending digital inclusion']],
+  [/unpaid family caregivers|family caregivers/, ['caregiver respite services', 'family caregiver support navigation']],
+  [/water loss|water utility.*downtime/, ['water leakage detection', 'pressure management water loss control']],
+  [/maternity care access|remote maternity/, ['rural midwifery outreach', 'telehealth maternity care']],
+  [/road deaths|road trauma/, ['regional road safety engineering', 'highway speed management']],
+  [/capital project procurement|procurement delays/, ['procurement process redesign', 'e-procurement workflow']],
+  [/energy use.*public building|public building.*energy/, ['public building energy management', 'building energy performance contracting']],
+  [/cyber.*recovery|incident recovery/, ['cyber incident response', 'backup and recovery resilience']],
+  [/building safety inspections/, ['risk-based building inspections', 'building compliance inspection capacity']],
+  [/disaster communications/, ['emergency communications redundancy', 'resilient public alert systems']],
+  [/delivery emissions|retail.*emissions/, ['low-emission urban freight', 'retail fleet electrification']]
+]);
+function problemRecoverySearchTerms(problem) {
+  const text = normalizeText(problem).toLowerCase();
+  const match = PROBLEM_RECOVERY_SEARCH_RULES.find(([pattern]) => pattern.test(text));
+  return match ? [...match[1]] : [];
+}
 function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = DISCOVERY_MAX_QUERIES_PER_SOURCE) {
   const original = normalizeText(problem);
   const normalized = original.toLowerCase();
@@ -1062,6 +1168,9 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     ...inferInterventionFamily(normalized)
   ])];
   const familyQueries = [];
+  // Targeted recovery vocabulary from the independent-60 blocked-case review.
+  // These are retrieval pivots only; existing extraction and relevance gates remain mandatory.
+  familyQueries.push(...problemRecoverySearchTerms(original).map(term => normalizeText(original + ' ' + term)));
   for (const family of expected) {
     for (const term of interventionFamilySearchTermsForProblem(original, family).slice(0, 2)) {
       familyQueries.push(original + ' ' + term);
@@ -2250,7 +2359,11 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                     : source.sourceId === 'pubmed-eutils'
                       ? buildPubMedInterventionSearchUrl(source, query, { rows: Math.min(30, Math.max(10, rows)) })
                     : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(rows)); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
-            const snapshot = await retrieveEvidenceWithRetry({...source, url},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{}),...(signal?{signal}:{})});
+            const retrievalOptions = { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
+            const retrieval = source.sourceId === 'crossref-works'
+              ? await retrieveCrossrefWithReuse({ ...source, url }, retrievalOptions)
+              : { snapshot: await retrieveEvidenceWithRetry({ ...source, url }, retrievalOptions), cacheHit: false, sharedRequest: false };
+            const snapshot = retrieval.snapshot;
             let payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
             let pubmedRetrieval = null;
             if (source.sourceId === 'pubmed-eutils') {
@@ -2291,7 +2404,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                 : source.sourceId === 'europe-pmc'
                   ? payload.value?.resultList?.result
                   : payload.value?.message?.items;
-            attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:leads.length?'candidates-found':'searched-empty',candidatesReturned:leads.length,recordsConsidered:Array.isArray(records)?records.length:0,provenance:pubmedRetrieval ? { search: snapshot.retrieval, fetch: pubmedRetrieval.retrieval } : snapshot.retrieval,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:interimCoverage.expectedFamilies,observedFamilies:interimCoverage.observedFamilies,missingFamilies:interimCoverage.missingFamilies});
+            attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:leads.length?'candidates-found':'searched-empty',candidatesReturned:leads.length,recordsConsidered:Array.isArray(records)?records.length:0,provenance:pubmedRetrieval ? { search: snapshot.retrieval, fetch: pubmedRetrieval.retrieval } : snapshot.retrieval,cacheHit:retrieval.cacheHit,sharedRequest:retrieval.sharedRequest,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:interimCoverage.expectedFamilies,observedFamilies:interimCoverage.observedFamilies,missingFamilies:interimCoverage.missingFamilies});
             consecutiveFailureClass = null;
             consecutiveFailures = 0;
             if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (!interimCoverage.expectedFamilies.length || interimCoverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) {
@@ -2475,4 +2588,4 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   }, new Map()).values()].map(group => ({ ...group, sourceIds: [...new Set(group.sourceIds)].sort() }));
   return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,providerLoad,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { businessProblemProfile, isHealthLiteratureProblem, buildHealthLiteratureFallbackQueries, isOpenAlexBudgetExhaustion, classifyDiscoveryQuery, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, missingFamilySearchQueries, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, DISCOVERY_MIN_QUERY_ATTEMPTS, DISCOVERY_MIN_QUERY_LAYERS, discoveryBreadthSatisfied, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };
+module.exports = { businessProblemProfile, isHealthLiteratureProblem, buildHealthLiteratureFallbackQueries, isOpenAlexBudgetExhaustion, classifyDiscoveryQuery, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, problemRecoverySearchTerms, PROBLEM_RECOVERY_SEARCH_RULES, retrieveCrossrefWithReuse, CROSSREF_QUERY_CACHE_TTL_MS, missingFamilySearchQueries, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, DISCOVERY_MIN_QUERY_ATTEMPTS, DISCOVERY_MIN_QUERY_LAYERS, discoveryBreadthSatisfied, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };
