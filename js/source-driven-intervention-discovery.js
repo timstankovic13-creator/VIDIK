@@ -429,9 +429,9 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
   community: {
     safety: ['violence interruption','youth mentoring','credible messenger','community patrol','safe passage'],
     housing: ['housing first','rental assistance','tenant support','community land trust','housing navigation'],
-    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
+    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach'],
     food: ['community food hub','food voucher','mobile market','community kitchen','school meal program'],
-    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization'],
+    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization','shade infrastructure','tree canopy','cooling infrastructure','home cooling','cool roof','cool-roof','heat-health outreach','heat warning systems','wildfire smoke mitigation','smoke filtration','air filtration retrofit','wildfire evacuation support','emergency transportation','evacuation route planning','accessible evacuation'],
     employment: ['job placement','bridge training','language training','apprenticeship support'],
     accessibility: ['accessible recreation programming','inclusive recreation design','adaptive recreation','universal design','accessible transit','paratransit','demand-responsive transit','travel training','door-to-door transportation','accessible vehicle service','recreation inclusion support'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
@@ -439,9 +439,9 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
   research: {
     safety: ['hot spot policing','focused deterrence','violence interruption','community violence intervention'],
     housing: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention'],
-    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention'],
+    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach'],
     food: ['food insecurity','food access','food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy','food assistance'],
-    climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation'],
+    climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation','wildfire smoke mitigation','air filtration retrofit'],
     mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing','demand responsive transit','demand-responsive transit','community transportation','rural transit service','transit subsidy','community shuttle','volunteer driver program'],
     employment: ['job training','wage subsidy','career pathway','reskilling program','worker displacement','displacement support','redeployment','worker transition'],
     economic: ['energy poverty','energy insecurity','fuel poverty','utility assistance','energy bill assistance','home energy assistance','income support','affordability assistance'],
