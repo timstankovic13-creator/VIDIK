@@ -1448,7 +1448,7 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
   const source = { ...SOURCE_REGISTRY.find(item => item.sourceId === 'us-open-data-program-discovery'), queryLimit: 24 };
   const requested = [];
   const result = await discoverSourceDrivenInterventions({
-    problem: 'reduce coastal flood damage',
+    problem: 'improve re-entry employment after incarceration',
     jurisdiction: 'US',
     sources: [source],
     rows: 5,
@@ -1456,8 +1456,8 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
       requested.push(new URL(url));
       return mockResponse({ results: [{
         identifier: 'non-intervention-report',
-        title: 'Flood statistics report',
-        description: 'Annual statistics and descriptive information about flood risk.'
+        title: 'Employment statistics report',
+        description: 'Annual employment statistics and descriptive information about re-entry.'
       }], after: null });
     }
   });
