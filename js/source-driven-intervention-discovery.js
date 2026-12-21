@@ -472,7 +472,7 @@ function businessProblemProfile(problem) {
   const p = normalizeText(problem).toLowerCase();
   const profiles = [
     { match: /energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/,
-      searchTerms: ['commercial energy rebates','utility cost assistance','energy cost assistance','energy efficiency retrofits','energy procurement and contract optimization','demand response and load shifting','building controls optimization','onsite generation and storage'],
+      searchTerms: ['commercial energy rebates','utility cost assistance','energy cost assistance','energy efficiency retrofits','energy procurement and contract optimization','demand response and load shifting','building controls optimization','home energy assistance'],
       classes: [
         'energy efficiency retrofits','building controls optimization','equipment electrification',
         'energy procurement and contract optimization','demand response and load shifting',
