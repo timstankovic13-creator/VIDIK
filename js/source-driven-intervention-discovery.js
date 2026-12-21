@@ -896,7 +896,7 @@ function interventionFamilySearchTermsForProblem(problem, family) {
       return ['cooling centre','home cooling','shade infrastructure','cooling infrastructure','heat warning system','heat action plan','cool roof','hydration outreach'];
     }
     if (/\\b(evacuation|evacuate)\\b/.test(p)) {
-      return ['wildfire evacuation support','evacuation transportation','emergency transportation','accessible evacuation','evacuation route planning','evacuation support'];
+      return ['wildfire evacuation support','emergency transportation','evacuation transportation','accessible evacuation','evacuation route planning','evacuation support'];
     }
     if (/\\b(smoke|bushfire|wildfire)\\b/.test(p)) {
       return ['wildfire smoke mitigation','smoke filtration','clean air shelter','portable air cleaners','HEPA filtration','air filtration retrofit','smoke-ready homes','air quality alerts'];
