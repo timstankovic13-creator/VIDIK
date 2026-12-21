@@ -898,6 +898,24 @@ test('CKAN discovery creates potential leads with provenance and no imported eff
   assert.equal(result.sourceSearches[0].status, 'candidates-found');
 });
 
+test('source diagnostics distinguish empty retrieval from records rejected during extraction', async () => {
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'food insecurity',
+    sources: [{ ...SOURCE, queryLimit: 1 }],
+    fetchImpl: async () => mockResponse({ result: { results: [
+      { id: 'food-report-1', title: 'Food insecurity statistics dataset', notes: 'Annual measurements and reporting.' }
+    ] } })
+  });
+  const search = result.sourceSearches.find(item => item.sourceId === SOURCE.sourceId);
+  assert.ok(search);
+  assert.equal(search.status, 'searched-empty');
+  assert.equal(search.recordsConsidered, 1);
+  assert.equal(search.extractedCandidates, 0);
+  assert.equal(search.extractionRejectedRecords, 1);
+  assert.equal(search.queriesWithRecordsButNoCandidates, 1);
+  assert.equal(search.rejectedByRelevance, 0);
+});
+
 test('source-driven discovery is wired into decision execution and remains evidence-gated', async () => {
   const run = await executeDecisionDiscovery({
     problem: 'food insecurity',
