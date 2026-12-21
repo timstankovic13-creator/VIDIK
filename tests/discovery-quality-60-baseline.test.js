@@ -28,7 +28,7 @@ const providerQueueDiagnostics = {
   bySource: {}
 };
 
-function createAbortableProviderRequestSlot(signal) {
+function createAbortableProviderRequestSlot(signal, caseContext) {
   return async (source, url) => {
     const host = new URL(url).hostname;
     const startedAt = Date.now();
@@ -37,12 +37,23 @@ function createAbortableProviderRequestSlot(signal) {
       requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0
     });
     hostStats.requests += 1;
+    const sourceId = source?.sourceId || 'unknown-source';
+    const bySource = providerQueueDiagnostics.bySource[sourceId] || (providerQueueDiagnostics.bySource[sourceId] = { requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0 });
+    bySource.requests += 1;
+    const caseKey = caseContext ? `${caseContext.index + 1}/60 ${caseContext.workspace}/${caseContext.jurisdiction}: ${caseContext.problem}` : 'unattributed';
+    const byCase = providerQueueDiagnostics.byCase[caseKey] || (providerQueueDiagnostics.byCase[caseKey] = { requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0, bySource: {} });
+    byCase.requests += 1;
+    const caseSource = byCase.bySource[sourceId] || (byCase.bySource[sourceId] = { requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0 });
+    caseSource.requests += 1;
     const slotPromise = sharedProviderRequestSlot(source, url, signal).then(release => {
       const waitMs = Date.now() - startedAt;
       providerQueueDiagnostics.acquired += 1;
       providerQueueDiagnostics.totalAcquiredWaitMs += waitMs;
       hostStats.acquired += 1;
       hostStats.acquiredWaitMs += waitMs;
+      bySource.acquired += 1; bySource.acquiredWaitMs += waitMs;
+      byCase.acquired += 1; byCase.acquiredWaitMs += waitMs;
+      caseSource.acquired += 1; caseSource.acquiredWaitMs += waitMs;
       return release;
     });
     if (signal.aborted) {
@@ -63,6 +74,9 @@ function createAbortableProviderRequestSlot(signal) {
         providerQueueDiagnostics.totalAbortedWaitMs += waitMs;
         hostStats.abortedWhileWaiting += 1;
         hostStats.abortedWaitMs += waitMs;
+        bySource.abortedWhileWaiting += 1; bySource.abortedWaitMs += waitMs;
+        byCase.abortedWhileWaiting += 1; byCase.abortedWaitMs += waitMs;
+        caseSource.abortedWhileWaiting += 1; caseSource.abortedWaitMs += waitMs;
         slotPromise.then(release => release()).catch(() => {});
       }
       throw error;
@@ -163,7 +177,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     let result;
     await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
       const fetchImpl = globalThis.fetch;
-      const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal);
+      const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal, { index, workspace, jurisdiction, problem });
       result = await (async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal });
     assert.equal(discovery.problem, problem);
