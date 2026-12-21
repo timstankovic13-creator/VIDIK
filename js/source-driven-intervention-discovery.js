@@ -892,22 +892,22 @@ function expectedInterventionFamilies(problem,workspace='municipal'){
 function interventionFamilySearchTermsForProblem(problem, family) {
   const p = normalizeText(problem).toLowerCase();
   if (family === 'climate-resilience') {
-    if (/\\b(heat|heat exposure|heat illness)\\b/.test(p)) {
+    if (/\b(heat|heat exposure|heat illness)\b/.test(p)) {
       return ['cooling centre','home cooling','shade infrastructure','cooling infrastructure','heat warning system','heat action plan','cool roof','hydration outreach'];
     }
-    if (/\\b(evacuation|evacuate)\\b/.test(p)) {
+    if (/\b(evacuation|evacuate)\b/.test(p)) {
       return ['wildfire evacuation support','emergency transportation','evacuation transportation','accessible evacuation','evacuation route planning','evacuation support'];
     }
-    if (/\\b(smoke|bushfire|wildfire)\\b/.test(p)) {
+    if (/\b(smoke|bushfire|wildfire)\b/.test(p)) {
       return ['wildfire smoke mitigation','smoke filtration','clean air shelter','portable air cleaners','HEPA filtration','air filtration retrofit','smoke-ready homes','air quality alerts'];
     }
   }
-  if (family === 'health-service' && /\\b(heat|smoke|bushfire|wildfire)\\b/.test(p)) {
-    return /\\bheat\\b/.test(p)
+  if (family === 'health-service' && /\b(heat|smoke|bushfire|wildfire)\b/.test(p)) {
+    return /\bheat\b/.test(p)
       ? ['heat-health outreach','community heat response','home wellness checks','hydration outreach','heat illness prevention','cooling centre outreach']
       : ['clean air intervention','respiratory health outreach','community health worker','smoke exposure health intervention','respiratory protection outreach'];
   }
-  if (family === 'economic-support' && /\\b(energy|utility)\\b/.test(p)) {
+  if (family === 'economic-support' && /\b(energy|utility)\b/.test(p)) {
     return ['commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive','energy efficiency incentive'];
   }
   return INTERVENTION_FAMILY_SEARCH_TERMS[family] || [];
