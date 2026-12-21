@@ -1443,6 +1443,47 @@ test('Data.gov discovery follows cursor pagination and aggregates bounded result
   assert.deepEqual(result.payload.value.results.map(row => row.identifier), ['d1', 'd2']);
 });
 
+test('Data.gov missing-class expansion uses its paginated v4 adapter instead of CKAN', async () => {
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = { ...SOURCE_REGISTRY.find(item => item.sourceId === 'us-open-data-program-discovery'), queryLimit: 24 };
+  const requested = [];
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'reduce energy costs for small businesses in rural towns',
+    jurisdiction: 'US',
+    sources: [source],
+    rows: 5,
+    fetchImpl: async url => {
+      requested.push(new URL(url));
+      return mockResponse({ results: [{
+        identifier: 'commercial-energy-rebate',
+        title: 'Commercial energy rebate program',
+        description: 'Provides rebates to small businesses for efficient equipment and lower utility bills.'
+      }], after: null });
+    }
+  });
+  const search = result.sourceSearches.find(item => item.sourceId === source.sourceId);
+  assert.ok(search);
+  const classExpansion = search.attempts.filter(item => item.queryLayer === 'missing-class-expansion');
+  assert.ok(classExpansion.length > 0, 'the remaining bounded class-search budget must be used');
+  assert.ok(requested.every(url => url.hostname === 'api.gsa.gov' && url.pathname === '/technology/datagov/v4/search'),
+    'initial and class-expansion requests must use the Data.gov v4 adapter');
+  assert.ok(classExpansion.every(item => item.status !== 'search-failed'),
+    'valid Data.gov responses must not fail through the unsupported CKAN adapter');
+  assert.ok(classExpansion.every(item => (item.recordsConsidered || 0) > 0),
+    'class-expansion diagnostics must retain Data.gov record counts');
+  assert.ok(!classExpansion.some(item => item.failureReason === 'unsupported-ckan-intervention-source'));
+  const sum = (items, pick) => items.reduce((total, item) => total + pick(item), 0);
+  assert.equal(search.recordsConsidered, sum(search.attempts, item => item.recordsConsidered || 0));
+  assert.equal(search.extractedCandidates, sum(search.attempts, item => item.extractedCandidates || 0));
+  assert.equal(search.extractionRejectedRecords, sum(search.attempts, item =>
+    Object.values(item.extractionDiagnostics?.rejectionReasons || {}).reduce((total, count) => total + count, 0)));
+  assert.equal(search.queriesWithRecordsButNoCandidates, search.attempts.filter(item =>
+    (item.recordsConsidered || 0) > 0 && (item.candidatesReturned || 0) === 0).length);
+  assert.equal(result.interventionUniverse.diagnosticCounts.missingOptionSearchUsed, true);
+  assert.ok(result.interventionUniverse.diagnosticCounts.missingOptionSearches >= classExpansion.length,
+    'missing-option diagnostics must include the class-expansion attempts');
+});
+
 test('FEMA v4 retrieval falls back to v3 only after an upstream 404', async () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const source = {
@@ -2145,4 +2186,28 @@ test('provider load diagnostics aggregate attempts across source IDs sharing one
   assert.deepEqual(hostLoad.sourceIds, [first.sourceId, second.sourceId].sort());
   assert.equal(hostLoad.queryAttempts, 2, 'aggregate count must include both source IDs');
   assert.equal(hostLoad.failedAttempts, 0);
+});
+
+
+test('problem-specific climate terms survive initial class expansion and missing-family retry', () => {
+  const { missingFamilySearchQueries } = require('../js/source-driven-intervention-discovery');
+  const cases = [
+    ['reduce basement flooding in older neighbourhoods', 'stormwater management', 'drainage improvement', 'flood mitigation', 'property floodproofing'],
+    ['reduce extreme heat illness', 'cooling centre', 'home cooling', 'shade infrastructure', 'cooling infrastructure'],
+    ['reduce wildfire smoke exposure', 'wildfire smoke mitigation', 'smoke filtration', 'clean air shelter', 'portable air cleaners'],
+    ['reduce wildfire evacuation barriers', 'wildfire evacuation support', 'emergency transportation', 'evacuation transportation', 'accessible evacuation']
+  ];
+  for (const [problem, first, second, classFirst, classSecond] of cases) {
+    const plan = buildDiscoveryQueryPlan(problem, 'municipal');
+    const initialQueries = plan.map(item => item.query.toLowerCase());
+    const initialClassQueries = plan.filter(item => item.queryLayer === 'legacy-class-expansion')
+      .map(item => item.query.toLowerCase());
+    assert.ok(initialQueries.some(query => query.endsWith(first)), problem + ': initial plan must include ' + first);
+    assert.ok(initialQueries.some(query => query.endsWith(second)), problem + ': initial plan must include ' + second);
+    assert.ok(initialClassQueries.some(query => query.endsWith(classFirst)), problem + ': initial class lane must prioritize ' + classFirst);
+    assert.ok(initialClassQueries.some(query => query.endsWith(classSecond)), problem + ': initial class lane must retain ' + classSecond);
+    const retryQueries = missingFamilySearchQueries(problem, 'municipal', []);
+    assert.ok(retryQueries.some(query => query.endsWith(first)), problem + ': missing-family retry must use ' + first);
+    assert.ok(retryQueries.some(query => query.endsWith(second)), problem + ': missing-family retry must use ' + second);
+  }
 });

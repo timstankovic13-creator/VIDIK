@@ -7,9 +7,9 @@ const { SOURCE_REGISTRY } = require('../js/source-registry');
 const { FEDERATED_SOURCE_CANDIDATES } = require('../js/federated-source-catalogue');
 const { selectInterventionSources, discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 const migrations = ['003_source_catalogue_snapshots.sql','005_research_provider_licensing.sql','006_au_dewr_apprenticeship_source.sql'].map(name => path.join(__dirname,'../infra/postgres',name));
-const seeded = migrations.flatMap(file => fs.readFileSync(file,'utf8').split(/ON CONFLICT\\s*\\(source_id\\)/i)[0].split(/\\r?\\n/).filter(line => /^\\s*\\('[^']+'\\s*,/.test(line)).map(line => line.match(/^\\s*\\('([^']+)'/)[1]));
+const seeded = migrations.flatMap(file => fs.readFileSync(file,'utf8').split(/ON CONFLICT\s*\(source_id\)/i)[0].split(/\r?\n/).filter(line => /^\s*\('[^']+'\s*,/.test(line)).map(line => line.match(/^\s*\('([^']+)'/)[1]));
 const ids = values => values.map(value => typeof value === 'string' ? value : value.sourceId).sort();
-function response(url) { const host = new URL(url).hostname; const body = host === 'api.gsa.gov' ? {results:[],after:null} : host === 'www.gov.uk' ? {results:[]} : {success:true,result:{results:[]}}; return {ok:true,status:200,headers:{get:name=>name.toLowerCase()==='content-type'?'application/json':null},arrayBuffer:async()=>Buffer.from(JSON.stringify(body))}; }
+function response(url) { const host = new URL(url).hostname; if (host === 'www.dewr.gov.au') return {ok:true,status:200,headers:{get:name=>name.toLowerCase()==='content-type'?'text/html':null},arrayBuffer:async()=>Buffer.from('<html><body>Australian Apprenticeship Support</body></html>')}; const body = host === 'api.gsa.gov' ? {results:[],after:null} : host === 'www.gov.uk' ? {results:[]} : {success:true,result:{results:[]}}; return {ok:true,status:200,headers:{get:name=>name.toLowerCase()==='content-type'?'application/json':null},arrayBuffer:async()=>Buffer.from(JSON.stringify(body))}; }
 test('AU/CA/UK/US registry, PostgreSQL seed and source-search participation matrix', async () => {
  assert.equal(new Set(SOURCE_REGISTRY.map(s=>s.sourceId)).size,SOURCE_REGISTRY.length);
  assert.deepEqual(ids(seeded),ids(SOURCE_REGISTRY),'PostgreSQL source catalogue seed must match runtime registry');
