@@ -2,6 +2,7 @@ name: VIDIK One-Shot Focused + 60-Case Certification
 # Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
 # Mainline integration: run the same certification on the main-targeted integration branch.
 on:
+  workflow_dispatch:
   push:
     branches:
       - fix/evidence-retrieval-abort
@@ -40,7 +41,7 @@ concurrency:
 
 jobs:
   focused-then-60:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
