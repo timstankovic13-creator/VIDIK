@@ -904,6 +904,37 @@ function expectedInterventionFamilies(problem,workspace='municipal'){
 }
 function interventionFamilySearchTermsForProblem(problem, family) {
   const p = normalizeText(problem).toLowerCase();
+  // A broad family label can span unrelated mechanisms. Specialize the retrieval
+  // vocabulary to the actual problem before issuing expensive literature searches.
+  if (family === 'public-safety') {
+    if (/\b(pedestrian|road user|road safety|traffic injury|traffic crash|collision|road trauma|injur)\b/.test(p)) {
+      return ['pedestrian crossing','protected bike lane','traffic calming','road diet','speed management','road safety engineering','junction redesign'];
+    }
+    if (/\b(opioid|overdose|naloxone|substance use)\b/.test(p)) {
+      return ['overdose prevention','naloxone distribution','harm reduction','medication treatment','supervised consumption','community outreach'];
+    }
+    if (/\b(workplace|occupational|employee|worker|industrial)\b/.test(p)) {
+      return ['workplace safety training','engineering controls','near miss reporting','ergonomic assessment','occupational health and safety program'];
+    }
+    if (/\b(crime|violence|gun|firearm|homicide|polic)\b/.test(p)) {
+      return ['violence interruption','focused deterrence','community violence intervention','street outreach','credible messenger','hospital violence intervention'];
+    }
+  }
+  if (family === 'economic-support' && /\b(supply chain|supply disruption|logistics disruption|supplier|dual sourcing)\b/.test(p)) {
+    return ['supplier diversification','dual sourcing','inventory buffer','supply chain visibility','demand forecasting','working capital support'];
+  }
+  if (family === 'economic-support' && /\b(delivery delay|delivery lead time|fulfillment delay|shipping delay)\b/.test(p)) {
+    return ['carrier diversification','route optimization','dispatch optimization','inventory positioning','last-mile network redesign','delivery capacity planning'];
+  }
+  if (family === 'regulatory' && /\b(data governance|data stewardship|data quality|master data)\b/.test(p)) {
+    return ['data governance program','master data management','data stewardship program','data quality management','data standards program','privacy impact assessment'];
+  }
+  if (family === 'regulatory' && /\b(procurement|purchasing|capital project)\b/.test(p)) {
+    return ['procurement process redesign','procurement workflow automation','e-procurement','digital procurement','purchase order automation','supplier onboarding redesign'];
+  }
+  if (family === 'regulatory' && /\b(permit|permitting|inspection|regulatory compliance|licensing)\b/.test(p)) {
+    return ['permit modernization','one stop permitting','digital permitting','permit streamlining','inspection reform','licensing reform'];
+  }
   if (family === 'economic-support' && /\b(customer churn|customer attrition|customer loss|client attrition)\b/.test(p)) {
     return ['price stabilization support','working capital support','customer retention program','customer loyalty program','supplier diversification','inventory buffer'];
   }
