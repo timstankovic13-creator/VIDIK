@@ -1066,10 +1066,9 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
       selected.push({ query: q, queryLayer: lane });
       seen.add(q);
       laneSelected += 1;
-      // Count against the source lane, not the public queryLayer alias. The
-      // legacy lane is emitted as "missing-class-expansion", so comparing the
-      // public label to "legacy-class-expansion" never incremented its cap and
-      // allowed it to consume every remaining slot before mechanism/admin lanes.
+      // Count against the internal source lane. The later
+      // "missing-class-expansion" retry is a separate bounded expansion phase;
+      // it must not change the cap applied to this initial legacy-class lane.
       if (laneSelected >= caps[lane]) break;
     }
   }

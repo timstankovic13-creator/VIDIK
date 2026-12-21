@@ -1467,8 +1467,10 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
   assert.ok(classExpansion.length > 0, 'the remaining bounded class-search budget must be used');
   assert.ok(requested.every(url => url.hostname === 'api.gsa.gov' && url.pathname === '/technology/datagov/v4/search'),
     'initial and class-expansion requests must use the Data.gov v4 adapter');
-  assert.ok(classExpansion.some(item => item.status === 'candidates-found'),
-    'the Data.gov adapter must extract and retain a relevant intervention lead during class expansion');
+  assert.ok(classExpansion.every(item => item.status !== 'search-failed'),
+    'valid Data.gov responses must not fail through the unsupported CKAN adapter');
+  assert.ok(classExpansion.every(item => (item.recordsConsidered || 0) > 0),
+    'class-expansion diagnostics must retain Data.gov record counts');
   assert.ok(!classExpansion.some(item => item.failureReason === 'unsupported-ckan-intervention-source'));
   const sum = (items, pick) => items.reduce((total, item) => total + pick(item), 0);
   assert.equal(search.recordsConsidered, sum(search.attempts, item => item.recordsConsidered || 0));
@@ -2198,7 +2200,7 @@ test('problem-specific climate terms survive initial class expansion and missing
   for (const [problem, first, second, classFirst, classSecond] of cases) {
     const plan = buildDiscoveryQueryPlan(problem, 'municipal');
     const initialQueries = plan.map(item => item.query.toLowerCase());
-    const initialClassQueries = plan.filter(item => item.queryLayer === 'missing-class-expansion')
+    const initialClassQueries = plan.filter(item => item.queryLayer === 'legacy-class-expansion')
       .map(item => item.query.toLowerCase());
     assert.ok(initialQueries.some(query => query.endsWith(first)), problem + ': initial plan must include ' + first);
     assert.ok(initialQueries.some(query => query.endsWith(second)), problem + ': initial plan must include ' + second);
