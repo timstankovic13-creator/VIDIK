@@ -1701,12 +1701,18 @@ function buildCrossrefInterventionFallbackQueries(problem, workspace = 'municipa
   const baselineQueries = buildLiteratureFallbackQueries(problem, workspace);
   const standaloneMissingQueries = missingFamilyTerms.map(normalizeText);
   const contextualMissingQueries = missingFamilyTerms.map(term => normalizeText(normalizedProblem + ' ' + term));
+  // Crossref is deliberately the last broad literature fallback. Its provider pacing
+  // makes an 18-query tail disproportionately expensive across a multi-problem run.
+  // Keep the highest-value problem + missing-family queries first, then a small
+  // number of baseline pivots. This is a retrieval budget, not a quality threshold:
+  // every returned record still passes the unchanged actionability and relevance gates.
+  const crossrefQueryBudget = Math.min(6, DISCOVERY_MAX_QUERIES_PER_SOURCE, baselineQueries.length);
   return [...new Set([
     normalizedProblem,
     ...standaloneMissingQueries,
     ...contextualMissingQueries,
     ...baselineQueries.filter(query => query !== normalizedProblem && !standaloneMissingQueries.includes(query) && !contextualMissingQueries.includes(query))
-  ].filter(Boolean))].slice(0, Math.min(DISCOVERY_MAX_QUERIES_PER_SOURCE, baselineQueries.length));
+  ].filter(Boolean))].slice(0, crossrefQueryBudget);
 }
 function canonicalSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceMatchesJurisdiction(source, jurisdiction) { const canonical = canonicalSource(source); if (!canonical || source.enabled === false || canonical.enabled === false) return false; if (source.jurisdiction !== canonical.jurisdiction) return false; return !jurisdiction || canonical.jurisdiction === jurisdiction || canonical.jurisdiction === 'international' || (jurisdiction === 'AU' && ['ACT','NSW','NT','QLD','SA','TAS','VIC','WA'].includes(canonical.jurisdiction)); }
