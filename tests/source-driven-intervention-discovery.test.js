@@ -2190,17 +2190,20 @@ test('provider load diagnostics aggregate attempts across source IDs sharing one
 test('problem-specific climate terms survive initial class expansion and missing-family retry', () => {
   const { missingFamilySearchQueries } = require('../js/source-driven-intervention-discovery');
   const cases = [
-    ['reduce basement flooding in older neighbourhoods', 'stormwater management', 'drainage improvement'],
-    ['reduce extreme heat illness', 'cooling centre', 'home cooling'],
-    ['reduce wildfire smoke exposure', 'wildfire smoke mitigation', 'smoke filtration'],
-    ['reduce wildfire evacuation barriers', 'wildfire evacuation support', 'emergency transportation']
+    ['reduce basement flooding in older neighbourhoods', 'stormwater management', 'drainage improvement', 'flood mitigation', 'property floodproofing'],
+    ['reduce extreme heat illness', 'cooling centre', 'home cooling', 'shade infrastructure', 'cooling infrastructure'],
+    ['reduce wildfire smoke exposure', 'wildfire smoke mitigation', 'smoke filtration', 'clean air shelter', 'portable air cleaners'],
+    ['reduce wildfire evacuation barriers', 'wildfire evacuation support', 'emergency transportation', 'evacuation transportation', 'accessible evacuation']
   ];
-  for (const [problem, first, second] of cases) {
-    const initialClassQueries = buildDiscoveryQueryPlan(problem, 'municipal')
-      .filter(item => item.queryLayer === 'missing-class-expansion')
+  for (const [problem, first, second, classFirst, classSecond] of cases) {
+    const plan = buildDiscoveryQueryPlan(problem, 'municipal');
+    const initialQueries = plan.map(item => item.query.toLowerCase());
+    const initialClassQueries = plan.filter(item => item.queryLayer === 'missing-class-expansion')
       .map(item => item.query.toLowerCase());
-    assert.ok(initialClassQueries.some(query => query.endsWith(first)), problem + ': initial class lane must prioritize ' + first);
-    assert.ok(initialClassQueries.some(query => query.endsWith(second)), problem + ': initial class lane must retain ' + second);
+    assert.ok(initialQueries.some(query => query.endsWith(first)), problem + ': initial plan must include ' + first);
+    assert.ok(initialQueries.some(query => query.endsWith(second)), problem + ': initial plan must include ' + second);
+    assert.ok(initialClassQueries.some(query => query.endsWith(classFirst)), problem + ': initial class lane must prioritize ' + classFirst);
+    assert.ok(initialClassQueries.some(query => query.endsWith(classSecond)), problem + ': initial class lane must retain ' + classSecond);
     const retryQueries = missingFamilySearchQueries(problem, 'municipal', []);
     assert.ok(retryQueries.some(query => query.endsWith(first)), problem + ': missing-family retry must use ' + first);
     assert.ok(retryQueries.some(query => query.endsWith(second)), problem + ': missing-family retry must use ' + second);
