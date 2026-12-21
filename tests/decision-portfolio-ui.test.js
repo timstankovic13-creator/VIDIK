@@ -9,7 +9,7 @@ const optimizer = require('../js/decision-portfolio-optimizer');
 const uiSource = fs.readFileSync('js/decision-portfolio-ui.js', 'utf8');
 
 class FakeNode {
-  constructor(id = '') { this.id = id; this.value = ''; this.textContent = ''; this.className = ''; this.children = []; this.listeners = {}; }
+  constructor(id = '') { this.id = id; this.value = ''; this.textContent = ''; this.className = ''; this.children = []; this.listeners = {}; this.dataset = {}; }
   appendChild(child) { this.children.push(child); return child; }
   replaceChildren(...children) { this.children = children; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
