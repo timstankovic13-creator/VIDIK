@@ -76,6 +76,12 @@ test('climate discovery query lanes prioritize the problem-specific intervention
   assert.ok(smoke.some(query => query.endsWith('smoke filtration')));
   assert.ok(!smoke.some(query => query.endsWith('wildfire evacuation support')));
 
+  const flood = familyQueries('reduce basement flooding in older neighbourhoods', 'municipal');
+  assert.ok(flood.some(query => query.endsWith('stormwater management') || query.endsWith('drainage improvement')),
+    'flood problems must use flood/stormwater mechanisms in the bounded family lane');
+  assert.ok(!flood.some(query => /wildfire smoke mitigation|smoke filtration|cooling centre/.test(query)),
+    'flood problems must not spend their family lane on unrelated heat/smoke interventions');
+
   const heat = familyQueries('reduce heat exposure', 'community');
   assert.ok(heat.some(query => query.endsWith('cooling centre')));
   assert.ok(heat.some(query => query.endsWith('heat-health outreach')));

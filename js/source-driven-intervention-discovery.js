@@ -901,6 +901,12 @@ function interventionFamilySearchTermsForProblem(problem, family) {
     if (/\b(smoke|bushfire|wildfire)\b/.test(p)) {
       return ['wildfire smoke mitigation','smoke filtration','clean air shelter','portable air cleaners','HEPA filtration','air filtration retrofit','smoke-ready homes','air quality alerts'];
     }
+    // Flooding and stormwater problems need their own intervention vocabulary.
+    // The generic climate family begins with heat/smoke terms, which consume the
+    // bounded two-query family lane and starve drainage/flood options.
+    if (/\b(flood|flooding|stormwater|drainage|inundation|coastal erosion|coastal surge|basement water)\b/.test(p)) {
+      return ['stormwater management','drainage improvement','flood mitigation','property floodproofing','green infrastructure','floodplain restoration','retention basin','culvert upgrades'];
+    }
   }
   if (family === 'health-service' && /\b(heat|smoke|bushfire|wildfire)\b/.test(p)) {
     return /\bheat\b/.test(p)
