@@ -20,5 +20,11 @@ jobs:
       - name: Validate municipal adapter contracts
         run: node tests/municipal-adapters.test.js
 
+      - name: Validate runtime and federated source catalogue consistency
+        run: node tests/source-catalogue-consistency.test.js
+
       - name: Ingest live municipal source catalogs
         run: node tests/municipal-live-ingestion.test.js
+
+      - name: Validate Queensland and NSW CKAN catalogue health
+        run: node --test tests/australian-state-catalogue-live.test.js
