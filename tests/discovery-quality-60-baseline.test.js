@@ -384,9 +384,9 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     for (const source of result.sourceSearchDiagnostics || []) {
       for (const attempt of source.attempts || []) {
         if (!attempt.query) continue;
-        const key = source.sourceId + '::' + normalizeText(attempt.query).toLowerCase();
+        const key = source.sourceId + '::' + String(attempt.query).trim().replace(/\\s+/g, ' ').toLowerCase();
         const item = repeatedProviderQueries.get(key) || {
-          sourceId: source.sourceId, query: normalizeText(attempt.query),
+          sourceId: source.sourceId, query: String(attempt.query).trim().replace(/\\s+/g, ' '),
           caseCount: 0, cases: []
         };
         if (!item.cases.includes(result.problem)) {
