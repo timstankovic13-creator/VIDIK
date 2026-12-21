@@ -2345,7 +2345,6 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
               : extractCkanInterventionLeads(extractionPayload, source, problem, workspace, extractionDiagnostics));
           const leads = extractedLeads.filter(candidate => interventionMatchesProblem(problem, candidate, workspace));
           const rejectedByRelevance = extractedLeads.length - leads.length;
-          const extractionDiagnostics = createExtractionDiagnostics();
           const recordsConsidered = sourceRecordCount(source, payload.value);
           rawCandidates.push(...leads);
           candidates = deduplicateInterventionLeads(rawCandidates);
