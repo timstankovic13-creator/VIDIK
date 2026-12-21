@@ -884,6 +884,14 @@ test('concrete traffic-management options pass the actionable-intervention gate'
   assert.equal(isActionableInterventionTitle('Traffic congestion'), false, 'the problem outcome itself is not an intervention');
 });
 
+test('relevance recognizes structured interviews and concrete accessibility and overdose interventions', () => {
+  const { interventionMatchesProblem } = require('../js/source-driven-intervention-discovery');
+  assert.equal(interventionMatchesProblem('improve hiring success', { name: 'structured interviews', discoveryText: '' }, 'business'), true);
+  assert.equal(interventionMatchesProblem('improve accessibility for customers with disabilities', { name: 'inclusive customer service', discoveryText: '' }, 'business'), true);
+  assert.equal(interventionMatchesProblem('study interventions for opioid overdose prevention', { name: 'community health worker', discoveryText: '' }, 'research'), true);
+  assert.equal(interventionMatchesProblem('study interventions for opioid overdose prevention', { name: 'generic business consulting', discoveryText: '' }, 'research'), false);
+});
+
 test('structured interviews are actionable hiring interventions', () => {
   const { isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
   assert.equal(isActionableInterventionTitle('structured interviews'), true);

@@ -733,8 +733,9 @@ const DISCOVERY_RECALL_PACKS = Object.freeze([
   { workspace: 'municipal', match: /food price volatility|food price instability|volatile food prices/i, terms: ['food price stabilization','food price support','food market stabilization','food price subsidy','food supply support','food affordability program'] },
   { workspace: 'business', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /customer churn|customer attrition|customer loss|client attrition/i, terms: ['customer retention program','customer success management','customer loyalty program','customer onboarding program','customer experience improvement','customer service training'] },
-  { workspace: 'business', match: /accessibility for customers with disabilities|accessible customer service|disability access|customer accessibility/i, terms: ['accessible customer service','disability accommodation program','assistive technology for customers','accessible digital customer support','inclusive customer service training','accessible communications'] },
+  { workspace: 'business', match: /accessibility for customers with disabilities|accessible customer service|disability access|customer accessibility/i, terms: ['accessible customer service','disability accommodation program','assistive technology','accessible design','inclusive customer service','accessible communications'] },
   { workspace: 'research', match: /hospital waiting times|hospital wait times|waiting times for hospital care|care delays/i, terms: ['appointment scheduling','patient flow management','triage redesign','discharge coordination','elective care capacity expansion','same-day access program'] },
+  { workspace: 'research', match: /opioid overdose prevention|overdose prevention|opioid mortality prevention|overdose harm reduction/i, terms: ['naloxone distribution','overdose prevention','harm reduction','medications for opioid use disorder','medication for opioid use disorder','opioid agonist treatment','peer recovery support','community health worker','overdose outreach'] },
   { workspace: 'research', match: /energy poverty|energy insecurity|fuel poverty|energy affordability/i, terms: ['home energy assistance','energy bill assistance','weatherization assistance','energy efficiency retrofit','utility arrears assistance','energy advice service'] },
   { workspace: 'municipal', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /employee turnover|staff turnover|workforce attrition|employee attrition/i, terms: ['retention program','manager training','flexible scheduling','employee assistance','career pathway','internal mobility'] },
@@ -1863,7 +1864,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
     'service','scheme','action plan','benefit','support','assistance','response',
     'training','subsidy'
   ]);
-  const titleHasStrongInterventionSignal = STRONG_INTERVENTION_TERMS.some(term =>
+  const titleHasStrongInterventionSignal = /\\b(structured interviews?|structured interview techniques)\\b/i.test(candidateLower) || STRONG_INTERVENTION_TERMS.some(term =>
     !GENERIC_FALLBACK_SIGNALS.has(String(term).toLowerCase()) &&
     candidateLower.includes(String(term).toLowerCase())
   );
