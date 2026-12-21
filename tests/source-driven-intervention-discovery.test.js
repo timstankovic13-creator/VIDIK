@@ -884,6 +884,13 @@ test('concrete traffic-management options pass the actionable-intervention gate'
   assert.equal(isActionableInterventionTitle('Traffic congestion'), false, 'the problem outcome itself is not an intervention');
 });
 
+test('structured interviews are actionable hiring interventions', () => {
+  const { isActionableInterventionTitle } = require('../js/source-driven-intervention-discovery');
+  assert.equal(isActionableInterventionTitle('structured interviews'), true);
+  assert.equal(isActionableInterventionTitle('Use fair and structured interview techniques'), true);
+  assert.equal(isActionableInterventionTitle('Hiring statistics report'), false);
+});
+
 test('intervention extraction rejects administrative artifacts that masquerade as interventions', () => {
   const { isActionableInterventionTitle, classifyCkanRecord } = require('../js/source-driven-intervention-discovery');
   assert.equal(isActionableInterventionTitle('Audit of staffing and classification service delivery'), false);
