@@ -25,7 +25,8 @@ const providerQueueDiagnostics = {
   totalAcquiredWaitMs: 0,
   totalAbortedWaitMs: 0,
   byHost: {},
-  bySource: {}
+  bySource: {},
+  byCase: {}
 };
 
 function createAbortableProviderRequestSlot(signal, caseContext) {
