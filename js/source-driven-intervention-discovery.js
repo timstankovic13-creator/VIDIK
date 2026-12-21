@@ -480,6 +480,10 @@ function inferWorkspaceDomains(problem, workspace = 'municipal') {
 function businessProblemProfile(problem) {
   const p = normalizeText(problem).toLowerCase();
   const profiles = [
+    { match: /customer churn|customer attrition|customer loss|client attrition/,
+      searchTerms: ['customer retention program','customer loyalty program','loyalty program','price stabilization support','working capital support','supplier diversification','inventory buffer','customer experience improvement'],
+      classes: ['customer retention program','loyalty program','price stabilization support','working capital support','supplier diversification','inventory buffer','customer success management','customer onboarding program']
+    },
     { match: /energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/,
       searchTerms: ['commercial energy rebates','utility cost assistance','energy cost assistance','energy efficiency retrofits','energy procurement and contract optimization','demand response and load shifting','building controls optimization','home energy assistance'],
       classes: [
@@ -900,6 +904,9 @@ function expectedInterventionFamilies(problem,workspace='municipal'){
 }
 function interventionFamilySearchTermsForProblem(problem, family) {
   const p = normalizeText(problem).toLowerCase();
+  if (family === 'economic-support' && /\b(customer churn|customer attrition|customer loss|client attrition)\b/.test(p)) {
+    return ['price stabilization support','working capital support','customer retention program','customer loyalty program','supplier diversification','inventory buffer'];
+  }
   if (family === 'climate-resilience') {
     if (/\b(heat|heat exposure|heat illness)\b/.test(p)) {
       return ['cooling centre','home cooling','shade infrastructure','cooling infrastructure','heat warning system','heat action plan','cool roof','hydration outreach'];
