@@ -290,6 +290,25 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       sourceSearchCount: discovery.sourceSearches?.length || 0,
       queryLayers: [...new Set((discovery.sourceSearches || []).flatMap(source => (source.attempts || []).map(attempt => attempt.queryLayer).filter(Boolean)))],
       attemptedQueries: (discovery.sourceSearches || []).reduce((sum, source) => sum + (source.queriesAttempted || 0), 0),
+      sourceSearchDiagnostics: (discovery.sourceSearches || []).map(source => ({
+        sourceId: source.sourceId,
+        status: source.status,
+        queriesAttempted: source.queriesAttempted || 0,
+        failedQueryCount: source.failedQueryCount || 0,
+        missingFamilies: source.missingFamilies || [],
+        attempts: (source.attempts || []).map(attempt => ({
+          query: attempt.query,
+          queryLayer: attempt.queryLayer || null,
+          status: attempt.status,
+          candidatesReturned: attempt.candidatesReturned || 0,
+          recordsConsidered: attempt.recordsConsidered || 0,
+          failureReason: attempt.failureReason || null,
+          failureClass: attempt.failureClass || null,
+          failureStage: attempt.failureStage || null,
+          providerReason: attempt.providerReason || null,
+          retryAfterMs: attempt.retryAfterMs ?? null
+        }))
+      })),
       missingFamilies: discovery.interventionUniverse.missingInterventionFamilies || [],
       missingClasses: discovery.interventionUniverse.missingInterventionClasses || [],
       femaExtractionDiagnostics: (discovery.sourceSearches || [])
@@ -349,7 +368,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       attemptedQueries: 0,
       missingFamilies: [],
       missingClasses: [],
-      femaExtractionDiagnostics: []
+      femaExtractionDiagnostics: [],
+      sourceSearchDiagnostics: []
     };
   });
 
@@ -359,6 +379,31 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       results.filter(result => result.grade === grade).length
     ])
   );
+  const repeatedProviderQueries = new Map();
+  for (const result of results) {
+    for (const source of result.sourceSearchDiagnostics || []) {
+      for (const attempt of source.attempts || []) {
+        if (!attempt.query) continue;
+        const key = source.sourceId + '::' + normalizeText(attempt.query).toLowerCase();
+        const item = repeatedProviderQueries.get(key) || {
+          sourceId: source.sourceId, query: normalizeText(attempt.query),
+          caseCount: 0, cases: []
+        };
+        if (!item.cases.includes(result.problem)) {
+          item.caseCount += 1;
+          item.cases.push(result.problem);
+        }
+        repeatedProviderQueries.set(key, item);
+      }
+    }
+  }
+  console.log(JSON.stringify({
+    battery: 'VIDIK repeated provider queries across problem cases',
+    repeatedQueries: [...repeatedProviderQueries.values()]
+      .filter(item => item.caseCount > 1)
+      .sort((a, b) => b.caseCount - a.caseCount)
+      .slice(0, 40)
+  }, null, 2));
   const totalCandidates = results.reduce((sum, result) => sum + result.candidateCount, 0);
   const evidenceBackedCases = results.filter(
     result => result.independentEvidenceSources >= 2 && result.evidenceLeads > 0
@@ -369,7 +414,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
   console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, providerQueueBySource, providerQueueEventCount: providerQueueEvents.length, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
   // Emit actionable per-case quality diagnostics before hard benchmark assertions,
   // so a recall regression can be traced without weakening the certification gate.
-  console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries })) }, null, 2));
+  console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries, sourceSearchDiagnostics }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries, sourceSearchDiagnostics })) }, null, 2));
   assert.equal(results.length, 60);
   assert.equal(results.filter(result => result.resultStatus === 'NO-RESULT').length, 0, 'all 60 cases must return a completed result; NO-RESULT is not a passing benchmark');
   assert.ok(results.every(result => result.grade));
