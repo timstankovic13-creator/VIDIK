@@ -1448,7 +1448,7 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
   const source = { ...SOURCE_REGISTRY.find(item => item.sourceId === 'us-open-data-program-discovery'), queryLimit: 24 };
   const requested = [];
   const result = await discoverSourceDrivenInterventions({
-    problem: 'reduce energy costs in rural households',
+    problem: 'reduce energy costs for small businesses in rural towns',
     jurisdiction: 'US',
     sources: [source],
     rows: 5,
@@ -1456,8 +1456,8 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
       requested.push(new URL(url));
       return mockResponse({ results: [{
         identifier: 'home-energy-assistance',
-        title: 'Home energy assistance program',
-        description: 'Provides utility bill assistance to low-income rural households to reduce utility expenses.'
+        title: 'Commercial energy rebate program',
+        description: 'Provides rebates to small businesses for efficient equipment and lower utility bills.'
       }], after: null });
     }
   });
