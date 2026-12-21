@@ -2284,7 +2284,7 @@ test('Crossref fallback specializes broad families to the actual problem instead
   const mod = require('../js/source-driven-intervention-discovery');
   const cases = [
     ['reduce pedestrian injuries', 'public-safety', ['pedestrian crossing', 'protected bike lane'], ['violence interruption', 'focused deterrence']],
-    ['reduce opioid overdose deaths', 'public-safety', ['naloxone distribution', 'harm reduction'], ['violence interruption', 'focused deterrence']],
+    ['reduce opioid overdose deaths', 'public-safety', ['overdose prevention', 'naloxone distribution'], ['violence interruption', 'focused deterrence']],
     ['reduce workplace injuries', 'public-safety', ['workplace safety training', 'engineering controls'], ['violence interruption', 'focused deterrence']],
     ['reduce supply chain disruption', 'economic-support', ['dual sourcing', 'inventory buffer'], ['small business grant', 'small business loan']],
     ['improve data governance', 'regulatory', ['data governance program', 'master data management'], ['permit modernization', 'one stop permitting']]
