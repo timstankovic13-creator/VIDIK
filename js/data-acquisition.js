@@ -37,7 +37,8 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
   try { return await openAireTokenRequest; }
   finally { openAireTokenRequest = null; }
 }
-function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null, overlapInFlightHosts = [] } = {}) {
+function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null, overlapInFlightHosts = [], onEvent = null } = {}) {
+  const emit = (type, entry, host, extra = {}) => { if (typeof onEvent !== 'function') return; try { onEvent({ type, host, sourceId: entry?.source?.sourceId || null, at: now(), queueDepth: queues.get(host)?.pending.length || 0, ...extra }); } catch (_) {} };
   const lastRequestAt = new Map();
   const queues = new Map();
   function pump(host) {
@@ -47,6 +48,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
     const entry = state.pending.shift();
     if (!entry) { queues.delete(host); return; }
     state.active = entry;
+    emit('acquired', entry, host, { waitMs: Math.max(0, now() - entry.enqueuedAt) });
     if (entry.onQueuedAbort) entry.signal.removeEventListener('abort', entry.onQueuedAbort);
     const waitMs = Math.max(0, entry.waitInterval - (now() - (lastRequestAt.get(host) ?? -Infinity)));
     let settled = false;
@@ -56,6 +58,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
       settled = true;
       entry.signal?.removeEventListener('abort', abortListener);
       if (error) {
+        emit('aborted', entry, host, { reason: String(error?.message || error).slice(0, 120) });
         entry.cancelled = true;
         state.active = null;
         entry.reject(error);
@@ -64,6 +67,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
       }
       lastRequestAt.set(host, now());
       if (overlapInFlightHosts.includes(host)) {
+        emit('released', entry, host, { overlap: true });
         // Some providers enforce request-start pacing, not single-flight
         // response execution. Let paced Crossref responses overlap so slow
         // response bodies do not block every later discovery query.
@@ -76,6 +80,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
         let released = false;
         entry.resolve(() => {
           if (released) return;
+          emit('released', entry, host, { overlap: false });
           released = true;
           if (state.active === entry) state.active = null;
           pump(host);
@@ -104,7 +109,8 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
     return new Promise((resolve, reject) => {
       const state = queues.get(host) || { active: null, pending: [] };
       queues.set(host, state);
-      const entry = { waitInterval, signal, resolve, reject, cancelled: false };
+      const entry = { waitInterval, signal, resolve, reject, cancelled: false, source, enqueuedAt: now() };
+      emit('queued', entry, host, { queueDepth: state.pending.length + 1 });
       if (signal) {
         entry.onQueuedAbort = () => {
           if (state.active === entry) return;
