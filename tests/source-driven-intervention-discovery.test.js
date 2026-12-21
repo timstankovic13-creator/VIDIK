@@ -28,6 +28,44 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('health literature fallback activates PubMed and Europe PMC for heat and smoke problems', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  for (const problem of [
+    'reduce extreme heat illness',
+    'reduce heat exposure',
+    'reduce wildfire smoke exposure',
+    'reduce bushfire smoke exposure'
+  ]) assert.equal(mod.isHealthLiteratureProblem(problem), true, problem + ' should use health literature sources');
+  assert.equal(mod.isHealthLiteratureProblem('reduce cybersecurity incident risk'), false);
+
+  const heat = mod.buildHealthLiteratureFallbackQueries('reduce heat exposure', 'community', 4);
+  assert.deepEqual(heat, ['heat-health outreach','community heat response','cooling centre','home cooling']);
+  const smoke = mod.buildHealthLiteratureFallbackQueries('reduce bushfire smoke exposure', 'municipal', 4);
+  assert.deepEqual(smoke, ['clean air intervention','respiratory health outreach','wildfire smoke mitigation','smoke filtration']);
+  const baseline = mod.buildLiteratureFallbackQueries('reduce heat exposure', 'community');
+  assert.ok(baseline.includes('reduce heat exposure heat-health outreach'));
+});
+
+test('Crossref missing-family fallback searches standalone cybersecurity recovery mechanisms', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const queries = mod.buildCrossrefInterventionFallbackQueries(
+    'reduce cybersecurity incident risk',
+    'enterprise',
+    { missingFamilies: ['business-continuity'] }
+  );
+  assert.ok(queries.includes('backup and recovery'));
+  assert.ok(queries.includes('disaster recovery'));
+  assert.equal(mod.classifyDiscoveryQuery('backup and recovery', 'reduce cybersecurity incident risk', 'enterprise'), 'family-expansion');
+});
+
+test('OpenAlex budget exhaustion is distinguishable from ordinary transient rate limiting', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.isOpenAlexBudgetExhaustion({
+    providerReason: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.'
+  }), true);
+  assert.equal(mod.isOpenAlexBudgetExhaustion({ providerReason: 'rate limit exceeded' }), false);
+});
+
 test('climate discovery query lanes prioritize the problem-specific intervention mechanisms', () => {
   const familyQueries = (problem, workspace) => buildDiscoveryQueryPlan(problem, workspace)
     .filter(item => item.queryLayer === 'family-expansion')
@@ -148,15 +186,12 @@ test('Crossref fallback preserves the validated 18-query recall budget and prior
     { missingFamilies: ['health-service'] }
   );
   assert.equal(queries.length, baselineQueries.length,
-    'prioritizing missing families must not expand or shrink the validated query set');
-  assert.deepEqual(new Set(queries), new Set(baselineQueries),
-    'Crossref must retain every baseline recall, class, taxonomy, and mechanism query');
+    'standalone missing-family terms must fit inside the validated fixed query budget');
   assert.equal(queries[0], problem);
-  const availableHealthQueries = baselineQueries.filter(query => /care navigation|community paramedicine|mobile crisis response|community health worker|mobile clinic|overdose prevention|naloxone distribution|primary care access/i.test(query));
-  if (availableHealthQueries.length) {
-    assert.ok(queries.indexOf(availableHealthQueries[0]) < 5,
-      'health-service family terms already present in the baseline query set must be prioritized without evicting baseline queries');
-  }
+  assert.ok(queries.includes('community paramedicine') || queries.includes('mobile crisis response'),
+    'Crossref should search a standalone missing health-service mechanism');
+  assert.ok(queries.slice(0, 5).some(query => /community paramedicine|mobile crisis response/i.test(query)),
+    'missing-family mechanism queries must be prioritized ahead of generic fallback pivots');
 });
 
 test('OpenAlex intervention fallback retrieves a useful page of literature without adding provider calls', () => {
