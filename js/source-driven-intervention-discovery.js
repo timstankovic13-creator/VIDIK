@@ -297,7 +297,7 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
     housing: ['housing first','rental assistance','tenant support','community land trust','community land trust housing development','community land trust acquisition','shared-equity homeownership','permanently affordable housing development','community-owned affordable housing','limited-equity cooperative housing','housing navigation'],
     health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
     food: ['community food hub','food voucher','mobile market','community kitchen','school meal program'],
-    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization','shade infrastructure','tree canopy','cooling infrastructure','home cooling','heat-health outreach','heat warning systems','wildfire smoke mitigation','smoke filtration','air filtration retrofit','wildfire evacuation support','emergency transportation','evacuation route planning','accessible evacuation'],
+    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization','shade infrastructure','tree canopy','cooling infrastructure','home cooling','cool roof','cool-roof','heat-health outreach','heat warning systems','wildfire smoke mitigation','smoke filtration','air filtration retrofit','wildfire evacuation support','emergency transportation','evacuation route planning','accessible evacuation'],
     employment: ['job placement','bridge training','language training','apprenticeship support'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
@@ -408,7 +408,7 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
     health: ['mobile crisis response','community paramedicine','primary care access','care navigation','overdose prevention','naloxone distribution','safe consumption services'],
     food: ['food voucher','community food hub','school meal program','mobile market','grocery subsidy'],
     education: ['school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion'],
-    climate: ['cooling centre','clean air shelter','home cooling','cooling infrastructure','shade infrastructure','tree canopy','smoke filtration','wildfire smoke mitigation','air filtration retrofit','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage'],
+    climate: ['cooling centre','clean air shelter','home cooling','cooling infrastructure','shade infrastructure','tree canopy','cool roof','cool-roof','smoke filtration','wildfire smoke mitigation','air filtration retrofit','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage'],
     mobility: ['active transportation','transit service','education enforcement','bus priority','transit frequency','protected bike lane','pedestrian crossing','traffic calming','signal timing'],
     economic: ['small business grant','small business loan','small business financing','working capital support','business continuity support','business retention program','business advisory service','procurement support','customer retention program','job training','wage subsidy','utility assistance','cash transfer','home energy assistance','energy bill assistance','utility bill assistance','energy efficiency retrofit','weatherization assistance'],
     employment: ['job placement','career pathway','job training','skills training','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy'],
@@ -1747,7 +1747,7 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     },
     {
       match: /extreme heat|heat exposure|heat-related illness|heat illness/,
-      terms: ['cooling centre','cooling center','cooling infrastructure','home cooling','shade infrastructure','tree canopy','cool roof','heat retrofit','heat-health','heat health','heatwave response','extreme heat response','thermal retrofit','heat-health outreach','community heat response','home wellness checks','hydration outreach']
+      terms: ['cooling centre','cooling center','cooling infrastructure','home cooling','shade infrastructure','tree canopy','cool roof','cool-roof','heat retrofit','heat-health','heat health','heatwave response','extreme heat response','thermal retrofit','heat-health outreach','community heat response','home wellness checks','hydration outreach']
     },
     {
       match: /wildfire smoke|bushfire smoke|smoke exposure/,
