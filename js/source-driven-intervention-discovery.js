@@ -372,6 +372,7 @@ function missingInterventionClassSearchQueries(problem, workspace, candidates = 
   // match the actual problem mechanism. Static climate classes otherwise waste
   // bounded flood and evacuation query slots on heat/smoke vocabulary.
   const problemSpecificTerms = expectedInterventionFamilies(problem, workspace)
+    .filter(family => family === 'climate-resilience')
     .flatMap(family => interventionFamilySearchTermsForProblem(problem, family))
     .filter(term => !represented.has(term));
   for (const term of problemSpecificTerms) {
