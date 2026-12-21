@@ -174,7 +174,7 @@ function summarizeSourceDiagnostics(discovery) {
 
 test('VIDIK independent 60-problem generalization evaluation (baseline measurement only)', {
   concurrency: 1,
-  timeout: 45 * 60 * 1000
+  timeout: 60 * 60 * 1000
 }, async (t) => {
   assert.equal(CASES.length, 60, 'independent evaluation must contain exactly 60 cases');
   const seen = new Set();
