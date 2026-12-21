@@ -2258,3 +2258,25 @@ test('problem-specific climate terms survive initial class expansion and missing
     assert.ok(retryQueries.some(query => query.endsWith(second)), problem + ': missing-family retry must use ' + second);
   }
 });
+
+
+test('GOV.UK extraction requires description-supported actionability and tolerates bounded sentence distance', () => {
+  const problem = 'improve access to culturally safe primary care';
+  const titleOnly = extractGovUkInterventionLeads({
+    results: [{ title: 'Support for healthier communities', description: '' }]
+  }, GOVUK_SOURCE, problem, 'municipal');
+  assert.deepEqual(titleOnly, [], 'a broad title alone must not be promoted into an intervention');
+
+  const described = extractGovUkInterventionLeads({
+    results: [{
+      title: 'Support for healthier communities',
+      description: 'The programme provides coordinated local health services through regional delivery partners. ' +
+        'It establishes referral pathways and shared operating guidance across participating authorities. ' +
+        'Primary care clinic capacity is expanded in underserved communities.'
+    }]
+  }, GOVUK_SOURCE, problem, 'municipal');
+  assert.ok(described.some(candidate => /primary care clinic/i.test(candidate.name)),
+    'a concrete mechanism supported by the official description should be recoverable even when its delivery verb is not adjacent');
+  assert.ok(described.every(candidate => candidate.discovery?.classification?.basis === 'description-extracted-intervention'));
+  assert.ok(described.every(candidate => candidate.discovery?.leadOnly === true && candidate.discovery?.effectsImported === false));
+});
