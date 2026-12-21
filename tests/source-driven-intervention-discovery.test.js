@@ -78,7 +78,17 @@ test('climate and energy class taxonomies include executable smoke, heat, evacua
   assert.ok(communityHeat.includes('tree canopy'));
   assert.ok(communityEvacuation.includes('emergency transportation'));
   assert.ok(researchSmoke.includes('wildfire smoke mitigation'));
+  assert.ok(businessEnergy.includes('commercial energy rebate'));
   assert.ok(businessEnergy.includes('commercial energy rebates'));
+
+  assert.equal(interventionMatchesProblem('reduce heat exposure', {
+    name: 'heat-health outreach',
+    discoveryText: 'Community health outreach provides heat illness prevention and wellness checks.'
+  }, 'community'), true, 'heat exposure must accept a concrete heat-health intervention');
+  assert.equal(interventionMatchesProblem('reduce bushfire smoke exposure', {
+    name: 'clean air intervention',
+    discoveryText: 'A community clean-air intervention reduces smoke exposure through indoor filtration.'
+  }, 'municipal'), true, 'smoke exposure must accept a concrete clean-air intervention');
 });
 
 test('source discovery does not stop at five candidates until it has sampled multiple query lanes', () => {

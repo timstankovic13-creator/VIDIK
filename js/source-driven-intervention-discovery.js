@@ -477,7 +477,7 @@ function businessProblemProfile(problem) {
         'energy efficiency retrofits','building controls optimization','equipment electrification',
         'energy procurement and contract optimization','demand response and load shifting',
         'energy management systems','onsite generation and storage','energy audits and monitoring',
-        'operational energy scheduling','commercial energy rebates','utility cost assistance','energy cost assistance'
+        'operational energy scheduling','commercial energy rebate','commercial energy rebates','utility cost assistance','energy cost assistance'
       ]
     },
     { match: /apprentice completion|apprenticeship completion|construction trades.*apprentice|apprentice.*construction trades/,
@@ -1746,12 +1746,12 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
       terms: ['community health worker','care navigation','community paramedicine','mobile crisis response','mobile health outreach','primary care clinic','primary care access','mobile clinic','urgent care','triage','patient flow','hospital discharge','same-day access','observation unit']
     },
     {
-      match: /extreme heat|heat-related illness|heat illness/,
-      terms: ['cooling centre','cooling center','cooling infrastructure','home cooling','shade infrastructure','tree canopy','cool roof','heat retrofit','heat-health','heat health','heatwave response','extreme heat response','thermal retrofit']
+      match: /extreme heat|heat exposure|heat-related illness|heat illness/,
+      terms: ['cooling centre','cooling center','cooling infrastructure','home cooling','shade infrastructure','tree canopy','cool roof','heat retrofit','heat-health','heat health','heatwave response','extreme heat response','thermal retrofit','heat-health outreach','community heat response','home wellness checks','hydration outreach']
     },
     {
       match: /wildfire smoke|bushfire smoke|smoke exposure/,
-      terms: ['wildfire smoke mitigation','smoke filtration','air filtration','clean air shelter','wildfire evacuation support','home air filtration','wildfire smoke preparedness']
+      terms: ['wildfire smoke mitigation','smoke filtration','air filtration','clean air shelter','clean air intervention','respiratory health outreach','wildfire evacuation support','home air filtration','wildfire smoke preparedness']
     },
     {
       match: /sewer backups?|sewer backup|residential sewer backups?|stormwater backups?|drainage backups?/i,
