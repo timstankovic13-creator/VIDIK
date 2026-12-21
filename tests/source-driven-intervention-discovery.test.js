@@ -2280,3 +2280,19 @@ test('GOV.UK extraction requires description-supported actionability and tolerat
   assert.ok(described.every(candidate => candidate.discovery?.classification?.basis === 'description-extracted-intervention'));
   assert.ok(described.every(candidate => candidate.discovery?.leadOnly === true && candidate.discovery?.effectsImported === false));
 });
+test('Crossref fallback specializes broad families to the actual problem instead of repeating unrelated mechanisms', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const cases = [
+    ['reduce pedestrian injuries', 'public-safety', ['pedestrian crossing', 'road safety engineering'], ['violence interruption', 'focused deterrence']],
+    ['reduce opioid overdose deaths', 'public-safety', ['naloxone distribution', 'harm reduction'], ['violence interruption', 'focused deterrence']],
+    ['reduce workplace injuries', 'public-safety', ['workplace safety training', 'engineering controls'], ['violence interruption', 'focused deterrence']],
+    ['reduce supply chain disruption', 'economic-support', ['dual sourcing', 'inventory buffer'], ['small business grant', 'small business loan']],
+    ['improve data governance', 'regulatory', ['data governance program', 'master data management'], ['permit modernization', 'one stop permitting']]
+  ];
+  for (const [problem, family, expected, excluded] of cases) {
+    const queries = mod.buildCrossrefInterventionFallbackQueries(problem, 'business', { missingFamilies: [family] })
+      .map(query => query.toLowerCase());
+    for (const term of expected) assert.ok(queries.includes(term), problem + ': missing relevant query ' + term);
+    for (const term of excluded) assert.ok(!queries.includes(term), problem + ': unrelated query leaked into fallback: ' + term);
+  }
+});
