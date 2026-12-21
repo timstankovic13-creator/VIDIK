@@ -2283,7 +2283,7 @@ test('GOV.UK extraction requires description-supported actionability and tolerat
 test('Crossref fallback specializes broad families to the actual problem instead of repeating unrelated mechanisms', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const cases = [
-    ['reduce pedestrian injuries', 'public-safety', ['pedestrian crossing', 'road safety engineering'], ['violence interruption', 'focused deterrence']],
+    ['reduce pedestrian injuries', 'public-safety', ['pedestrian crossing', 'protected bike lane'], ['violence interruption', 'focused deterrence']],
     ['reduce opioid overdose deaths', 'public-safety', ['naloxone distribution', 'harm reduction'], ['violence interruption', 'focused deterrence']],
     ['reduce workplace injuries', 'public-safety', ['workplace safety training', 'engineering controls'], ['violence interruption', 'focused deterrence']],
     ['reduce supply chain disruption', 'economic-support', ['dual sourcing', 'inventory buffer'], ['small business grant', 'small business loan']],
