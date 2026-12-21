@@ -80,4 +80,5 @@
   }
 
   run.addEventListener('click', calculate);
+  run.dataset.portfolioReady = 'true';
 })();

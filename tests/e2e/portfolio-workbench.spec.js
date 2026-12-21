@@ -6,7 +6,8 @@ const validModel = {
 };
 
 async function openWorkbench(page, model) {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'commit' });
+  await expect(page.locator('#runPortfolioAllocation')).toHaveAttribute('data-portfolio-ready', 'true');
   await page.locator('#pool').fill('90000');
   await page.locator('#portfolioModelInput').fill(typeof model === 'string' ? model : JSON.stringify(model));
   await page.locator('#runPortfolioAllocation').click();
