@@ -1169,6 +1169,23 @@ function recordExtractionDiagnostics(diagnostics, extracted, reason) {
     diagnostics.rejectionReasons[key] = (diagnostics.rejectionReasons[key] || 0) + 1;
   }
 }
+
+function accumulateSourceSearchExtractionDiagnostics(sourceSearch, {
+  recordsConsidered = 0,
+  extractedCandidates = 0,
+  extractionDiagnostics = null,
+  rejectedByRelevance = 0,
+  candidatesReturned = 0
+} = {}) {
+  if (!sourceSearch) return;
+  sourceSearch.recordsConsidered = (sourceSearch.recordsConsidered || 0) + recordsConsidered;
+  sourceSearch.extractedCandidates = (sourceSearch.extractedCandidates || 0) + extractedCandidates;
+  sourceSearch.extractionRejectedRecords = (sourceSearch.extractionRejectedRecords || 0) +
+    Object.values(extractionDiagnostics?.rejectionReasons || {}).reduce((sum, count) => sum + count, 0);
+  sourceSearch.rejectedByRelevance = (sourceSearch.rejectedByRelevance || 0) + rejectedByRelevance;
+  sourceSearch.queriesWithRecordsButNoCandidates = (sourceSearch.queriesWithRecordsButNoCandidates || 0) +
+    (recordsConsidered > 0 && candidatesReturned === 0 ? 1 : 0);
+}
 function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'business', diagnostics = null) {
   const raw = String(html || '');
   const text = raw
@@ -2085,6 +2102,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           rawCandidates.push(...leads);
           candidates = deduplicateInterventionLeads(rawCandidates);
           coverage = discoveryCoverage(problem, workspace, candidates);
+          const recordsConsidered = sourceRecordCount(source, payload.value);
           sourceSearch.attempts.push({
             query,
             queryLayer: 'missing-family-expansion',
@@ -2095,13 +2113,17 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             extractedCandidates: extractedLeads.length,
             rejectedByRelevance,
             extractionDiagnostics,
-            recordsConsidered: sourceRecordCount(source,payload.value),
+            recordsConsidered,
             provenance: snapshot.retrieval,
             failureReason: null,
             cumulativeUniqueCandidates: candidates.length,
             expectedFamilies: coverage.expectedFamilies,
             observedFamilies: coverage.observedFamilies,
             missingFamilies: coverage.missingFamilies
+          });
+          accumulateSourceSearchExtractionDiagnostics(sourceSearch, {
+            recordsConsidered, extractedCandidates: extractedLeads.length,
+            extractionDiagnostics, rejectedByRelevance, candidatesReturned: leads.length
           });
           sourceSearch.queriesAttempted += 1;
           sourceSearch.licenseRejectedRecords = (sourceSearch.licenseRejectedRecords || 0) + licensed.rejections.length;
@@ -2315,27 +2337,38 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
           const licensed = filterCataloguePackagesByLicense(payload.value, source);
           const extractionPayload = licensed.payload;
+          const extractionDiagnostics = createExtractionDiagnostics();
           const extractedLeads = DATA_GOV_SOURCE_IDS.has(source.sourceId)
-            ? extractDataGovInterventionLeads(extractionPayload, source, problem, workspace)
+            ? extractDataGovInterventionLeads(extractionPayload, source, problem, workspace, extractionDiagnostics)
             : (GOVUK_SOURCE_IDS.has(source.sourceId)
-              ? extractGovUkInterventionLeads(extractionPayload, source, problem, workspace)
-              : extractCkanInterventionLeads(extractionPayload, source, problem, workspace));
+              ? extractGovUkInterventionLeads(extractionPayload, source, problem, workspace, extractionDiagnostics)
+              : extractCkanInterventionLeads(extractionPayload, source, problem, workspace, extractionDiagnostics));
           const leads = extractedLeads.filter(candidate => interventionMatchesProblem(problem, candidate, workspace));
+          const rejectedByRelevance = extractedLeads.length - leads.length;
+          const extractionDiagnostics = createExtractionDiagnostics();
+          const recordsConsidered = sourceRecordCount(source, payload.value);
           rawCandidates.push(...leads);
           candidates = deduplicateInterventionLeads(rawCandidates);
           coverage = discoveryCoverage(problem, workspace, candidates);
           sourceSearch.attempts.push({
-            query, queryLayer:'missing-class-expansion',
+            query, queryLayer:'missing-class-expansion', queryPhase:'expansion',
             status:leads.length?'candidates-found':'searched-empty',
             licenseRejectedRecords:licensed.rejections.length,
             candidatesReturned:leads.length,
-            recordsConsidered:sourceRecordCount(source,payload.value),
+            extractedCandidates:extractedLeads.length,
+            rejectedByRelevance,
+            extractionDiagnostics,
+            recordsConsidered,
             provenance:snapshot.retrieval, failureReason:null,
             cumulativeUniqueCandidates:candidates.length,
             expectedFamilies:coverage.expectedFamilies,
             observedFamilies:coverage.observedFamilies,
             missingFamilies:coverage.missingFamilies,
             missingClasses:interventionClassCoverage(problem,workspace,candidates).missingClasses
+          });
+          accumulateSourceSearchExtractionDiagnostics(sourceSearch, {
+            recordsConsidered, extractedCandidates: extractedLeads.length,
+            extractionDiagnostics, rejectedByRelevance, candidatesReturned: leads.length
           });
           sourceSearch.queriesAttempted += 1;
           sourceSearch.licenseRejectedRecords = (sourceSearch.licenseRejectedRecords || 0) + licensed.rejections.length;

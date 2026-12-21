@@ -1454,7 +1454,11 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
     rows: 5,
     fetchImpl: async url => {
       requested.push(new URL(url));
-      return mockResponse({ results: [], after: null });
+      return mockResponse({ results: [{
+        identifier: 'non-intervention-report',
+        title: 'Flood statistics report',
+        description: 'Annual statistics and descriptive information about flood risk.'
+      }], after: null });
     }
   });
   const search = result.sourceSearches.find(item => item.sourceId === source.sourceId);
@@ -1464,8 +1468,15 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
   assert.ok(requested.every(url => url.hostname === 'api.gsa.gov' && url.pathname === '/technology/datagov/v4/search'),
     'initial and class-expansion requests must use the Data.gov v4 adapter');
   assert.ok(classExpansion.every(item => item.status === 'searched-empty'),
-    'valid empty Data.gov pages must not be misreported as unsupported CKAN requests');
+    'valid Data.gov records without actionable interventions must remain searched-empty');
   assert.ok(!classExpansion.some(item => item.failureReason === 'unsupported-ckan-intervention-source'));
+  const sum = (items, pick) => items.reduce((total, item) => total + pick(item), 0);
+  assert.equal(search.recordsConsidered, sum(search.attempts, item => item.recordsConsidered || 0));
+  assert.equal(search.extractedCandidates, sum(search.attempts, item => item.extractedCandidates || 0));
+  assert.equal(search.extractionRejectedRecords, sum(search.attempts, item =>
+    Object.values(item.extractionDiagnostics?.rejectionReasons || {}).reduce((total, count) => total + count, 0)));
+  assert.equal(search.queriesWithRecordsButNoCandidates, search.attempts.filter(item =>
+    (item.recordsConsidered || 0) > 0 && (item.candidatesReturned || 0) === 0).length);
 });
 
 test('FEMA v4 retrieval falls back to v3 only after an upstream 404', async () => {
