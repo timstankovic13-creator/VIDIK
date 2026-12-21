@@ -2158,7 +2158,7 @@ test('problem-specific climate terms survive initial class expansion and missing
   ];
   for (const [problem, first, second] of cases) {
     const initialClassQueries = buildDiscoveryQueryPlan(problem, 'municipal')
-      .filter(item => item.queryLayer === 'legacy-class-expansion')
+      .filter(item => item.queryLayer === 'missing-class-expansion')
       .map(item => item.query.toLowerCase());
     assert.ok(initialClassQueries.some(query => query.endsWith(first)), problem + ': initial class lane must prioritize ' + first);
     assert.ok(initialClassQueries.some(query => query.endsWith(second)), problem + ': initial class lane must retain ' + second);
