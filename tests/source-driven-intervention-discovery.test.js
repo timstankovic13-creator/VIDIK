@@ -1455,7 +1455,7 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
     fetchImpl: async url => {
       requested.push(new URL(url));
       return mockResponse({ results: [{
-        identifier: 'home-energy-assistance',
+        identifier: 'commercial-energy-rebate',
         title: 'Commercial energy rebate program',
         description: 'Provides rebates to small businesses for efficient equipment and lower utility bills.'
       }], after: null });
