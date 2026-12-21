@@ -1558,13 +1558,15 @@ function extractCrossrefInterventionLeads(payload, source, problem, workspace = 
     // Query terms are retrieval anchors, not proof that a paper evaluates an
     // intervention. Never promote a topical mention when the abstract explicitly
     // disclaims evaluation or frames the mechanism as background only.
-    const topicOnlyOrNegated = /\\b(?:does not|doesn't|did not|not)\\s+(?:evaluate|test|implement|deliver|study)\\b/i.test(abstract)
-      || /\\b(?:as|only as)\\s+(?:public health )?topics?\\b/i.test(abstract);
-    const selectedTerms = titleMatched.length
-      ? titleMatched
-      : (!topicOnlyOrNegated && explicitResearchCue && queryBackedTerms.length
-        ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 3)
-        : []);
+    const topicOnlyOrNegated = /\b(?:does not|doesn't|did not|not)\s+(?:evaluate|test|implement|deliver|study)\b/i.test(abstract)
+      || /\b(?:as|only as)\s+(?:public health )?topics?\b/i.test(abstract);
+    const selectedTerms = topicOnlyOrNegated
+      ? []
+      : (titleMatched.length
+        ? titleMatched
+        : (explicitResearchCue && queryBackedTerms.length
+          ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 3)
+          : []));
     for (const term of selectedTerms) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
       // Crossref often returns topical mentions rather than tested interventions.
