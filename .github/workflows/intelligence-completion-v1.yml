@@ -27,6 +27,7 @@ jobs:
         run: |
           node --test tests/insight-quality-fast-gate.test.js
           node --test tests/data-acquisition.test.js
+          node --test tests/provider-request-slot-lifecycle.test.js
           node --test tests/source-snapshot-schema-contract.test.js
           node --test tests/source-registry.test.js tests/managed-persistence.test.js
           node tests/source-catalogue-consistency.test.js
