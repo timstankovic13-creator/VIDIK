@@ -6,6 +6,7 @@ on:
     branches:
       - fix/evidence-retrieval-abort
       - integration/source-catalogue-provider-recovery
+      - integration/discovery-acquisition-relevance-60
       - fix/restore-validated-discovery-recall
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
