@@ -16,14 +16,16 @@ const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evide
 // Match production's provider policy: Crossref request starts remain paced, but slow
 // response bodies may overlap. A default serialized test-only slot would make the
 // 60-case benchmark queue requests differently from production and create false timeouts.
-const sharedProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'] });
+const providerQueueEvents = [];
+const sharedProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'], onEvent: event => { if (providerQueueEvents.length < 20000) providerQueueEvents.push(event); } });
 const providerQueueDiagnostics = {
   requests: 0,
   acquired: 0,
   abortedWhileWaiting: 0,
   totalAcquiredWaitMs: 0,
   totalAbortedWaitMs: 0,
-  byHost: {}
+  byHost: {},
+  bySource: {}
 };
 
 function createAbortableProviderRequestSlot(signal) {
@@ -347,7 +349,9 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     result => result.independentEvidenceSources >= 2 && result.evidenceLeads > 0
   ).length;
 
-  console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
+  const providerQueueBySource = {};
+  for (const event of providerQueueEvents) { if (!event.sourceId) continue; const stats = providerQueueBySource[event.sourceId] || (providerQueueBySource[event.sourceId] = { queued: 0, acquired: 0, released: 0, aborted: 0, acquiredWaitMs: 0, maxQueueDepth: 0 }); if (event.type in stats) stats[event.type] += 1; if (event.type === 'acquired') stats.acquiredWaitMs += event.waitMs || 0; stats.maxQueueDepth = Math.max(stats.maxQueueDepth, event.queueDepth || 0); }
+  console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, providerQueueBySource, providerQueueEventCount: providerQueueEvents.length, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
   // Emit actionable per-case quality diagnostics before hard benchmark assertions,
   // so a recall regression can be traced without weakening the certification gate.
   console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries })) }, null, 2));
