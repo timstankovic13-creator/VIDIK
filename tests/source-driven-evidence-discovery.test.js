@@ -23,6 +23,49 @@ test('evidence discovery searches independent sources per candidate and imports 
 });
 
 
+test('evidence search stops each provider after its first candidate match while preserving source independence', async () => {
+  const candidate = {
+    id: 'candidate:early-stop',
+    name: 'community violence intervention',
+    interventionFamily: ['public-safety'],
+    discoveryText: 'community violence intervention'
+  };
+  const sources = [
+    EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openalex-works' }),
+    EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' })
+  ];
+  const calls = { openalex: 0, crossref: 0 };
+  const run = await EvidenceDriven.discoverCandidateEvidence({
+    problem: 'reduce violent crime',
+    candidate,
+    sources,
+    fetchImpl: async url => {
+      if (url.includes('api.openalex.org')) {
+        calls.openalex += 1;
+        return response({ results: [{ id: 'W-STOP', display_name: 'Community violence intervention evaluation' }] });
+      }
+      if (url.includes('api.crossref.org')) {
+        calls.crossref += 1;
+        return response({ message: { items: [{
+          DOI: '10.5555/vidik-early-stop',
+          title: ['Community violence intervention evaluation'],
+          abstract: 'Evaluation of a community violence intervention program.'
+        }] } });
+      }
+      throw new Error('unexpected-evidence-provider-url');
+    }
+  });
+
+  assert.deepEqual(calls, { openalex: 1, crossref: 1 },
+    'each independent provider should stop querying after its first candidate-matched lead');
+  assert.equal(run.sourceSearches.length, 2);
+  assert.ok(run.sourceSearches.every(search => search.status === 'evidence-leads-found'));
+  assert.equal(run.evidenceSufficiency.independentSourceFamilyCount, 2);
+  assert.equal(run.evidenceComplete, true,
+    'one useful lead from each of two independent source families is sufficient');
+});
+
+
 test('evidence retrieval retries transient rate limits with bounded exponential backoff', async () => {
   const source = {
     sourceId: 'openalex-works',

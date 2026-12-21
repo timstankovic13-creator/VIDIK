@@ -14,7 +14,11 @@ const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
 const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
 
-const EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS = 2;
+// One candidate-matched lead is enough from each provider. Evidence sufficiency
+// depends on independent provider families, not multiple near-duplicate leads from
+// the same index; continuing after the first match burns provider budget without
+// increasing source independence.
+const EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS = 1;
 
 // Retry only transient upstream failures. Exhausted failures remain visible in
 // source diagnostics; sufficiency is based on the minimum independent evidence
