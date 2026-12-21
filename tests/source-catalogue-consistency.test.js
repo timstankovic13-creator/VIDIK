@@ -118,5 +118,5 @@ assert.match(businessBenefits.reuseStatus, /commercial reuse permitted/i);
 assert.ok(businessBenefits.resourceUrl.endsWith('.xlsx'));
 assert.equal(byId('uk-find-a-grant').candidateDiscovery, 'authorized-interface-only');
 
-console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' registered sources, ' +
+console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' active sources, ' +
   FEDERATED_SOURCE_CANDIDATES.length + ' gated candidates)');
