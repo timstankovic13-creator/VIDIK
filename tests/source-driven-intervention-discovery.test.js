@@ -1477,6 +1477,9 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
     Object.values(item.extractionDiagnostics?.rejectionReasons || {}).reduce((total, count) => total + count, 0)));
   assert.equal(search.queriesWithRecordsButNoCandidates, search.attempts.filter(item =>
     (item.recordsConsidered || 0) > 0 && (item.candidatesReturned || 0) === 0).length);
+  assert.equal(result.interventionUniverse.diagnosticCounts.missingOptionSearchUsed, true);
+  assert.ok(result.interventionUniverse.diagnosticCounts.missingOptionSearches >= classExpansion.length,
+    'missing-option diagnostics must include the class-expansion attempts');
 });
 
 test('FEMA v4 retrieval falls back to v3 only after an upstream 404', async () => {
