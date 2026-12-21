@@ -1448,7 +1448,7 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
   const source = { ...SOURCE_REGISTRY.find(item => item.sourceId === 'us-open-data-program-discovery'), queryLimit: 24 };
   const requested = [];
   const result = await discoverSourceDrivenInterventions({
-    problem: 'reduce utility expenses in rural households',
+    problem: 'reduce energy costs in rural households',
     jurisdiction: 'US',
     sources: [source],
     rows: 5,
