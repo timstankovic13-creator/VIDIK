@@ -1443,6 +1443,31 @@ test('Data.gov discovery follows cursor pagination and aggregates bounded result
   assert.deepEqual(result.payload.value.results.map(row => row.identifier), ['d1', 'd2']);
 });
 
+test('Data.gov missing-class expansion uses its paginated v4 adapter instead of CKAN', async () => {
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = { ...SOURCE_REGISTRY.find(item => item.sourceId === 'us-open-data-program-discovery'), queryLimit: 24 };
+  const requested = [];
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'reduce coastal flood damage',
+    jurisdiction: 'US',
+    sources: [source],
+    rows: 5,
+    fetchImpl: async url => {
+      requested.push(new URL(url));
+      return mockResponse({ results: [], after: null });
+    }
+  });
+  const search = result.sourceSearches.find(item => item.sourceId === source.sourceId);
+  assert.ok(search);
+  const classExpansion = search.attempts.filter(item => item.queryLayer === 'missing-class-expansion');
+  assert.ok(classExpansion.length > 0, 'the remaining bounded class-search budget must be used');
+  assert.ok(requested.every(url => url.hostname === 'api.gsa.gov' && url.pathname === '/technology/datagov/v4/search'),
+    'initial and class-expansion requests must use the Data.gov v4 adapter');
+  assert.ok(classExpansion.every(item => item.status === 'searched-empty'),
+    'valid empty Data.gov pages must not be misreported as unsupported CKAN requests');
+  assert.ok(!classExpansion.some(item => item.failureReason === 'unsupported-ckan-intervention-source'));
+});
+
 test('FEMA v4 retrieval falls back to v3 only after an upstream 404', async () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const source = {

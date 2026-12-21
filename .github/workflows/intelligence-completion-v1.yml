@@ -29,6 +29,7 @@ jobs:
           node --test tests/data-acquisition.test.js
           node --test tests/source-snapshot-schema-contract.test.js
           node --test tests/source-registry.test.js tests/managed-persistence.test.js
+          node tests/source-catalogue-consistency.test.js
           node --test tests/source-license-policy.test.js
           node --check scripts/managed-persistence.js
           node --check js/source-driven-intervention-discovery.js

@@ -2298,18 +2298,28 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         if (sourceSearch.terminalFailure) break;
         existingQueries.add(query);
         try {
-          const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? buildGovUkSearchUrl(source, query, { rows })
-            : buildCkanSearchUrl(source, query, { rows });
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {})});
-          const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+          const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal);
+          const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId)
+            ? await retrieveDataGovSearchPages({
+                source, query, rows, fetchImpl, now, providerRequestSlot, signal,
+                requestTimeoutMs: retrievalOptions.requestTimeoutMs
+              })
+            : await retrieve({
+                ...source,
+                url: GOVUK_SOURCE_IDS.has(source.sourceId)
+                  ? buildGovUkSearchUrl(source, query, { rows })
+                  : buildCkanSearchUrl(source, query, { rows })
+              }, { fetchImpl, now, ...retrievalOptions });
+          const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
           const licensed = filterCataloguePackagesByLicense(payload.value, source);
           const extractionPayload = licensed.payload;
-          const extractedLeads = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? extractGovUkInterventionLeads(extractionPayload, source, problem, workspace)
-            : extractCkanInterventionLeads(extractionPayload, source, problem, workspace);
+          const extractedLeads = DATA_GOV_SOURCE_IDS.has(source.sourceId)
+            ? extractDataGovInterventionLeads(extractionPayload, source, problem, workspace)
+            : (GOVUK_SOURCE_IDS.has(source.sourceId)
+              ? extractGovUkInterventionLeads(extractionPayload, source, problem, workspace)
+              : extractCkanInterventionLeads(extractionPayload, source, problem, workspace));
           const leads = extractedLeads.filter(candidate => interventionMatchesProblem(problem, candidate, workspace));
           rawCandidates.push(...leads);
           candidates = deduplicateInterventionLeads(rawCandidates);
