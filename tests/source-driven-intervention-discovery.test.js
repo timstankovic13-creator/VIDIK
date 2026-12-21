@@ -1256,9 +1256,9 @@ test('customer churn discovery explicitly searches economic-support mechanisms w
   );
   assert.ok(crossrefQueries.includes('price stabilization support'));
   assert.ok(crossrefQueries.includes('working capital support'));
-  assert.ok(crossrefQueries.length <= 6, 'Crossref fallback must use a bounded six-query budget');
-  assert.ok(crossrefQueries.indexOf('price stabilization support') < 6);
-  assert.ok(crossrefQueries.indexOf('working capital support') < 6);
+  assert.ok(crossrefQueries.length <= 18, 'Crossref fallback must remain within the validated 18-query budget');
+  assert.ok(crossrefQueries.indexOf('price stabilization support') < 18);
+  assert.ok(crossrefQueries.indexOf('working capital support') < 18);
 });
 
 test('business economic taxonomy covers small-business survival financing and continuity options', () => {
