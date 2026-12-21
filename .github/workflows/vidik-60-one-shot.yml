@@ -61,8 +61,10 @@ jobs:
         timeout-minutes: 12
         run: |
           node --test tests/data-acquisition.test.js
+          node --test tests/provider-request-slot-lifecycle.test.js
           node --test tests/source-driven-evidence-discovery.test.js
           node --test tests/source-driven-intervention-discovery.test.js
+          node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
