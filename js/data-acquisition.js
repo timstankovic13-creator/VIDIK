@@ -48,7 +48,6 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
     const entry = state.pending.shift();
     if (!entry) { queues.delete(host); return; }
     state.active = entry;
-    emit('acquired', entry, host, { waitMs: Math.max(0, now() - entry.enqueuedAt) });
     if (entry.onQueuedAbort) entry.signal.removeEventListener('abort', entry.onQueuedAbort);
     const waitMs = Math.max(0, entry.waitInterval - (now() - (lastRequestAt.get(host) ?? -Infinity)));
     let settled = false;
@@ -65,6 +64,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
         pump(host);
         return;
       }
+      emit('acquired', entry, host, { waitMs: Math.max(0, now() - entry.enqueuedAt) });
       lastRequestAt.set(host, now());
       if (overlapInFlightHosts.includes(host)) {
         emit('released', entry, host, { overlap: true });
