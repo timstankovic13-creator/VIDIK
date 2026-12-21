@@ -11,6 +11,7 @@ on:
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
       - integration/mainline-60-strong
+      - integration/discovery-acquisition-relevance-60
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
