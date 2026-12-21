@@ -115,6 +115,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
         entry.onQueuedAbort = () => {
           if (state.active === entry) return;
           entry.cancelled = true;
+          emit('aborted', entry, host, { reason: String(signal.reason?.message || signal.reason || 'provider-request-aborted').slice(0, 120), queued: true });
           signal.removeEventListener('abort', entry.onQueuedAbort);
           reject(signal.reason || new Error('provider-request-aborted'));
         };
