@@ -1448,16 +1448,16 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
   const source = { ...SOURCE_REGISTRY.find(item => item.sourceId === 'us-open-data-program-discovery'), queryLimit: 24 };
   const requested = [];
   const result = await discoverSourceDrivenInterventions({
-    problem: 'improve rural public transit access',
+    problem: 'reduce utility expenses in rural households',
     jurisdiction: 'US',
     sources: [source],
     rows: 5,
     fetchImpl: async url => {
       requested.push(new URL(url));
       return mockResponse({ results: [{
-        identifier: 'non-intervention-report',
-        title: 'Transit statistics report',
-        description: 'Annual transit statistics and descriptive information about route access.'
+        identifier: 'home-energy-assistance',
+        title: 'Home energy assistance program',
+        description: 'Provides utility bill assistance to low-income rural households to reduce utility expenses.'
       }], after: null });
     }
   });
@@ -1467,8 +1467,8 @@ test('Data.gov missing-class expansion uses its paginated v4 adapter instead of 
   assert.ok(classExpansion.length > 0, 'the remaining bounded class-search budget must be used');
   assert.ok(requested.every(url => url.hostname === 'api.gsa.gov' && url.pathname === '/technology/datagov/v4/search'),
     'initial and class-expansion requests must use the Data.gov v4 adapter');
-  assert.ok(classExpansion.every(item => item.status === 'searched-empty'),
-    'valid Data.gov records without actionable interventions must remain searched-empty');
+  assert.ok(classExpansion.some(item => item.status === 'candidates-found'),
+    'the Data.gov adapter must extract and retain a relevant intervention lead during class expansion');
   assert.ok(!classExpansion.some(item => item.failureReason === 'unsupported-ckan-intervention-source'));
   const sum = (items, pick) => items.reduce((total, item) => total + pick(item), 0);
   assert.equal(search.recordsConsidered, sum(search.attempts, item => item.recordsConsidered || 0));
