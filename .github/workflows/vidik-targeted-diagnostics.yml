@@ -1,0 +1,36 @@
+name: VIDIK Targeted Discovery Diagnostics
+
+on:
+  push:
+    branches:
+      - integration/discovery-acquisition-relevance-60
+    paths:
+      - tests/discovery-quality-targeted-diagnostics.test.js
+      - .github/workflows/vidik-targeted-diagnostics.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vidik-targeted-discovery-diagnostics
+  cancel-in-progress: true
+
+jobs:
+  targeted-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run five-case discovery diagnostics
+        run: node --test tests/discovery-quality-targeted-diagnostics.test.js
