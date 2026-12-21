@@ -1864,7 +1864,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
     'service','scheme','action plan','benefit','support','assistance','response',
     'training','subsidy'
   ]);
-  const titleHasStrongInterventionSignal = /\\b(structured interviews?|structured interview techniques)\\b/i.test(candidateLower) || STRONG_INTERVENTION_TERMS.some(term =>
+  const titleHasStrongInterventionSignal = /\b(structured interviews?|structured interview techniques)\b/i.test(candidateLower) || STRONG_INTERVENTION_TERMS.some(term =>
     !GENERIC_FALLBACK_SIGNALS.has(String(term).toLowerCase()) &&
     candidateLower.includes(String(term).toLowerCase())
   );
