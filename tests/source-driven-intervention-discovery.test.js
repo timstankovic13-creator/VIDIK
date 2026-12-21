@@ -891,6 +891,16 @@ test('structured interviews are actionable hiring interventions', () => {
   assert.equal(isActionableInterventionTitle('Hiring statistics report'), false);
 });
 
+test('GOV.UK structured interview description extraction survives the actionable-candidate gate', () => {
+  const leads = extractGovUkInterventionLeads({ results: [
+    { title: 'Use fair and structured interview techniques',
+      description: 'Structured interviews support fair, objective hiring. Standardised questions and scoring helps reduce bias and promotes equal opportunity.',
+      link: '/guidance/structured-interviews' }
+  ] }, GOVUK_SOURCE, 'improve hiring success', 'business');
+  assert.ok(leads.some(lead => lead.name === 'Use fair and structured interview techniques'));
+  assert.ok(leads.every(lead => isActionableInterventionTitle(lead.name)));
+});
+
 test('intervention extraction rejects administrative artifacts that masquerade as interventions', () => {
   const { isActionableInterventionTitle, classifyCkanRecord } = require('../js/source-driven-intervention-discovery');
   assert.equal(isActionableInterventionTitle('Audit of staffing and classification service delivery'), false);
