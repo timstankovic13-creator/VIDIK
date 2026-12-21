@@ -1214,6 +1214,46 @@ test('business problem profiles use problem-specific classes for energy, hiring 
   }
 });
 
+test('customer churn discovery explicitly searches economic-support mechanisms without weakening relevance gates', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce customer churn';
+  assert.ok(mod.expectedInterventionFamilies(problem, 'business').includes('economic-support'));
+
+  const expectedClasses = [
+    'customer retention program',
+    'loyalty program',
+    'price stabilization support',
+    'working capital support',
+    'supplier diversification',
+    'inventory buffer'
+  ];
+  const classes = mod.taxonomyTerms(problem, 'business');
+  for (const term of expectedClasses) {
+    assert.ok(classes.includes(term), 'customer churn profile must retain expected class: ' + term);
+  }
+
+  const classQueries = mod.missingInterventionClassSearchQueries(problem, 'business', []);
+  for (const term of expectedClasses.slice(0, 6)) {
+    assert.ok(classQueries.some(query => query.endsWith(term)), 'bounded class search omitted: ' + term);
+  }
+  assert.ok(classQueries.length <= 8, 'customer churn class search must remain bounded');
+
+  const familyQueries = mod.buildDiscoveryQueryPlan(problem, 'business')
+    .filter(item => item.queryLayer === 'family-expansion')
+    .map(item => item.query.toLowerCase());
+  assert.ok(familyQueries.some(query => query.endsWith('price stabilization support')));
+  assert.ok(familyQueries.some(query => query.endsWith('working capital support')));
+
+  const crossrefQueries = mod.buildCrossrefInterventionFallbackQueries(
+    problem,
+    'business',
+    { missingFamilies: ['economic-support'] }
+  );
+  assert.ok(crossrefQueries.includes('price stabilization support'));
+  assert.ok(crossrefQueries.includes('working capital support'));
+  assert.ok(crossrefQueries.length <= mod.DISCOVERY_MAX_QUERIES_PER_SOURCE);
+});
+
 test('business economic taxonomy covers small-business survival financing and continuity options', () => {
   const terms = taxonomyTerms('improve small business survival', 'business');
   for (const term of [
