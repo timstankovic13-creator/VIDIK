@@ -2,6 +2,7 @@
 const assert = require('assert');
 const { acquireDecisionEvidence, buildEvidenceAcquisitionTasks, buildQuantitativeAcquisitionTasks, buildGovernedDiscoveryPlan, buildInterventionUniverseSources, buildDiscoveryQueries, CORE_REQUIRED_DOMAINS } = require('../js/evidence-acquisition-orchestrator');
 const { CANDIDATE_REGISTRY } = require('../js/intervention-discovery');
+const { buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
 const { buildAusTenderDateSource } = require('../js/austender-ocds');
 
 function response(body, contentType='text/html') { const bytes=Buffer.from(body); return {status:200,ok:true,headers:{get(name){return name.toLowerCase()==='content-type'?contentType:String(bytes.length);}},arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)}; }
@@ -25,6 +26,17 @@ function response(body, contentType='text/html') { const bytes=Buffer.from(body)
 
   const autoSources=buildInterventionUniverseSources({problem:'reduce violent crime',geography:'Ottawa'});
   assert(autoSources.length>=2); assert(autoSources.every(source=>source.domain==='intervention-universe')); assert(autoSources.some(source=>source.url.includes('q=reduce+violent+crime+Ottawa')));
+
+  const municipalQueries=buildDiscoveryQueries({problem:'reduce violent crime',geography:'Ottawa',workspace:'municipal'});
+  assert(municipalQueries.length>4 && municipalQueries.length<=10,
+    'municipal acquisition must use the shared generated multi-lane query plan, not the old four-query special case');
+  const generatedMunicipalPlan=buildDiscoveryQueryPlan('reduce violent crime','municipal',20);
+  assert(generatedMunicipalPlan.length>4,
+    'the shared planner must generate multiple problem-led search lanes without a hand-authored phrase pack');
+  assert(municipalQueries.slice(2).every(query=>generatedMunicipalPlan.some(item=>query===`${item.query} Ottawa`)),
+    'municipal acquisition must execute generated planner queries rather than hand-picking keywords');
+  assert(new Set(generatedMunicipalPlan.map(item=>item.queryLayer)).size>=4,
+    'the generated municipal plan must cover multiple independent search lanes');
 
   const businessQueries=buildDiscoveryQueries({problem:'reduce customer churn',geography:'Toronto',workspace:'business'});
   assert(businessQueries.some(query=>query.includes('process redesign')),

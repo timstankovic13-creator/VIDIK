@@ -13,22 +13,34 @@ function discoveryTerms(problem) { return [...new Set(String(problem || '').toLo
 function buildDiscoveryQueries({ problem, geography, workspace = 'municipal' } = {}) {
   const rawProblem=String(problem||'').trim(),place=String(geography||'').trim(),terms=discoveryTerms(problem);
   const baseQueries=[[rawProblem,place].filter(Boolean).join(' '),[terms.join(' '),place].filter(Boolean).join(' ')];
-  if (workspace === 'municipal') {
-    baseQueries.push([terms.join(' '),'programs services interventions'].filter(Boolean).join(' '));
-    baseQueries.push([terms.join(' '),place,'programs services interventions'].filter(Boolean).join(' '));
-    return [...new Set(baseQueries.filter(Boolean))].slice(0,4);
-  }
+  // Use the same generated, multi-lane problem model for every workspace. The old
+  // municipal-only four-query path bypassed recall, class, taxonomy and mechanism
+  // expansion, making arbitrary municipal problems materially less discoverable.
   const plan=buildDiscoveryQueryPlan(problem,workspace,20);
-  const preferredLanes=workspace === 'business'
-    ? ['business-implementation','workspace-taxonomy','missing-class-expansion','mechanism/admin','vocabulary-expansion','family-expansion','recall']
-    : workspace === 'enterprise'
-      ? ['mechanism/admin','workspace-taxonomy','missing-class-expansion','vocabulary-expansion','family-expansion','recall']
-      : ['workspace-taxonomy','missing-class-expansion','vocabulary-expansion','family-expansion','mechanism/admin','recall'];
-  const targeted=[];
-  for (const lane of preferredLanes) {
-    for (const item of plan) if (item.queryLayer === lane) targeted.push(item.query);
+  // Select across query layers before filling remaining capacity. A flat slice
+  // starves later lanes (notably business implementation) even though the
+  // planner generated them correctly. Preserve the ten-request source bound,
+  // but make the bounded set representative of the available discovery lanes.
+  const byLayer=new Map();
+  for(const item of plan){
+    const query=[item.query,place].filter(Boolean).join(' ');
+    if(!query)continue;
+    if(!byLayer.has(item.queryLayer))byLayer.set(item.queryLayer,[]);
+    byLayer.get(item.queryLayer).push(query);
   }
-  return [...new Set([...baseQueries,...targeted].filter(Boolean))].slice(0,4);
+  const generated=[],seen=new Set();
+  const layers=[...byLayer.values()];
+  for(let offset=0;generated.length<8;offset++){
+    let added=false;
+    for(const lane of layers){
+      const query=lane[offset];
+      if(!query||seen.has(query))continue;
+      generated.push(query);seen.add(query);added=true;
+      if(generated.length>=8)break;
+    }
+    if(!added)break;
+  }
+  return [...new Set([...baseQueries,...generated].filter(Boolean))].slice(0,10);
 }
 function buildEvidenceAcquisitionTasks({ problem, geography, candidates = [] } = {}) { if(!problem||!geography) throw new Error('evidence-acquisition-task-context-required'); const tasks=[]; for(const candidate of candidates) for(const evidenceType of candidate.missingEvidence||[]){const domain=evidenceType==='causal'?'causal-evidence':evidenceType==='implementation'?'implementation':evidenceType==='cost'?'cost-resource':evidenceType==='equity'?'population-equity':evidenceType==='safety'?'constraints-feasibility':'intervention-universe'; tasks.push({id:`ACQ-${candidate.id}-${evidenceType}`,candidateId:candidate.id,evidenceType,domain,geography,problem,status:'OPEN',priority:evidenceType==='causal'?'critical':'required',query:`${candidate.id} ${problem} ${geography} ${evidenceType} evidence`});} return tasks; }
 function buildQuantitativeAcquisitionTasks({ problem, geography, candidates = [] } = {}) { if(!problem||!geography) throw new Error('quantitative-acquisition-task-context-required'); return candidates.flatMap(candidate=>{const id=candidate?.id;if(!id)return[];const common={candidateId:id,geography,problem,status:'OPEN',priority:'critical',sourceRequirement:'independent-and-jurisdiction-admissible'};return [{id:`QACQ-${id}-causal-parameter`,...common,evidenceType:'verified-causal-parameter',domain:'causal-evidence',query:`${candidate.name||id} ${problem} ${geography} causal effect estimate uncertainty counterfactual`},{id:`QACQ-${id}-marginal-resource`,...common,evidenceType:'marginal-resource',domain:'cost-resource',query:`${candidate.name||id} ${problem} ${geography} incremental cost resource capacity activity outcome`},{id:`QACQ-${id}-transportability`,...common,evidenceType:'transportability',domain:'constraints-feasibility',query:`${candidate.name||id} ${geography} applicability transportability implementation context`},{id:`QACQ-${id}-uncertainty`,...common,evidenceType:'uncertainty',domain:'causal-evidence',query:`${candidate.name||id} ${problem} confidence interval uncertainty sensitivity effect`}];}); }

@@ -28,6 +28,33 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('source discovery does not stop at five candidates until it has sampled multiple query lanes', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.equal(mod.discoveryBreadthSatisfied([
+    { status: 'candidates-found', queryLayer: 'original' },
+    { status: 'candidates-found', queryLayer: 'recall' },
+    { status: 'candidates-found', queryLayer: 'recall' },
+    { status: 'candidates-found', queryLayer: 'vocabulary-expansion' },
+    { status: 'candidates-found', queryLayer: 'family-expansion' }
+  ]), false, 'five successful queries across only four lanes are still below the breadth floor');
+  assert.equal(mod.discoveryBreadthSatisfied([
+    { status: 'candidates-found', queryLayer: 'original' },
+    { status: 'candidates-found', queryLayer: 'recall' },
+    { status: 'searched-empty', queryLayer: 'recall' },
+    { status: 'candidates-found', queryLayer: 'vocabulary-expansion' },
+    { status: 'candidates-found', queryLayer: 'family-expansion' },
+    { status: 'searched-empty', queryLayer: 'mechanism/admin' }
+  ]), true, 'discovery can stop after a minimum breadth sample across independent query lanes');
+  assert.equal(mod.discoveryBreadthSatisfied([
+    { status: 'search-failed', queryLayer: 'original' },
+    { status: 'search-failed', queryLayer: 'recall' },
+    { status: 'search-failed', queryLayer: 'vocabulary-expansion' },
+    { status: 'search-failed', queryLayer: 'family-expansion' },
+    { status: 'search-failed', queryLayer: 'mechanism/admin' },
+    { status: 'search-failed', queryLayer: 'workspace-taxonomy' }
+  ]), false, 'failed retrievals cannot count as breadth coverage');
+});
+
 test('Crossref intervention fallback is skipped only when OpenAlex meets candidate and family coverage thresholds', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   assert.equal(mod.shouldRunCrossrefInterventionFallback(
@@ -1952,4 +1979,23 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
   assert.equal(requests, 1, 'the source must be acquired once within its one-page request budget');
   assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'), JSON.stringify({ rawCandidateCount: result.rawCandidateCount, sourcesSelected: result.sourcesSelected, sourceSearches: result.sourceSearches }));
   assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
+});
+
+
+test('provider load diagnostics aggregate attempts across source IDs sharing one host', async () => {
+  const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const original = SOURCE_REGISTRY.find(source => source.sourceId === 'ca-program-discovery');
+  const first = { ...original, queryLimit: 1 };
+  const secondOriginal = SOURCE_REGISTRY.find(source => source.sourceId === 'ca-ontario-program-discovery');
+  const second = { ...secondOriginal, url: original.url, queryLimit: 1 };
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'reduce violent crime', jurisdiction: 'CA', sources: [first, second],
+    fetchImpl: async () => mockResponse({ result: { results: [] } })
+  });
+  const hostLoad = result.providerLoad.find(item => item.host === new URL(original.url).hostname);
+  assert.ok(hostLoad, 'shared provider host must be reported');
+  assert.deepEqual(hostLoad.sourceIds, [first.sourceId, second.sourceId].sort());
+  assert.equal(hostLoad.queryAttempts, 2, 'aggregate count must include both source IDs');
+  assert.equal(hostLoad.failedAttempts, 0);
 });
