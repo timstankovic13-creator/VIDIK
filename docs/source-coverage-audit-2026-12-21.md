@@ -12,7 +12,7 @@ This audit uses the **frozen independent generalization first-look** at commit `
 
 ## Jurisdiction coverage matrix
 
-The runtime registry and PostgreSQL seed catalogue are designed to have identical active source IDs. `tests/source-catalogue-consistency.test.js` compares the full runtime ID set against seed rows in migrations 003, 005 and 006, and separately asserts that federated candidates remain gated. The live PostgreSQL acceptance workflow also exercises the source catalogue table and representative CORE, PubMed, OpenAIRE and AusTender records/snapshots. No production database was read or changed for this audit.
+The runtime registry and PostgreSQL seed catalogue are designed to have identical active source IDs. A direct audit of the committed registry and migrations 003, 005 and 006 found **29 unique runtime IDs and 29 unique seed IDs, with exact set equality**. `tests/source-catalogue-consistency.test.js` encodes that parity check and separately asserts that federated candidates remain gated. The live PostgreSQL acceptance workflow also exercises the source catalogue table and representative CORE, PubMed, OpenAIRE and AusTender records/snapshots. No production database was read or changed for this audit.
 
 | Jurisdiction | Active runtime registry / DB seed | Actual participation in frozen 60 | Record → extraction → relevance outcome |
 |---|---|---:|---|
