@@ -4,20 +4,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 
+// These are the five canonical problem profiles that previously hit the
+// per-case deadline in the full 60-case sweep. Keep all five visible here;
+// do not substitute easier cases or treat timeout as a successful empty result.
 const CASES = [
-  ['municipal', 'CA', 'reduce construction permitting delays'],
-  ['municipal', 'UK', 'reduce air pollution'],
-  ['research', 'UK', 'evaluate ways to reduce hospital waiting times'],
-  ['research', 'CA', 'study interventions for opioid overdose prevention']
+  ['municipal', 'CA', 'reduce violent crime'],
+  ['municipal', 'CA', 'reduce extreme heat illness'],
+  ['municipal', 'CA', 'reduce wildfire smoke exposure'],
+  ['municipal', 'US', 'reduce gun violence'],
+  ['municipal', 'UK', 'reduce air pollution']
 ];
 
-test('focused live diagnostics for the four timed-out canonical discovery cases', {
-  concurrency: 4,
+test('focused live diagnostics for the five timed-out canonical discovery cases', {
+  concurrency: 2,
   timeout: 5 * 60 * 1000
 }, async (t) => {
   const diagnostics = [];
   await Promise.all(CASES.map(async ([workspace, jurisdiction, problem], index) => {
-    await t.test(`timeout case ${index + 1}/4 — ${workspace}/${jurisdiction}: ${problem}`, {
+    await t.test(`timeout case ${index + 1}/5 — ${workspace}/${jurisdiction}: ${problem}`, {
       timeout: 4 * 60 * 1000
     }, async (caseTest) => {
       const discovery = await discoverSourceDrivenInterventions({
