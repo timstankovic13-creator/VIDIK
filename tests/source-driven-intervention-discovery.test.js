@@ -28,6 +28,59 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
+test('climate discovery query lanes prioritize the problem-specific intervention mechanisms', () => {
+  const familyQueries = (problem, workspace) => buildDiscoveryQueryPlan(problem, workspace)
+    .filter(item => item.queryLayer === 'family-expansion')
+    .map(item => item.query.toLowerCase());
+
+  const smoke = familyQueries('reduce bushfire smoke exposure', 'municipal');
+  assert.ok(smoke.some(query => query.endsWith('wildfire smoke mitigation')));
+  assert.ok(smoke.some(query => query.endsWith('smoke filtration')));
+  assert.ok(!smoke.some(query => query.endsWith('wildfire evacuation support')));
+
+  const heat = familyQueries('reduce heat exposure', 'community');
+  assert.ok(heat.some(query => query.endsWith('cooling centre')));
+  assert.ok(heat.some(query => query.endsWith('heat-health outreach')));
+  assert.ok(!heat.some(query => query.endsWith('wildfire smoke mitigation')));
+
+  const evacuation = familyQueries('reduce wildfire evacuation barriers', 'community');
+  assert.ok(evacuation.some(query => query.endsWith('wildfire evacuation support')));
+  assert.ok(evacuation.some(query => query.endsWith('emergency transportation')));
+  assert.ok(!evacuation.some(query => query.endsWith('smoke filtration')));
+});
+
+test('multi-domain family expansion reserves query coverage for each expected family', () => {
+  const energy = buildDiscoveryQueryPlan('reduce energy costs', 'business')
+    .filter(item => item.queryLayer === 'family-expansion').map(item => item.query.toLowerCase());
+  assert.ok(energy.some(query => query.endsWith('commercial energy rebate') || query.endsWith('utility cost assistance')),
+    'economic-support must receive a query slot instead of being starved by the energy family');
+  assert.ok(energy.some(query => query.endsWith('home energy assistance') || query.endsWith('energy bill assistance')),
+    'the energy family must retain a direct intervention query');
+
+  const cybersecurity = expectedInterventionFamilies('reduce cybersecurity incident risk', 'enterprise');
+  assert.ok(cybersecurity.includes('cybersecurity'));
+  assert.ok(cybersecurity.includes('business-continuity'));
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
+  assert.ok(inferInterventionFamily('backup and recovery').includes('business-continuity'));
+  assert.ok(inferInterventionFamily('zero trust').includes('cybersecurity'));
+});
+
+test('climate and energy class taxonomies include executable smoke, heat, evacuation and cost interventions', () => {
+  const municipalSmoke = taxonomyTerms('reduce bushfire smoke exposure', 'municipal');
+  const communityHeat = taxonomyTerms('reduce heat exposure', 'community');
+  const communityEvacuation = taxonomyTerms('reduce wildfire evacuation barriers', 'community');
+  const researchSmoke = taxonomyTerms('study wildfire smoke mitigation', 'research');
+  const businessEnergy = taxonomyTerms('reduce energy costs', 'business');
+
+  assert.ok(municipalSmoke.includes('wildfire smoke mitigation'));
+  assert.ok(municipalSmoke.includes('smoke filtration'));
+  assert.ok(communityHeat.includes('shade infrastructure'));
+  assert.ok(communityHeat.includes('tree canopy'));
+  assert.ok(communityEvacuation.includes('emergency transportation'));
+  assert.ok(researchSmoke.includes('wildfire smoke mitigation'));
+  assert.ok(businessEnergy.includes('commercial energy rebates'));
+});
+
 test('source discovery does not stop at five candidates until it has sampled multiple query lanes', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   assert.equal(mod.discoveryBreadthSatisfied([
