@@ -2403,6 +2403,19 @@ test('Crossref cache hits do not consume the shared batch query budget', async (
   assert.equal(budget.snapshot().attempts, 1);
 });
 
+test('problem-specific recovery mechanisms pass only their matching relevance profile', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const problem = 'improve drinking water access in remote settlements';
+  assert.equal(mod.interventionMatchesProblem(problem, {
+    name: 'small water system upgrades',
+    discoveryText: 'The programme implemented small water system upgrades for remote drinking water access.'
+  }, 'municipal'), true);
+  assert.equal(mod.interventionMatchesProblem(problem, {
+    name: 'water conservation incentive',
+    discoveryText: 'A broad water conservation incentive for urban demand reduction.'
+  }, 'municipal'), false);
+});
+
 test('Crossref recovery terms can produce a lead only from source-supported actionable evidence', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const source = { sourceId: 'crossref-works', jurisdiction: 'international', domain: 'causal-evidence' };

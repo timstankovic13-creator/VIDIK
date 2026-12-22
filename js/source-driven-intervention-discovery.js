@@ -1662,11 +1662,12 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
   const rows = Array.isArray(payload?.results) ? payload.results : [];
   const taxonomy = taxonomyTerms(problem, workspace).map(term => String(term).toLowerCase()).filter(term => term.length > 4);
   const expectedFamilies = expectedInterventionFamilies(problem, workspace);
-  const familyTerms = expectedFamilies.flatMap(family => INTERVENTION_FAMILY_SEARCH_TERMS[family] || []).map(term => String(term).toLowerCase());
+  const familyTerms = expectedFamilies.flatMap(family => interventionFamilySearchTermsForProblem(problem, family)).map(term => String(term).toLowerCase());
+  const recoveryTerms = problemRecoverySearchTerms(problem).map(term => String(term).toLowerCase());
   // Literature is evidence about interventions, not an intervention registry. Do not let
   // generic words such as "program", "service", or "intervention" manufacture candidates.
   const recallTerms = discoveryRecallTerms(problem, workspace).map(term => String(term).toLowerCase()).filter(term => term.length > 4);
-  const terms = [...new Set([...taxonomy, ...familyTerms, ...recallTerms])];
+  const terms = [...new Set([...taxonomy, ...familyTerms, ...recoveryTerms, ...recallTerms])];
   const leads = [];
   const problemDomains = inferWorkspaceDomains(problem, workspace);
   for (const row of rows.slice(0, 20)) {
@@ -1931,6 +1932,12 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     ];
     return youthViolenceMechanisms.some(term => name.includes(term));
   }
+
+  // Problem-specific recovery terms are controlled mechanisms. Accept a candidate only
+  // when the extracted intervention name itself matches one of these terms; an abstract
+  // or source description merely echoing the problem cannot satisfy this relevance gate.
+  const recoveryRule = PROBLEM_RECOVERY_SEARCH_RULES.find(([pattern]) => pattern.test(p));
+  if (recoveryRule && recoveryRule[1].some(term => name.includes(normalizeText(term).toLowerCase()))) return true;
 
   const recallPack = DISCOVERY_RECALL_PACKS.find(pack => pack.workspace === workspace && pack.match.test(p));
   if (recallPack) {
