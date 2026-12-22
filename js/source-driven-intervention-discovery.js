@@ -2495,10 +2495,10 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         let stopReason = 'query-budget-exhausted';
         let consecutiveFailures = 0;
         let terminalFailure = false;
-        let skippedQueries = Math.max(0, sourceQueries.length - boundedSourceQueries.length);
+        let skippedQueries = 0;
         for (const query of boundedSourceQueries) {
           if (terminalFailure) {
-            skippedQueries = sourceQueries.length - attempts.length;
+            skippedQueries = Math.max(0, boundedSourceQueries.length - attempts.length);
             break;
           }
           try {
@@ -2521,7 +2521,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
               : { snapshot: await retrieveEvidenceWithRetry({ ...source, url }, retrievalOptions), cacheHit: false, sharedRequest: false };
             if (retrieval.budgetSkipped) {
               stopReason = retrieval.budgetReason || 'batch-provider-query-budget-exhausted';
-              skippedQueries = sourceQueries.length - attempts.length;
+              skippedQueries = Math.max(0, boundedSourceQueries.length - attempts.length);
               break;
             }
             const snapshot = retrieval.snapshot;
@@ -2591,7 +2591,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             }
           }
         }
-        skippedQueries = Math.max(skippedQueries, sourceQueries.length - attempts.length);
+        skippedQueries = Math.max(skippedQueries, boundedSourceQueries.length - attempts.length);
         const sourceCandidates = deduplicateInterventionLeads(rawCandidates.slice(sourceCandidateStart))
           .filter(candidate => candidate.discovery?.source === source.sourceId);
         const sourceCoverage = discoveryCoverage(problem, workspace, sourceCandidates);
