@@ -135,6 +135,26 @@ test('climate and energy class taxonomies include executable smoke, heat, evacua
   }, 'municipal'), true, 'smoke exposure must accept a concrete clean-air intervention');
 });
 
+test('live source discovery enforces the bounded catalogue request count', async () => {
+  const calls = [];
+  const discovery = await discoverSourceDrivenInterventions({
+    problem: 'study energy poverty interventions',
+    jurisdiction: 'CA',
+    workspace: 'research',
+    sources: [SOURCE],
+    fetchImpl: async url => {
+      calls.push(String(url));
+      return mockResponse({ success: true, result: { count: 0, results: [] } });
+    }
+  });
+  assert.equal(calls.length, 7, 'Canadian catalogue discovery must not fan out to the former 18-query ceiling');
+  assert.equal(discovery.sourceSearches[0].queriesAttempted, 7);
+  assert.equal(discovery.sourceSearches[0].queryBudget, 7);
+  assert.equal(discovery.sourceSearches[0].availableQueryCount, 18);
+  assert.equal(discovery.sourceSearches[0].skippedQueries, 11,
+    'diagnostics must account for queries intentionally omitted by the bounded plan');
+});
+
 test('provider query budgets preserve discovery-lane breadth without exhausting slow queues', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const plan = buildDiscoveryQueryPlan('study energy poverty interventions', 'research');
