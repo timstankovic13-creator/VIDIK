@@ -353,15 +353,14 @@ test('Crossref evidence queries support the documented polite-pool mailto parame
 });
 
 
-test('Crossref requests overlap slow responses while preserving public-pool start pacing', async () => {
+test('Crossref public and polite pools enforce documented concurrency and pacing', async () => {
   const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works' };
   const previous = process.env.CROSSREF_MAILTO;
-  delete process.env.CROSSREF_MAILTO;
-  const starts = [];
-  let active = 0;
-  let maxActive = 0;
-  try {
-    await Promise.all([1, 2, 3].map(() => Acquisition.retrieve(source, {
+  const runPool = async url => {
+    const starts = [];
+    let active = 0;
+    let maxActive = 0;
+    await Promise.all([1, 2, 3].map(() => Acquisition.retrieve({ ...source, url }, {
       fetchImpl: async () => {
         starts.push(Date.now());
         active += 1;
@@ -371,15 +370,26 @@ test('Crossref requests overlap slow responses while preserving public-pool star
         return response({ message: { items: [] } });
       }
     })));
+    return { starts, maxActive };
+  };
+  try {
+    delete process.env.CROSSREF_MAILTO;
+    const publicPool = await runPool(source.url);
+    assert.equal(publicPool.maxActive, 1, 'public Crossref requests must not overlap');
+    assert.ok(publicPool.starts[1] - publicPool.starts[0] >= 1000, 'public requests must preserve the one-per-second start limit');
+    assert.ok(publicPool.starts[2] - publicPool.starts[1] >= 1000, 'public requests must preserve the one-per-second start limit');
+
+    process.env.CROSSREF_MAILTO = 'vidik-tests@example.org';
+    const politeUrl = new URL(source.url);
+    politeUrl.searchParams.set('mailto', process.env.CROSSREF_MAILTO);
+    const politePool = await runPool(politeUrl.toString());
+    assert.equal(politePool.maxActive, 3, 'the polite pool may overlap up to three requests');
+    assert.ok(politePool.starts[1] - politePool.starts[0] >= 300, 'polite requests must retain a safe three-per-second start pace');
+    assert.ok(politePool.starts[2] - politePool.starts[1] >= 300, 'polite requests must retain a safe three-per-second start pace');
   } finally {
     if (previous === undefined) delete process.env.CROSSREF_MAILTO; else process.env.CROSSREF_MAILTO = previous;
   }
-  assert.equal(starts.length, 3);
-  assert.ok(starts[1] - starts[0] >= 1000, 'second concurrent Crossref request must respect the public-pool start interval');
-  assert.ok(starts[2] - starts[1] >= 1000, 'third concurrent Crossref request must respect the public-pool start interval');
-  assert.ok(maxActive >= 2, 'paced Crossref responses should overlap so slow bodies do not serialize the global discovery queue');
 });
-
 
 test('OpenAlex supports keyless public retrieval and uses an optional configured API key', async () => {
   const source = { sourceId: 'openalex-works', provider: 'OpenAlex', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.openalex.org/works' };
