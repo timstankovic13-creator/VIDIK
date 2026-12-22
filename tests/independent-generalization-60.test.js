@@ -176,7 +176,10 @@ function summarizeSourceDiagnostics(discovery) {
 }
 
 test('VIDIK independent 60-problem generalization evaluation (baseline measurement only)', {
-  concurrency: 1,
+  // mapWithConcurrency below already bounds active cases to four. The parent
+  // test must permit the same subtest concurrency; concurrency: 1 silently
+  // serialized all 60 cases and consumed the entire one-hour test timeout.
+  concurrency: 4,
   timeout: 60 * 60 * 1000
 }, async (t) => {
   assert.equal(CASES.length, 60, 'independent evaluation must contain exactly 60 cases');
