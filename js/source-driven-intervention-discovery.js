@@ -1118,7 +1118,7 @@ const PROBLEM_RECOVERY_SEARCH_RULES = Object.freeze([
   [/public toilets?/, ['public toilet provision', 'accessible public convenience facilities']],
   [/missed outpatient appointments/, ['outpatient appointment reminders', 'patient navigation scheduling']],
   [/privately rented homes|private rental.*retrofit/, ['landlord retrofit incentives', 'rental housing energy retrofit']],
-  [/evacuation readiness|evacuation barriers/, ['community bushfire preparedness', 'community evacuation planning']],
+  [/evacuation readiness|evacuation barriers/, ['wildfire evacuation support', 'emergency transportation']],
   [/coastal erosion/, ['shoreline stabilization', 'coastal public asset adaptation']],
   [/local government services.*remote|remote.*local government services/, ['mobile government service delivery', 'remote digital service outreach']],
   [/credential recognition/, ['foreign credential recognition', 'bridging programs skills assessment']],
