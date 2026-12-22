@@ -648,16 +648,18 @@ test('literature fallback stops after three consecutive retryable failures per p
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
   for (const search of literature) {
-    assert.equal(search.queriesAttempted, 3, JSON.stringify({ sourceId: search.sourceId, attempts: search.attempts.map(attempt => ({ status: attempt.status, failureClass: attempt.failureClass, failureReason: attempt.failureReason })) }));
+    const expectedAttempts = search.sourceId === 'openaire-graph' ? 1 : 3;
+    assert.equal(search.queriesAttempted, expectedAttempts, JSON.stringify({ sourceId: search.sourceId, attempts: search.attempts.map(attempt => ({ status: attempt.status, failureClass: attempt.failureClass, failureReason: attempt.failureReason })) }));
     assert.equal(search.terminalFailure, true);
-    assert.equal(search.stopReason, 'retryable-failure-circuit-breaker');
-    assert.equal(search.skippedQueries, search.queryBudget - 3);
-    assert.equal(search.failedQueryCount, 3);
-    assert.equal(search.failureClasses['upstream-5xx'], 3);
-    assert.equal(search.failureStages.retrieval, 3);
+    assert.equal(search.stopReason, search.sourceId === 'openaire-graph' ? 'query-budget-exhausted' : 'retryable-failure-circuit-breaker');
+    assert.equal(search.skippedQueries, search.queryBudget - expectedAttempts);
+    assert.equal(search.failedQueryCount, expectedAttempts);
+    assert.equal(search.failureClasses['upstream-5xx'], expectedAttempts);
+    assert.equal(search.failureStages.retrieval, expectedAttempts);
     assert.ok(search.attempts.every(attempt => attempt.status === 'search-failed' && attempt.failureClass === 'upstream-5xx'));
   }
   assert.equal(callsByHost['api.openalex.org'], 9, 'each of three failed queries receives two bounded retries');
+  assert.equal(callsByHost['api.openaire.eu'], 1, 'anonymous OpenAIRE remains capped at one request per case');
   assert.equal(callsByHost['api.crossref.org'], 9, 'each of three failed queries receives two bounded retries');
   assert.equal(result.recommendationEligible, false);
 });
@@ -1943,7 +1945,7 @@ test('Semantic Scholar provides a bounded public literature fallback with source
 });
 
 
-test('high-volume intervention discovery skips OpenAIRE unless a registered service token is configured', async () => {
+test('high-volume intervention discovery uses one bounded anonymous OpenAIRE request without credentials', async () => {
   const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
   delete process.env.OPENAIRE_API_TOKEN;
   let openAireCalls = 0;
@@ -1957,7 +1959,7 @@ test('high-volume intervention discovery skips OpenAIRE unless a registered serv
   });
   if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
-  assert.equal(openAireCalls, 0, 'unauthenticated OpenAIRE must not be used in a high-volume battery');
+  assert.equal(openAireCalls, 1, 'unauthenticated OpenAIRE may contribute one bounded fallback request per problem');
 });
 
 
