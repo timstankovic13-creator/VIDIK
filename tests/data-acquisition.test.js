@@ -157,25 +157,29 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
       now: () => politeCrossrefClock.value,
       sleep: async ms => { politeCrossrefWaits.push(ms); politeCrossrefClock.value += ms; }
     });
-    const politeReleases = await Promise.all([
-      politeCrossrefSlot(crossrefSource, crossrefSource.url),
-      politeCrossrefSlot(crossrefSource, crossrefSource.url),
-      politeCrossrefSlot(crossrefSource, crossrefSource.url)
-    ]);
-    assert.deepStrictEqual(politeCrossrefWaits, [350, 350], 'the polite Crossref pool must preserve a safe three-requests-per-second start pace');
-    let politeFourthStarted = false;
-    const politeFourthPromise = politeCrossrefSlot(crossrefSource, crossrefSource.url).then(release => {
-      politeFourthStarted = true;
+    const politeFirstRelease = await politeCrossrefSlot(crossrefSource, crossrefSource.url);
+    let politeSecondStarted = false;
+    let politeThirdStarted = false;
+    const politeSecondPromise = politeCrossrefSlot(crossrefSource, crossrefSource.url).then(release => {
+      politeSecondStarted = true;
+      return release;
+    });
+    const politeThirdPromise = politeCrossrefSlot(crossrefSource, crossrefSource.url).then(release => {
+      politeThirdStarted = true;
       return release;
     });
     await Promise.resolve();
-    assert.strictEqual(politeFourthStarted, false, 'the polite Crossref pool must cap concurrent query requests at three');
-    politeReleases[0]();
-    const politeFourthRelease = await politeFourthPromise;
-    assert.strictEqual(politeFourthStarted, true);
-    assert.deepStrictEqual(politeCrossrefWaits, [350, 350, 350]);
-    politeReleases.slice(1).forEach(release => release());
-    politeFourthRelease();
+    assert.strictEqual(politeSecondStarted, false, 'the polite Crossref pool must keep one response in flight');
+    assert.strictEqual(politeThirdStarted, false, 'queued polite-pool requests must wait for the active response body');
+    politeFirstRelease();
+    const politeSecondRelease = await politeSecondPromise;
+    assert.strictEqual(politeSecondStarted, true);
+    assert.strictEqual(politeThirdStarted, false);
+    politeSecondRelease();
+    const politeThirdRelease = await politeThirdPromise;
+    assert.strictEqual(politeThirdStarted, true);
+    assert.deepStrictEqual(politeCrossrefWaits, [350, 350], 'polite-pool request starts must retain the documented three-per-second ceiling');
+    politeThirdRelease();
   } finally {
     if (previousCrossrefMailto === undefined) delete process.env.CROSSREF_MAILTO;
     else process.env.CROSSREF_MAILTO = previousCrossrefMailto;
