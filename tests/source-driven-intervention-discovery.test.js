@@ -2730,3 +2730,25 @@ test('OpenAlex exhausted-budget cooldown blocks requests already queued before t
   await guardedFetch('https://api.crossref.org/works?query.bibliographic=unrelated');
   assert.equal(networkCalls, 1, 'OpenAlex exhaustion must not disable independent providers');
 });
+
+test('production relevance rejects unrelated military mental-health support for community access decisions', () => {
+  assert.equal(interventionMatchesProblem('improve mental health service access', {
+    name: 'Mental health support for the UK armed forces',
+    discoveryText: 'Mental health support services for serving personnel and veterans.'
+  }, 'community'), false);
+  assert.equal(interventionMatchesProblem('improve mental health service access', {
+    name: 'community health worker',
+    discoveryText: 'Community-based mental health access and navigation.'
+  }, 'community'), true);
+});
+
+test('hospital waiting-time relevance excludes generic community paramedicine', () => {
+  assert.equal(interventionMatchesProblem('evaluate ways to reduce hospital waiting times', {
+    name: 'community paramedicine',
+    discoveryText: 'Community paramedicine provides care in the community.'
+  }, 'research'), false);
+  assert.equal(interventionMatchesProblem('evaluate ways to reduce hospital waiting times', {
+    name: 'patient flow management',
+    discoveryText: 'Hospital patient flow management and discharge coordination.'
+  }, 'research'), true);
+});
