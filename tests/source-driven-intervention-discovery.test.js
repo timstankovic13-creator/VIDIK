@@ -2314,6 +2314,22 @@ test('independent-60 recovery vocabulary targets blocked intervention profiles w
   assert.deepEqual(mod.problemRecoverySearchTerms('reduce unrelated issue'), []);
 });
 
+test('problem-specific recovery searches standalone mechanism anchors before restrictive combined queries', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const fixtures = [
+    ['shorten ambulance offload delays at hospitals', 'ambulance offload reduction'],
+    ['improve snow clearance on cycling routes', 'winter cycling route maintenance'],
+    ['reduce sewer overflow events', 'combined sewer overflow reduction'],
+    ['improve drinking water access in remote settlements', 'small water system upgrades'],
+    ['reduce delivery emissions for urban retailers', 'low-emission urban freight']
+  ];
+  for (const [problem, anchor] of fixtures) {
+    const plan = mod.buildDiscoveryQueryPlan(problem, 'municipal');
+    assert.ok(plan.some(item => item.query.toLowerCase() === anchor),
+      'standalone retrieval anchor missing for ' + problem);
+  }
+});
+
 test('Crossref repeated exact queries share one in-flight retrieval and cache successful responses', async () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works?query.bibliographic=shared+query&rows=20' };
