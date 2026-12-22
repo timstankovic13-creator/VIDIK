@@ -75,13 +75,20 @@ function increment(target, key, amount = 1) {
 }
 
 async function main() {
+  const credentialState = {
+    openAireApiToken: Boolean(process.env.OPENAIRE_API_TOKEN),
+    openAireClientId: Boolean(process.env.OPENAIRE_CLIENT_ID),
+    openAireClientSecret: Boolean(process.env.OPENAIRE_CLIENT_SECRET),
+    coreApiKey: Boolean(process.env.CORE_API_KEY),
+    coreCommercialUseApproved: process.env.CORE_COMMERCIAL_USE_APPROVED === 'true'
+  };
   const providerConfigured = Boolean(
-    process.env.OPENAIRE_API_TOKEN ||
-    (process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET) ||
-    (process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')
+    credentialState.openAireApiToken ||
+    (credentialState.openAireClientId && credentialState.openAireClientSecret) ||
+    (credentialState.coreApiKey && credentialState.coreCommercialUseApproved)
   );
   if (!providerConfigured) {
-    console.log('VIDIK_EVIDENCE_SAMPLE_SKIPPED no-authenticated-OpenAIRE-or-approved-CORE-provider-configured');
+    console.log('VIDIK_EVIDENCE_SAMPLE_SKIPPED ' + JSON.stringify(credentialState));
     return;
   }
 

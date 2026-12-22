@@ -74,15 +74,25 @@ jobs:
           node-version: 24
       - name: Verify evidence provider configuration without exposing credentials
         run: |
-          if [ -n "${OPENAIRE_API_TOKEN:-}" ] || { [ -n "${OPENAIRE_CLIENT_ID:-}" ] && [ -n "${OPENAIRE_CLIENT_SECRET:-}" ]; }; then
-            echo "OpenAIRE credentials: configured"
+          if [ -n "${OPENAIRE_API_TOKEN:-}" ]; then
+            echo "OpenAIRE API token: configured"
           else
-            echo "::warning::OpenAIRE credentials: missing; OpenAIRE will be skipped to avoid its unauthenticated request limit."
+            echo "::warning::OpenAIRE API token: missing"
           fi
-          if [ -n "${CORE_API_KEY:-}" ] && [ "${CORE_COMMERCIAL_USE_APPROVED:-}" = "true" ]; then
-            echo "CORE API key and commercial-use approval: configured"
+          if [ -n "${OPENAIRE_CLIENT_ID:-}" ] && [ -n "${OPENAIRE_CLIENT_SECRET:-}" ]; then
+            echo "OpenAIRE client credential pair: configured"
           else
-            echo "::warning::CORE is gated off until both its API key and commercial-use approval are configured."
+            echo "OpenAIRE client credential pair: missing"
+          fi
+          if [ -n "${CORE_API_KEY:-}" ]; then
+            echo "CORE API key: configured"
+          else
+            echo "::warning::CORE API key: missing"
+          fi
+          if [ "${CORE_COMMERCIAL_USE_APPROVED:-}" = "true" ]; then
+            echo "CORE commercial-use approval: true"
+          else
+            echo "::warning::CORE commercial-use approval: missing or not true"
           fi
       - name: Verify Crossref polite-pool configuration
         run: |
