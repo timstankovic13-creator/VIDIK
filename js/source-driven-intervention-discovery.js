@@ -2201,6 +2201,13 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   const problemText=normalizeText(problem),candidateText=normalizeText((candidate?.name||'')+' '+(candidate?.discoveryText||''));
   if(!isActionableInterventionTitle(candidate?.name || '', candidate?.discoveryText || '', { allowDescriptionSignals: true })) return false;
   const candidateTitle = normalizeText(candidate?.name || '').toLowerCase();
+  // Population-specific services must not leak into a general community decision.
+  // Keep military/veteran programmes eligible only when the decision itself names
+  // that population; generic mental-health vocabulary is not enough to establish fit.
+  const militaryPopulation = /\\b(armed forces|military|veteran|veterans|serving personnel|service personnel)\\b/i;
+  if (/\\b(mental health|behavioral health|psychological distress)\\b/i.test(problemText) &&
+      militaryPopulation.test(candidateTitle + ' ' + candidateText) &&
+      !militaryPopulation.test(problemText)) return false;
   if (/\b(air pollution|air quality)\b/i.test(problemText)) {
     const airSpecificMechanism = /\b(air quality|air pollution|clean air|particulate|low emission zone|clean air zone|vehicle emissions|industrial emissions|emissions control|emissions inspection|air filtration|air purifier|stack emissions)\b/i.test(candidateTitle);
     const marineOnly = /\b(sea|marine|maritime|ship|shipping|vessel|ocean)\b/i.test(candidateTitle) && !/\b(air quality|air pollution|air emissions)\b/i.test(candidateTitle);
