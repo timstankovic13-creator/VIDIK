@@ -108,10 +108,12 @@ test('multi-domain family expansion reserves query coverage for each expected fa
   assert.ok(inferInterventionFamily('backup and recovery').includes('business-continuity'));
   assert.ok(inferInterventionFamily('zero trust').includes('cybersecurity'));
 
-  // Canonical business-energy candidates must count against real expected classes,
-  // not only the narrower commercial rebate vocabulary.
+  // The business energy profile must preserve the full executable intervention
+  // class vocabulary for coverage measurement. The bounded family query lane is
+  // intentionally smaller and is tested separately above.
+  const energyClasses = taxonomyTerms('reduce energy costs', 'business');
   for (const term of ['home energy assistance','weatherization assistance','utility bill assistance','energy efficiency financing','energy efficiency retrofit']) {
-    assert.ok(energy.includes(term), 'energy taxonomy must recognize discovered intervention class: ' + term);
+    assert.ok(energyClasses.includes(term), 'energy taxonomy must recognize discovered intervention class: ' + term);
   }
 
   // Plural problem wording must activate the delivery-delay-specific economic
