@@ -2637,7 +2637,7 @@ test('OpenAlex exhausted budget is skipped across later discovery cases sharing 
   assert.equal(openAlexRequests, 1, 'a quota-exhausted OpenAlex provider must be skipped for subsequent cases in the same batch/runtime');
 });
 
-test('Crossref polite pool uses bounded three-per-second request starts', async () => {
+test('Crossref polite pool preserves 3-per-second pacing without overlapping response bodies', async () => {
   const { createProviderRequestSlot } = require('../js/data-acquisition');
   const previous = process.env.CROSSREF_MAILTO;
   process.env.CROSSREF_MAILTO = 'vidik-test@example.org';
@@ -2649,13 +2649,29 @@ test('Crossref polite pool uses bounded three-per-second request starts', async 
   });
   try {
     const source = { sourceId: 'crossref-works' };
-    const releases = await Promise.all([
-      slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org'),
-      slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org'),
-      slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org')
-    ]);
+    const firstRelease = await slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org');
+    let secondStarted = false;
+    let thirdStarted = false;
+    const secondPromise = slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org').then(release => {
+      secondStarted = true;
+      return release;
+    });
+    const thirdPromise = slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org').then(release => {
+      thirdStarted = true;
+      return release;
+    });
+    await Promise.resolve();
+    assert.equal(secondStarted, false);
+    assert.equal(thirdStarted, false);
+    firstRelease();
+    const secondRelease = await secondPromise;
+    assert.equal(secondStarted, true);
+    assert.equal(thirdStarted, false);
+    secondRelease();
+    const thirdRelease = await thirdPromise;
+    assert.equal(thirdStarted, true);
     assert.deepEqual(waits, [350, 350]);
-    releases.forEach(release => release());
+    thirdRelease();
   } finally {
     if (previous === undefined) delete process.env.CROSSREF_MAILTO;
     else process.env.CROSSREF_MAILTO = previous;
