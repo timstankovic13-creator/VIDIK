@@ -18,6 +18,7 @@ on:
       - test/60-case-crossref-queue-contention
       - integration/mainline-60-strong
       - integration/discovery-acquisition-relevance-60
+      - fix/stop-provider-retries-after-429
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -29,6 +30,7 @@ on:
       - infra/postgres/004_semantic_scholar_source.sql
       - infra/postgres/005_research_provider_licensing.sql
       - tests/data-acquisition.test.js
+      - tests/provider-rate-limit-fallback.test.js
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
       - tests/discovery-quality-60-baseline.test.js
@@ -68,6 +70,7 @@ jobs:
         run: |
           node --test tests/data-acquisition.test.js
           node --test tests/provider-request-slot-lifecycle.test.js
+          node --test tests/provider-rate-limit-fallback.test.js
           node --test tests/source-driven-evidence-discovery.test.js
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
