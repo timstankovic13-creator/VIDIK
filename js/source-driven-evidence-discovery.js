@@ -50,16 +50,48 @@ async function retrieveEvidenceWithRetry(source, {
     throw new Error('evidence-retry-delay-invalid');
   }
   const signal = retrieveOptions.signal;
+  const startedAt = Date.now();
+  const attemptDurationsMs = [];
+  const attemptErrors = [];
+  let providerCooldownRetries = 0;
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
+    const attemptStartedAt = Date.now();
     try {
-      return await retrieve({ ...source }, retrieveOptions);
+      const snapshot = await retrieve({ ...source }, retrieveOptions);
+      const providerAttemptDurationsMs = [...attemptDurationsMs, Math.max(0, Date.now() - attemptStartedAt)];
+      return {
+        ...snapshot,
+        retrieval: {
+          ...snapshot.retrieval,
+          providerRetryCount: attempt,
+          providerAttemptDurationsMs,
+          providerAttemptErrors: [...attemptErrors],
+          providerTotalAttemptDurationMs: Math.max(0, Date.now() - startedAt)
+        }
+      };
     } catch (error) {
+      attemptDurationsMs.push(Math.max(0, Date.now() - attemptStartedAt));
+      attemptErrors.push({ reason: String(error?.message || 'unknown-error'), status: Number.isFinite(error?.status) ? error.status : null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
       if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
-      if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) throw error;
+      const cooldownActive = String(error?.message || '') === 'provider-cooldown-active';
+      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (cooldownActive && providerCooldownRetries >= 1)) {
+        error.providerRetryCount = attempt;
+        error.providerAttemptDurationsMs = [...attemptDurationsMs];
+        error.providerAttemptErrors = [...attemptErrors];
+        error.providerTotalAttemptDurationMs = Math.max(0, Date.now() - startedAt);
+        throw error;
+      }
+      if (cooldownActive) providerCooldownRetries += 1;
       const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
       const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
-      if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) throw error;
+      if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) {
+        error.providerRetryCount = attempt;
+        error.providerAttemptDurationsMs = [...attemptDurationsMs];
+        error.providerAttemptErrors = [...attemptErrors];
+        error.providerTotalAttemptDurationMs = Math.max(0, Date.now() - startedAt);
+        throw error;
+      }
       const delay = Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : fallbackDelay;
       await sleep(delay);
       if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');

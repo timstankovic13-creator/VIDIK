@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createProviderRequestSlot } = require('../js/data-acquisition');
 const {
+  createDiscoveryAcquisitionBudget,
   discoverSourceDrivenInterventions,
   taxonomyTerms,
   isActionableInterventionTitle,
@@ -13,11 +14,11 @@ const {
 } = require('../js/source-driven-intervention-discovery');
 const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evidence-discovery');
 
-// Match production's provider policy: Crossref request starts remain paced, but slow
-// response bodies may overlap. A default serialized test-only slot would make the
-// 60-case benchmark queue requests differently from production and create false timeouts.
+// Match production's pool-aware Crossref policy: public access is single-flight;
+// a configured mailto uses the polite pool's bounded three-request concurrency.
+const sharedDiscoveryAcquisitionBudget = createDiscoveryAcquisitionBudget();
 const providerQueueEvents = [];
-const sharedProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'], onEvent: event => { if (providerQueueEvents.length < 20000) providerQueueEvents.push(event); } });
+const sharedProviderRequestSlot = createProviderRequestSlot({ onEvent: event => { if (providerQueueEvents.length < 20000) providerQueueEvents.push(event); } });
 const providerQueueDiagnostics = {
   requests: 0,
   acquired: 0,
@@ -180,7 +181,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       const fetchImpl = globalThis.fetch;
       const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal, { index, workspace, jurisdiction, problem });
       result = await (async () => {
-    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal });
+    const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal, acquisitionBudget: sharedDiscoveryAcquisitionBudget, caseKey: `${workspace}|${jurisdiction}|${problem}` });
     assert.equal(discovery.problem, problem);
     assert.ok(discovery.discoveryHash, workspace + ': missing discovery hash for ' + problem);
     assert.ok(discovery.sourceSearches.length > 0, workspace + ': no source searches for ' + problem);
@@ -411,6 +412,9 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
 
   const providerQueueBySource = {};
   for (const event of providerQueueEvents) { if (!event.sourceId) continue; const stats = providerQueueBySource[event.sourceId] || (providerQueueBySource[event.sourceId] = { queued: 0, acquired: 0, released: 0, aborted: 0, acquiredWaitMs: 0, maxQueueDepth: 0 }); if (event.type in stats) stats[event.type] += 1; if (event.type === 'acquired') stats.acquiredWaitMs += event.waitMs || 0; stats.maxQueueDepth = Math.max(stats.maxQueueDepth, event.queueDepth || 0); }
+  console.log(JSON.stringify({ battery: 'VIDIK shared Crossref acquisition budget', ...sharedDiscoveryAcquisitionBudget.snapshot() }, null, 2));
+  assert.ok(sharedDiscoveryAcquisitionBudget.snapshot().attempts <= sharedDiscoveryAcquisitionBudget.snapshot().maxQueriesPerRun,
+    'shared Crossref run-wide query budget must never be exceeded');
   console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, providerQueueBySource, providerQueueEventCount: providerQueueEvents.length, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
   // Emit actionable per-case quality diagnostics before hard benchmark assertions,
   // so a recall regression can be traced without weakening the certification gate.

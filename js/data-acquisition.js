@@ -37,16 +37,28 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
   try { return await openAireTokenRequest; }
   finally { openAireTokenRequest = null; }
 }
-function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null, overlapInFlightHosts = [], onEvent = null } = {}) {
+function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null, overlapInFlightHosts = [], maxInFlightHosts = null, onEvent = null } = {}) {
   const emit = (type, entry, host, extra = {}) => { if (typeof onEvent !== 'function') return; try { onEvent({ type, host, sourceId: entry?.source?.sourceId || null, at: now(), queueDepth: queues.get(host)?.pending.length || 0, ...extra }); } catch (_) {} };
   const lastRequestAt = new Map();
   const queues = new Map();
+  const maxInFlightForHost = host => {
+    const configured = typeof maxInFlightHosts === 'function' ? maxInFlightHosts(host) : maxInFlightHosts?.[host];
+    if (Number.isFinite(configured) && configured >= 1) return Math.max(1, Math.floor(configured));
+    // Crossref's polite-pool allowance is a start-rate limit, not a guarantee that
+    // concurrent responses are safe. Keep one in-flight response to prevent a 429
+    // from opening a shared cooldown that suppresses fallback discovery across cases.
+    if (host === 'api.crossref.org') return 1;
+    return overlapInFlightHosts.includes(host) ? Infinity : 1;
+  };
   function pump(host) {
     const state = queues.get(host);
-    if (!state || state.active) return;
+    if (!state || state.active || (state.inFlight || 0) >= maxInFlightForHost(host)) return;
     while (state.pending.length && state.pending[0].cancelled) state.pending.shift();
     const entry = state.pending.shift();
-    if (!entry) { queues.delete(host); return; }
+    if (!entry) {
+      if ((state.inFlight || 0) === 0) queues.delete(host);
+      return;
+    }
     state.active = entry;
     if (entry.onQueuedAbort) entry.signal.removeEventListener('abort', entry.onQueuedAbort);
     const waitMs = Math.max(0, entry.waitInterval - (now() - (lastRequestAt.get(host) ?? -Infinity)));
@@ -64,23 +76,28 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
         pump(host);
         return;
       }
-      emit('acquired', entry, host, { waitMs: Math.max(0, now() - entry.enqueuedAt) });
+      emit('acquired', entry, host, { waitMs: Math.max(0, now() - entry.enqueuedAt), maxInFlight: maxInFlightForHost(host) });
       lastRequestAt.set(host, now());
-      if (overlapInFlightHosts.includes(host)) {
-        emit('released', entry, host, { overlap: true });
-        // Some providers enforce request-start pacing, not single-flight
-        // response execution. Let paced Crossref responses overlap so slow
-        // response bodies do not block every later discovery query.
+      const maxInFlight = maxInFlightForHost(host);
+      if (maxInFlight > 1) {
         state.active = null;
-        entry.resolve(() => {});
-        pump(host);
-      } else {
-        // Preserve single-flight behavior for providers whose cooldown and
-        // concurrency decisions require the request to finish before release.
+        state.inFlight = (state.inFlight || 0) + 1;
         let released = false;
         entry.resolve(() => {
           if (released) return;
-          emit('released', entry, host, { overlap: false });
+          released = true;
+          state.inFlight = Math.max(0, (state.inFlight || 0) - 1);
+          emit('released', entry, host, { overlap: true, maxInFlight });
+          pump(host);
+        });
+        pump(host);
+      } else {
+        // Public Crossref query access is single-flight; the slot is held until
+        // the response body has been consumed and retrieve() releases it.
+        let released = false;
+        entry.resolve(() => {
+          if (released) return;
+          emit('released', entry, host, { overlap: false, maxInFlight: 1 });
           released = true;
           if (state.active === entry) state.active = null;
           pump(host);
@@ -102,12 +119,12 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
       : Number.isFinite(source?.requestIntervalMs)
         ? Math.max(0, source.requestIntervalMs)
         : host === 'api.crossref.org'
-        ? 1100
-        : host === 'api.openalex.org' ? 1000 : 0;
+          ? (process.env.CROSSREF_MAILTO ? 350 : 1100)
+          : host === 'api.openalex.org' ? 1000 : 0;
     const waitInterval = typeof intervalMs === 'function' ? intervalMs(source, url) : intervalMs ?? defaultInterval;
     if (signal?.aborted) return Promise.reject(signal.reason || new Error('provider-request-aborted'));
     return new Promise((resolve, reject) => {
-      const state = queues.get(host) || { active: null, pending: [] };
+      const state = queues.get(host) || { active: null, inFlight: 0, pending: [] };
       queues.set(host, state);
       const entry = { waitInterval, signal, resolve, reject, cancelled: false, source, enqueuedAt: now() };
       emit('queued', entry, host, { queueDepth: state.pending.length + 1 });
@@ -126,7 +143,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
     });
   };
 }
-const acquireProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'] });
+const acquireProviderRequestSlot = createProviderRequestSlot();
 function sha256(value){const input=Buffer.isBuffer(value)?value:Buffer.from(JSON.stringify(value));return crypto.createHash('sha256').update(input).digest('hex');}
 function requiredDataManifest({objective,problem,domains=DATA_DOMAINS,horizon=null,geography=null}={}){if(!objective||!problem)throw new Error('acquisition-objective-and-problem-required');const selected=[...new Set(domains)].filter(domain=>DATA_DOMAINS.includes(domain));if(!selected.length)throw new Error('acquisition-domain-required');return{schemaVersion:'vidik.data-requirement-manifest.v2',objective,problem,decisionHorizon:horizon,geography,requirements:selected.map((domain,index)=>({id:`REQ-${String(index+1).padStart(2,'0')}-${domain}`,domain,required:true,status:'unknown',minimumEvidence:domain==='causal-evidence'?'causal-or-explicit-gap':'usable-local-or-comparator-data'}))};}
 function rankSources(sources=[]){return sources.map((source,index)=>({...source,discoveryOrder:index,tier:source.tier||'secondary_discovery',tierRank:SOURCE_TIERS[source.tier||'secondary_discovery']||99})).sort((a,b)=>a.tierRank-b.tierRank||a.discoveryOrder-b.discoveryOrder);}

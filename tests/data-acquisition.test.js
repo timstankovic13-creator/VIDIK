@@ -126,6 +126,64 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   releaseSecondOpenAlex();
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
+
+  const previousCrossrefMailto = process.env.CROSSREF_MAILTO;
+  try {
+    delete process.env.CROSSREF_MAILTO;
+    const publicCrossrefClock = { value: 0 };
+    const publicCrossrefWaits = [];
+    const publicCrossrefSlot = Acquisition.createProviderRequestSlot({
+      now: () => publicCrossrefClock.value,
+      sleep: async ms => { publicCrossrefWaits.push(ms); publicCrossrefClock.value += ms; }
+    });
+    const crossrefSource = { ...source, sourceId: 'crossref-works', url: 'https://api.crossref.org/works' };
+    const publicFirstRelease = await publicCrossrefSlot(crossrefSource, crossrefSource.url);
+    let publicSecondStarted = false;
+    const publicSecondPromise = publicCrossrefSlot(crossrefSource, crossrefSource.url).then(release => {
+      publicSecondStarted = true;
+      return release;
+    });
+    await Promise.resolve();
+    assert.strictEqual(publicSecondStarted, false, 'the public Crossref pool must serialize query responses');
+    publicFirstRelease();
+    const publicSecondRelease = await publicSecondPromise;
+    assert.deepStrictEqual(publicCrossrefWaits, [1100], 'public Crossref queries must be paced at no more than one request per second');
+    publicSecondRelease();
+
+    process.env.CROSSREF_MAILTO = 'vidik-ci@example.invalid';
+    const politeCrossrefClock = { value: 0 };
+    const politeCrossrefWaits = [];
+    const politeCrossrefSlot = Acquisition.createProviderRequestSlot({
+      now: () => politeCrossrefClock.value,
+      sleep: async ms => { politeCrossrefWaits.push(ms); politeCrossrefClock.value += ms; }
+    });
+    const politeFirstRelease = await politeCrossrefSlot(crossrefSource, crossrefSource.url);
+    let politeSecondStarted = false;
+    let politeThirdStarted = false;
+    const politeSecondPromise = politeCrossrefSlot(crossrefSource, crossrefSource.url).then(release => {
+      politeSecondStarted = true;
+      return release;
+    });
+    const politeThirdPromise = politeCrossrefSlot(crossrefSource, crossrefSource.url).then(release => {
+      politeThirdStarted = true;
+      return release;
+    });
+    await Promise.resolve();
+    assert.strictEqual(politeSecondStarted, false, 'the polite Crossref pool must keep one response in flight');
+    assert.strictEqual(politeThirdStarted, false, 'queued polite-pool requests must wait for the active response body');
+    politeFirstRelease();
+    const politeSecondRelease = await politeSecondPromise;
+    assert.strictEqual(politeSecondStarted, true);
+    assert.strictEqual(politeThirdStarted, false);
+    politeSecondRelease();
+    const politeThirdRelease = await politeThirdPromise;
+    assert.strictEqual(politeThirdStarted, true);
+    assert.deepStrictEqual(politeCrossrefWaits, [350, 350], 'polite-pool request starts must retain the documented three-per-second ceiling');
+    politeThirdRelease();
+  } finally {
+    if (previousCrossrefMailto === undefined) delete process.env.CROSSREF_MAILTO;
+    else process.env.CROSSREF_MAILTO = previousCrossrefMailto;
+  }
   const previousOpenAireOAuthToken = process.env.OPENAIRE_API_TOKEN;
   delete process.env.OPENAIRE_API_TOKEN;
   const openAireClock = { value: 0 };

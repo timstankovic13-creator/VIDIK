@@ -912,6 +912,24 @@ test('workspace thesaurus uses pertinent terminology for non-municipal discovery
   assert.ok(enterprise.includes('reduce digital divide'));
 });
 
+test('enterprise procurement opens both economic and governance intervention lanes', () => {
+  const { inferWorkspaceDomains, expectedInterventionFamilies, taxonomyTerms, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce procurement cycle time';
+  const domains = inferWorkspaceDomains(problem, 'enterprise');
+  assert.ok(domains.includes('economic'));
+  assert.ok(domains.includes('governance'), 'procurement cycle time also requires a governance/process domain');
+  const families = expectedInterventionFamilies(problem, 'enterprise');
+  assert.ok(families.includes('economic-support'));
+  assert.ok(families.includes('regulatory'));
+  const classes = taxonomyTerms(problem, 'enterprise');
+  for (const term of ['procurement workflow automation', 'procurement process redesign', 'process automation', 'workflow redesign']) {
+    assert.ok(classes.includes(term), 'procurement taxonomy must retain ' + term);
+  }
+  const queries = buildDiscoveryQueryPlan(problem, 'enterprise').map(item => String(item.query || '').toLowerCase());
+  assert.ok(queries.some(query => /procurement workflow automation|procurement process redesign|e-procurement/.test(query)),
+    'procurement discovery must issue a query for process redesign or automation');
+});
+
 test('business workforce discovery does not misclassify apprentice as housing', () => {
   const { inferWorkspaceDomains, expectedInterventionFamilies, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
   const apprenticeshipProblem = 'improve apprentice completion in construction trades';
@@ -2637,7 +2655,7 @@ test('OpenAlex exhausted budget is skipped across later discovery cases sharing 
   assert.equal(openAlexRequests, 1, 'a quota-exhausted OpenAlex provider must be skipped for subsequent cases in the same batch/runtime');
 });
 
-test('Crossref request pacing remains at least one second even when a mailto is configured', async () => {
+test('Crossref polite pool preserves 3-per-second pacing without overlapping response bodies', async () => {
   const { createProviderRequestSlot } = require('../js/data-acquisition');
   const previous = process.env.CROSSREF_MAILTO;
   process.env.CROSSREF_MAILTO = 'vidik-test@example.org';
@@ -2645,18 +2663,70 @@ test('Crossref request pacing remains at least one second even when a mailto is 
   const waits = [];
   const slot = createProviderRequestSlot({
     now: () => now,
-    sleep: async ms => { waits.push(ms); now += ms; },
-    overlapInFlightHosts: ['api.crossref.org']
+    sleep: async ms => { waits.push(ms); now += ms; }
   });
   try {
     const source = { sourceId: 'crossref-works' };
-    const first = await slot(source, 'https://api.crossref.org/works');
-    first();
-    const second = await slot(source, 'https://api.crossref.org/works');
-    second();
-    assert.deepEqual(waits, [1100]);
+    const firstRelease = await slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org');
+    let secondStarted = false;
+    let thirdStarted = false;
+    const secondPromise = slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org').then(release => {
+      secondStarted = true;
+      return release;
+    });
+    const thirdPromise = slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org').then(release => {
+      thirdStarted = true;
+      return release;
+    });
+    await Promise.resolve();
+    assert.equal(secondStarted, false);
+    assert.equal(thirdStarted, false);
+    firstRelease();
+    const secondRelease = await secondPromise;
+    assert.equal(secondStarted, true);
+    assert.equal(thirdStarted, false);
+    secondRelease();
+    const thirdRelease = await thirdPromise;
+    assert.equal(thirdStarted, true);
+    assert.deepEqual(waits, [350, 350]);
+    thirdRelease();
   } finally {
     if (previous === undefined) delete process.env.CROSSREF_MAILTO;
     else process.env.CROSSREF_MAILTO = previous;
   }
+});
+
+
+test('OpenAlex exhausted-budget cooldown blocks requests already queued before the first quota failure', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  let networkCalls = 0;
+  const baseFetch = async () => {
+    networkCalls += 1;
+    return { ok: true, status: 200 };
+  };
+  const guardedFetch = mod.guardOpenAlexBudgetFetch(baseFetch);
+  assert.equal(mod.guardOpenAlexBudgetFetch(baseFetch), guardedFetch,
+    'all cases using one fetch client must share the same guarded dispatch function');
+
+  let releaseSlot;
+  const slotGate = new Promise(resolve => { releaseSlot = resolve; });
+  const queuedRequest = (async () => {
+    await slotGate;
+    return guardedFetch('https://api.openalex.org/works?search=queued-case');
+  })();
+
+  mod.markOpenAlexBudgetExhausted(guardedFetch, {
+    providerReason: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.',
+    retryAfterMs: 60_000
+  });
+  releaseSlot();
+  await assert.rejects(queuedRequest, error =>
+    error.message === 'provider-cooldown-active' &&
+    /OpenAlex account budget exhausted/.test(error.providerReason) &&
+    error.retryAfterMs > 0
+  );
+  assert.equal(networkCalls, 0, 'queued OpenAlex requests must be stopped before another paid request is sent');
+
+  await guardedFetch('https://api.crossref.org/works?query.bibliographic=unrelated');
+  assert.equal(networkCalls, 1, 'OpenAlex exhaustion must not disable independent providers');
 });
