@@ -2752,3 +2752,18 @@ test('hospital waiting-time relevance excludes generic community paramedicine', 
     discoveryText: 'Hospital patient flow management and discharge coordination.'
   }, 'research'), true);
 });
+
+test('general mental-health access excludes community paramedicine as a false-positive mechanism', () => {
+  assert.equal(interventionMatchesProblem('improve mental health service access', {
+    name: 'community paramedicine',
+    discoveryText: 'Community paramedicine provides mobile care and community-based health access.'
+  }, 'community'), false);
+  assert.equal(interventionMatchesProblem('improve mental health service access', {
+    name: 'mobile crisis response',
+    discoveryText: 'Mobile crisis response provides urgent mental-health assessment and connection to care.'
+  }, 'community'), true);
+  assert.equal(interventionMatchesProblem('improve access to community paramedicine for mental-health crises', {
+    name: 'community paramedicine',
+    discoveryText: 'Community paramedicine provides mobile care and community-based health access.'
+  }, 'community'), true);
+});
