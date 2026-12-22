@@ -17,6 +17,7 @@ on:
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
       - test/shared-crossref-budget-60
+      - diagnostics/provider-latency-60
       - integration/mainline-60-strong
       - integration/discovery-acquisition-relevance-60
     paths:
