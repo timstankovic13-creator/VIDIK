@@ -76,7 +76,7 @@ assert.ok(researchProviderMigration.includes('CC0 bibliographic metadata'), 'Cro
 const dewrMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/006_au_dewr_apprenticeship_source.sql'), 'utf8');
 const catalogueSeedSql = [sql, semanticScholarMigration, researchProviderMigration, dewrMigration].join('\n');
 for (const source of SOURCE_REGISTRY) {
-  const escapedId = source.sourceId.replace(/[.*+?^${}()|[\]\\]/g, '\\console.log('source-snapshot-schema-contract.test.js: PASS');');
+  const escapedId = source.sourceId;
   const seed = catalogueSeedSql.match(new RegExp(`\\('${escapedId}',([\\s\\S]*?)\\)(?:,|\\s*ON CONFLICT)`));
   assert.ok(seed, `database catalogue is missing runtime source ${source.sourceId}`);
   const row = seed[0];
