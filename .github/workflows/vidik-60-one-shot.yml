@@ -9,6 +9,9 @@ on:
         required: false
         type: boolean
         default: false
+  pull_request:
+    branches:
+      - integration/discovery-acquisition-relevance-60
   push:
     branches:
       - fix/evidence-retrieval-abort
