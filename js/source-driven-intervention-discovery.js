@@ -2256,24 +2256,64 @@ function buildTaxonomyExplorationLeads(problem, workspace, candidates = []) {
     return { id: `taxonomy-exploration:${sha256(problem + '|' + family + '|' + canonicalName).slice(0, 16)}`, name, canonicalName, interventionFamily: [family], problemTags: [String(problem).toLowerCase()], domains: ['intervention-universe'], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `Governed taxonomy expansion for ${problem}: ${term}`, evidenceStatus: 'potential', discovery: { source: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', jurisdiction: null, leadOnly: true, effectsImported: false, discoveryOnly: true, taxonomyFamily: family, expansionIndex: index, provenance: [{ sourceId: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', evidenceStatus: 'potential', expansionReason: 'missing-intervention-family' }] } };
   }).filter(Boolean));
 }
+const DEFAULT_CATALOGUE_QUERY_LIMIT = 7;
+const DEFAULT_LITERATURE_QUERY_LIMITS = Object.freeze({
+  'openalex-works': 8,
+  'crossref-works': 8,
+  'core-works': 6,
+  'openaire-graph': 6,
+  'europe-pmc': 6,
+  'pubmed-eutils': 4
+});
+function sourceQueryLimitFor(source) {
+  if (Number.isInteger(source?.queryLimit)) return Math.max(1, source.queryLimit);
+  if (CKAN_SOURCE_IDS.has(source?.sourceId) || DATA_GOV_SOURCE_IDS.has(source?.sourceId) || GOVUK_SOURCE_IDS.has(source?.sourceId)) return DEFAULT_CATALOGUE_QUERY_LIMIT;
+  return DISCOVERY_MAX_QUERIES_PER_SOURCE;
+}
+function literatureQueryLimitFor(source) {
+  return DEFAULT_LITERATURE_QUERY_LIMITS[source?.sourceId] || DISCOVERY_MAX_QUERIES_PER_SOURCE;
+}
 function sourceQueryPlanFor(source, queryPlan) {
   if (FEMA_SOURCE_IDS.has(source?.sourceId)) return queryPlan.slice(0, 1);
-  if (!Number.isInteger(source?.queryLimit)) return queryPlan;
-  const limit = Math.max(1, source.queryLimit);
+  const limit = sourceQueryLimitFor(source);
+  if (limit >= queryPlan.length) return queryPlan;
   if (limit === 1) return queryPlan.slice(0, 1);
-  const original = queryPlan.filter(item => item.queryLayer === 'original').slice(0, 1);
-  const targeted = queryPlan.filter(item => item.queryLayer === 'family-expansion');
-  const remaining = queryPlan.filter(item => item.queryLayer !== 'original' && item.queryLayer !== 'family-expansion');
-  // A source with a deliberately tiny query budget must still test a concrete
-  // intervention pivot. General recall terms alone can consume the whole budget
-  // without ever asking the catalogue for an executable delivery mechanism.
-  return [...original, ...targeted, ...remaining].slice(0, limit);
+  // Spend a small, representative budget across independent query lanes. The
+  // previous source plan exhausted its full 18-query allowance on family terms
+  // before recall, vocabulary, taxonomy and mechanism lanes could be sampled.
+  // Round-robin selection keeps breadth while cutting queue pressure at every
+  // provider; source-supported relevance remains the acceptance gate.
+  const laneOrder = [
+    'original', 'family-expansion', 'recall', 'vocabulary-expansion',
+    'legacy-class-expansion', 'workspace-taxonomy', 'mechanism/admin',
+    'business-implementation'
+  ];
+  const lanes = laneOrder.map(layer => queryPlan.filter(item => item.queryLayer === layer));
+  const selected = [];
+  for (let offset = 0; selected.length < limit; offset++) {
+    let added = false;
+    for (const lane of lanes) {
+      if (lane[offset]) {
+        selected.push(lane[offset]);
+        added = true;
+        if (selected.length >= limit) break;
+      }
+    }
+    if (!added) break;
+  }
+  return selected;
 }
 async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null}={}){
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
   let openAlexBudgetExhausted = false;
   const acquisitionCaseKey = caseKey || [workspace, jurisdiction || 'unspecified', problem].join('|');
+  // Single-decision production calls still receive a hard Crossref cap. Batch
+  // evaluators may inject one shared budget to enforce a run-wide ceiling.
+  const effectiveAcquisitionBudget = acquisitionBudget || createDiscoveryAcquisitionBudget({
+    maxQueriesPerRun: DEFAULT_CROSSREF_CASE_QUERY_BUDGET,
+    maxQueriesPerCase: DEFAULT_CROSSREF_CASE_QUERY_BUDGET
+  });
   // Acquire independent sources concurrently; each source keeps its own sequential query order and provider slot pacing.
   await Promise.all(selected.map(async source => {
     const attempts=[],sourceCandidates=[];
@@ -2335,7 +2375,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     const extractionRejectedRecords = attempts.reduce((sum, attempt) => sum + Object.values(attempt.extractionDiagnostics?.rejectionReasons || {}).reduce((count, value) => count + value, 0), 0);
     const rejectedByRelevance = attempts.reduce((sum, attempt) => sum + (attempt.rejectedByRelevance || 0), 0);
     const queriesWithRecordsButNoCandidates = attempts.filter(attempt => (attempt.recordsConsidered || 0) > 0 && (attempt.candidatesReturned || 0) === 0).length;
-    sourceSearches.push({sourceId:source.sourceId,sourceType:DEWR_SOURCE_IDS.has(source.sourceId)?'official-government-programme-page':'intervention-library',jurisdiction:source.jurisdiction,originalProblem:problem,recordsConsidered,extractedCandidates,extractionRejectedRecords,rejectedByRelevance,queriesWithRecordsButNoCandidates,queriesAttempted:attempts.length,queryBudget:Number.isInteger(source.queryLimit)?source.queryLimit:DISCOVERY_MAX_QUERIES_PER_SOURCE,failedQueryCount:failedAttempts,usableQueryCount:usableAttempts,skippedQueries,terminalFailure,failureRatio,routeExpansion,failureClasses,failureStages:Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureStage||'retrieval'))].map(stage=>[stage,attempts.filter(a=>a.status==='search-failed'&&a.failureStage===stage).length])),status:finalCandidates.length?(coverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),licenseRejectedRecords:attempts.reduce((sum,a)=>sum+(a.licenseRejectedRecords||0),0),attempts,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies,failureReason:finalCandidates.length?null:(failedAttempts===attempts.length?attempts[attempts.length-1]?.failureReason||null:null)});
+    sourceSearches.push({sourceId:source.sourceId,sourceType:DEWR_SOURCE_IDS.has(source.sourceId)?'official-government-programme-page':'intervention-library',jurisdiction:source.jurisdiction,originalProblem:problem,recordsConsidered,extractedCandidates,extractionRejectedRecords,rejectedByRelevance,queriesWithRecordsButNoCandidates,queriesAttempted:attempts.length,queryBudget:sourceQueryLimitFor(source),failedQueryCount:failedAttempts,usableQueryCount:usableAttempts,skippedQueries,terminalFailure,failureRatio,routeExpansion,failureClasses,failureStages:Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureStage||'retrieval'))].map(stage=>[stage,attempts.filter(a=>a.status==='search-failed'&&a.failureStage===stage).length])),status:finalCandidates.length?(coverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),licenseRejectedRecords:attempts.reduce((sum,a)=>sum+(a.licenseRejectedRecords||0),0),attempts,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies,failureReason:finalCandidates.length?null:(failedAttempts===attempts.length?attempts[attempts.length-1]?.failureReason||null:null)});
   }));
   sourceSearches.sort((a, b) => selected.findIndex(source => source.sourceId === a.sourceId) - selected.findIndex(source => source.sourceId === b.sourceId));
   let candidates=deduplicateInterventionLeads(rawCandidates),coverage=discoveryCoverage(problem,workspace,candidates);
@@ -2349,7 +2389,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
       if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false || FEMA_SOURCE_IDS.has(source.sourceId)) continue;
-      const sourceQueryLimit = Number.isInteger(source.queryLimit) ? source.queryLimit : DISCOVERY_MAX_QUERIES_PER_SOURCE; const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted); const sourceTargetQueries = targetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 5));
+      const sourceQueryLimit = sourceQueryLimitFor(source); const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted); const sourceTargetQueries = targetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 5));
       for (const query of sourceTargetQueries) {
         existingQueries.add(query);
         try {
@@ -2439,7 +2479,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           : source.sourceId === 'europe-pmc' ? buildHealthLiteratureFallbackQueries(problem, workspace, 6)
           : source.sourceId === 'pubmed-eutils' ? buildHealthLiteratureFallbackQueries(problem, workspace, 4)
           : literatureQueries;
-        const boundedSourceQueries = source.sourceId === 'crossref-works' && acquisitionBudget ? sourceQueries.slice(0, acquisitionBudget.limits.maxQueriesPerCase) : sourceQueries;
+        const boundedSourceQueries = sourceQueries.slice(0, Math.min(literatureQueryLimitFor(source), source.sourceId === 'crossref-works' ? effectiveAcquisitionBudget.limits.maxQueriesPerCase : Number.MAX_SAFE_INTEGER));
         const attempts = [];
         const sourceCandidateStart = rawCandidates.length;
         let stopReason = 'query-budget-exhausted';
@@ -2468,7 +2508,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                     : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(Math.min(50, Math.max(20, rows)))); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
             const retrievalOptions = { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
             const retrieval = source.sourceId === 'crossref-works'
-              ? await retrieveCrossrefWithReuse({ ...source, url }, { ...retrievalOptions, acquisitionBudget, caseKey: acquisitionCaseKey })
+              ? await retrieveCrossrefWithReuse({ ...source, url }, { ...retrievalOptions, acquisitionBudget: effectiveAcquisitionBudget, caseKey: acquisitionCaseKey })
               : { snapshot: await retrieveEvidenceWithRetry({ ...source, url }, retrievalOptions), cacheHit: false, sharedRequest: false };
             if (retrieval.budgetSkipped) {
               stopReason = retrieval.budgetReason || 'batch-provider-query-budget-exhausted';
@@ -2588,7 +2628,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
       if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false || FEMA_SOURCE_IDS.has(source.sourceId)) continue;
-      const sourceQueryLimit = Number.isInteger(source.queryLimit) ? source.queryLimit : DISCOVERY_MAX_QUERIES_PER_SOURCE;
+      const sourceQueryLimit = sourceQueryLimitFor(source);
       const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted);
       const sourceClassQueries = classTargetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 3));
       for (const query of sourceClassQueries) {
