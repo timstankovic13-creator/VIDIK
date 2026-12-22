@@ -395,6 +395,10 @@ function evidenceLeadIdentityKeys(lead) {
   if (doi) keys.push('doi:' + doi.toLowerCase().replace(/[.,;]+$/, ''));
   const pmid = provenance.pmid || (lead?.sourceId === 'pubmed-eutils' ? externalId : null);
   if (pmid) keys.push('pmid:' + String(pmid).toLowerCase());
+  const normalizedTitle = normalizeEvidenceText(lead?.title).replace(/[^a-z0-9]/g, '');
+  // Some repositories omit DOIs or expose different identifiers for the same work.
+  // Exact normalized-title identity is a conservative cross-index duplicate guard.
+  if (normalizedTitle.length >= 20) keys.push('title:' + normalizedTitle);
   if (!keys.length && lead?.id) keys.push(String(lead.id).toLowerCase());
   return [...new Set(keys)];
 }

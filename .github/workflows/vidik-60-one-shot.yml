@@ -36,6 +36,8 @@ on:
       - tests/data-acquisition.test.js
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
+      - tests/evidence-provider-scope.test.js
+      - scripts/evidence-provider-sample.js
       - tests/discovery-quality-60-baseline.test.js
       - tests/discovery-quality-timeout-diagnostics.test.js
       - tests/discovery-quality-blocked-diagnostics.test.js
@@ -98,8 +100,13 @@ jobs:
           node tests/source-snapshot-schema-contract.test.js
           node --test tests/provider-request-slot-lifecycle.test.js
           node --test tests/source-driven-evidence-discovery.test.js
+          node --test tests/evidence-provider-scope.test.js
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
+      - name: Live 12-problem evidence provider sample
+        if: ${{ env.OPENAIRE_API_TOKEN != '' || (env.OPENAIRE_CLIENT_ID != '' && env.OPENAIRE_CLIENT_SECRET != '') || (env.CORE_API_KEY != '' && env.CORE_COMMERCIAL_USE_APPROVED == 'true') }}
+        timeout-minutes: 20
+        run: node scripts/evidence-provider-sample.js
       - name: Canonical 60-problem discovery quality baseline
         if: ${{ (inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60') && env.CROSSREF_MAILTO != '' }}
         timeout-minutes: 40

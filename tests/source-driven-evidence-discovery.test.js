@@ -711,3 +711,32 @@ test('same DOI returned by multiple indexes remains one independent study', () =
   assert.equal(result.evidenceComplete, false,
     'two provider appearances of one DOI cannot satisfy the two-study requirement');
 });
+
+
+test('identical normalized study titles do not count twice when provider identifiers differ', () => {
+  const leads = EvidenceDriven.deduplicateEvidenceLeads([
+    {
+      id: 'evidence:core:version-a', sourceId: 'core-works',
+      title: 'Community violence interruption outcomes: a controlled evaluation',
+      relevanceStatus: 'candidate-match',
+      provenance: { externalId: '10.5555/version-a', doi: '10.5555/version-a' }
+    },
+    {
+      id: 'evidence:openalex:version-b', sourceId: 'openalex-works',
+      title: 'Community violence interruption outcomes: a controlled evaluation',
+      relevanceStatus: 'candidate-match',
+      provenance: { externalId: '10.5555/version-b', doi: '10.5555/version-b' }
+    }
+  ]);
+  assert.equal(leads.length, 1,
+    'identical paper titles must collapse even when repository versions carry different DOIs');
+  const sufficiency = EvidenceDriven.assessEvidenceSufficiency({
+    sourceSearches: [
+      { sourceId: 'core-works', status: 'evidence-leads-found' },
+      { sourceId: 'openalex-works', status: 'evidence-leads-found' }
+    ],
+    evidenceLeads: leads
+  });
+  assert.equal(sufficiency.independentSourceCount, 1);
+  assert.equal(sufficiency.evidenceComplete, false);
+});
