@@ -912,6 +912,24 @@ test('workspace thesaurus uses pertinent terminology for non-municipal discovery
   assert.ok(enterprise.includes('reduce digital divide'));
 });
 
+test('enterprise procurement opens both economic and governance intervention lanes', () => {
+  const { inferWorkspaceDomains, expectedInterventionFamilies, taxonomyTerms, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
+  const problem = 'reduce procurement cycle time';
+  const domains = inferWorkspaceDomains(problem, 'enterprise');
+  assert.ok(domains.includes('economic'));
+  assert.ok(domains.includes('governance'), 'procurement cycle time also requires a governance/process domain');
+  const families = expectedInterventionFamilies(problem, 'enterprise');
+  assert.ok(families.includes('economic-support'));
+  assert.ok(families.includes('regulatory'));
+  const classes = taxonomyTerms(problem, 'enterprise');
+  for (const term of ['procurement workflow automation', 'procurement process redesign', 'process automation', 'workflow redesign']) {
+    assert.ok(classes.includes(term), 'procurement taxonomy must retain ' + term);
+  }
+  const queries = buildDiscoveryQueryPlan(problem, 'enterprise').map(item => String(item.query || '').toLowerCase());
+  assert.ok(queries.some(query => /procurement workflow automation|procurement process redesign|e-procurement/.test(query)),
+    'procurement discovery must issue a query for process redesign or automation');
+});
+
 test('business workforce discovery does not misclassify apprentice as housing', () => {
   const { inferWorkspaceDomains, expectedInterventionFamilies, buildDiscoveryQueryPlan } = require('../js/source-driven-intervention-discovery');
   const apprenticeshipProblem = 'improve apprentice completion in construction trades';
