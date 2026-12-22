@@ -267,6 +267,32 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       independentEvidenceSources,
       evidenceDepthSampled: EVIDENCE_DEPTH_SAMPLE.has(index),
       evidenceComplete: evidence?.evidenceComplete ?? false,
+      evidenceDiagnostics: evidenceResults.map(result => ({
+        candidateId: result.candidateId,
+        candidateName: candidates.find(candidate => candidate.id === result.candidateId)?.name || null,
+        sufficiency: result.evidenceSufficiency ? {
+          sourceCount: result.evidenceSufficiency.sourceCount,
+          usableSourceCount: result.evidenceSufficiency.usableSourceCount,
+          failedSourceCount: result.evidenceSufficiency.failedSourceCount,
+          independentSourceCount: result.evidenceSufficiency.independentSourceCount,
+          independentSourceFamilyCount: result.evidenceSufficiency.independentSourceFamilyCount,
+          causalSourceCount: result.evidenceSufficiency.causalSourceCount,
+          leadCount: result.evidenceSufficiency.leadCount,
+          stoppingReason: result.evidenceSufficiency.stoppingReason
+        } : null,
+        sources: Object.entries(result.sourceDiagnostics || {}).map(([sourceId, diagnostic]) => ({
+          sourceId,
+          sourceFamily: diagnostic.sourceFamily,
+          sourceRole: diagnostic.sourceRole,
+          attempted: diagnostic.attempted,
+          failed: diagnostic.failed,
+          rawLeads: diagnostic.rawLeads,
+          uniqueLeads: diagnostic.uniqueLeads,
+          candidateMatches: diagnostic.candidateMatches,
+          duplicatesMerged: diagnostic.duplicatesMerged,
+          sharedAcrossProviders: diagnostic.sharedAcrossProviders
+        }))
+      })),
       productionRelevanceRatio: Number((
         candidates.length
           ? relevant.length / candidates.length
