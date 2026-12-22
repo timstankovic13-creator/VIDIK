@@ -4,11 +4,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 
-// Target the two cases that actually timed out in the latest canonical 60 run.
-// Do not substitute previously difficult but now-passing cases.
+// Reproduce the two latest timeouts alongside the slower cases that ran in
+// the same four-worker windows of the canonical 60-case battery.
 const CASES = [
+  ['municipal', 'CA', 'reduce pedestrian injuries'],
+  ['municipal', 'CA', 'reduce food insecurity'],
+  ['municipal', 'CA', 'reduce extreme heat illness'],
   ['municipal', 'CA', 'reduce wildfire smoke exposure'],
-  ['business', 'UK', 'improve hiring success']
+  ['business', 'CA', 'reduce supply chain disruption'],
+  ['business', 'CA', 'reduce energy costs'],
+  ['business', 'UK', 'improve hiring success'],
+  ['business', 'AU', 'reduce delivery delays']
 ];
 
 function attemptTiming(attempt) {
@@ -25,19 +31,23 @@ function attemptTiming(attempt) {
     providerHost,
     providerRequestCount: measured.length,
     providerRequestDurationMs: measured.reduce((sum, page) => sum + page.providerRequestDurationMs, 0),
-    providerQueueWaitMs: pages.reduce((sum, page) => sum + (Number(page.providerQueueWaitMs) || 0), 0)
+    providerQueueWaitMs: pages.reduce((sum, page) => sum + (Number(page.providerQueueWaitMs) || 0), 0),
+    providerRetryCount: Number.isInteger(provenance.providerRetryCount) ? provenance.providerRetryCount : (Number.isInteger(attempt.providerRetryCount) ? attempt.providerRetryCount : null),
+    providerAttemptDurationsMs: provenance.providerAttemptDurationsMs || attempt.providerAttemptDurationsMs || [],
+    providerTotalAttemptDurationMs: provenance.providerTotalAttemptDurationMs ?? attempt.providerTotalAttemptDurationMs ?? null
   };
 }
 
-test('focused live diagnostics for the five timed-out canonical discovery cases', {
-  concurrency: 2,
-  timeout: 5 * 60 * 1000
+test('focused concurrency reproduction for the latest slow and timed-out canonical cases', {
+  concurrency: 4,
+  timeout: 10 * 60 * 1000
 }, async (t) => {
   const diagnostics = [];
   await Promise.all(CASES.map(async ([workspace, jurisdiction, problem], index) => {
     await t.test(`timeout case ${index + 1}/5 — ${workspace}/${jurisdiction}: ${problem}`, {
       timeout: 4 * 60 * 1000
     }, async (caseTest) => {
+      const caseStartedAt = Date.now();
       const discovery = await discoverSourceDrivenInterventions({
         problem,
         jurisdiction,
@@ -52,6 +62,7 @@ test('focused live diagnostics for the five timed-out canonical discovery cases'
         workspace,
         jurisdiction,
         problem,
+        elapsedMs: Date.now() - caseStartedAt,
         candidateCount: discovery.candidates?.length || 0,
         stoppingReason: discovery.interventionUniverse?.stoppingReason || null,
         missingFamilies: discovery.interventionUniverse?.missingInterventionFamilies || [],
@@ -89,5 +100,5 @@ test('focused live diagnostics for the five timed-out canonical discovery cases'
       });
     });
   }));
-  console.log('VIDIK_FOUR_TIMEOUT_CASE_DIAGNOSTICS=' + JSON.stringify(diagnostics, null, 2));
+  console.log('VIDIK_SLOW_CASE_CONCURRENCY_DIAGNOSTICS=' + JSON.stringify(diagnostics, null, 2));
 });

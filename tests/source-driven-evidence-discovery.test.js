@@ -90,6 +90,9 @@ test('evidence retrieval retries transient upstream failures with bounded expone
   assert.equal(run.retrieval.status, 200);
   assert.equal(attempts, 3);
   assert.deepEqual(delays, [20, 40], 'transient 5xx retries use bounded exponential backoff');
+  assert.equal(run.retrieval.providerRetryCount, 2);
+  assert.equal(run.retrieval.providerAttemptDurationsMs.length, 3);
+  assert.ok(Number.isFinite(run.retrieval.providerTotalAttemptDurationMs));
 });
 
 test('exhausted OpenAlex budget opens a provider cooldown and prevents repeat calls across cases', async () => {
