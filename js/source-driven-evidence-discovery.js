@@ -292,7 +292,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
     const rows = Array.isArray(payload?.resultList?.result) ? payload.resultList.result : [];
     return rows.slice(0, 20).map(row => {
       const title = String(row.title || '').trim();
-      const abstract = String(row.abstractText || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const abstract = String(row.abstractText || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const searchable = `${title} ${abstract}`.trim();
       const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
       const externalId = row.doi || row.pmid || row.id || null;
