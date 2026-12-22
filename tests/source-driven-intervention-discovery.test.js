@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { selectLiteratureFallbackSources } = require('../js/source-driven-intervention-discovery');
 const discoverSourceDrivenInterventions = options => discoverSourceDrivenInterventionsRaw({
   providerRequestSlot: async () => () => {},
   ...options
@@ -2766,4 +2767,48 @@ test('general mental-health access excludes community paramedicine as a false-po
     name: 'community paramedicine',
     discoveryText: 'Community paramedicine provides mobile care and community-based health access.'
   }, 'community'), true);
+});
+
+
+test('authenticated OpenAIRE is prioritized in intervention literature fallback with the authenticated request budget', () => {
+  const keys = ['OPENAIRE_API_TOKEN','OPENAIRE_CLIENT_ID','OPENAIRE_CLIENT_SECRET','OPENAIRE_ANONYMOUS_FALLBACK_ENABLED','CORE_API_KEY','CORE_COMMERCIAL_USE_APPROVED'];
+  const prior = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  try {
+    process.env.OPENAIRE_API_TOKEN = 'test-token';
+    delete process.env.OPENAIRE_CLIENT_ID;
+    delete process.env.OPENAIRE_CLIENT_SECRET;
+    delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+    process.env.CORE_API_KEY = 'test-core-key';
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    const sources = selectLiteratureFallbackSources({ problem: 'reduce violent crime', jurisdiction: 'international' });
+    assert.deepEqual(sources.slice(0, 4).map(source => source.sourceId),
+      ['openaire-graph','core-works','crossref-works','openalex-works']);
+    assert.equal(sources[0].requestIntervalMs, 1000);
+  } finally {
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});
+
+test('anonymous OpenAIRE literature fallback stays opt-in and retains its 60-second request interval', () => {
+  const keys = ['OPENAIRE_API_TOKEN','OPENAIRE_CLIENT_ID','OPENAIRE_CLIENT_SECRET','OPENAIRE_ANONYMOUS_FALLBACK_ENABLED','CORE_API_KEY','CORE_COMMERCIAL_USE_APPROVED'];
+  const prior = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  try {
+    for (const key of ['OPENAIRE_API_TOKEN','OPENAIRE_CLIENT_ID','OPENAIRE_CLIENT_SECRET','CORE_API_KEY','CORE_COMMERCIAL_USE_APPROVED']) delete process.env[key];
+    delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+    const withoutOptIn = selectLiteratureFallbackSources({ problem: 'reduce violent crime', jurisdiction: 'international' });
+    assert.equal(withoutOptIn.some(source => source.sourceId === 'openaire-graph'), false);
+    process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = 'true';
+    const withOptIn = selectLiteratureFallbackSources({ problem: 'reduce violent crime', jurisdiction: 'international' });
+    const openAire = withOptIn.find(source => source.sourceId === 'openaire-graph');
+    assert.ok(openAire);
+    assert.equal(openAire.requestIntervalMs, 60000);
+  } finally {
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
 });

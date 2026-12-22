@@ -137,10 +137,13 @@ function selectDefaultEvidenceSources(candidate, problem) {
     ['europe-pmc', 3], ['crossref-works', 4], ['openalex-works', 5]
   ]);
   return getRuntimeSourceRegistry()
-    .filter(source => DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
+    .filter(source => source.enabled !== false && DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
     .filter(source => source.sourceId !== 'openaire-graph' || openAireConfigured)
     .filter(source => source.sourceId !== 'core-works' || coreApproved)
     .filter(source => biomedicalNeed || !['pubmed-eutils', 'europe-pmc'].includes(source.sourceId))
+    .map(source => source.sourceId === 'openaire-graph' && openAireConfigured
+      ? { ...source, requestIntervalMs: 1000 }
+      : source)
     .sort((a, b) => (priority.get(a.sourceId) ?? 99) - (priority.get(b.sourceId) ?? 99));
 }
 function queryFor(candidate, problem) {

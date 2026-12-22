@@ -47,7 +47,7 @@ test('database source catalogue overlays runtime enablement and request budgets'
     core.rate_limit_min_interval_ms = 4500;
     const result = setRuntimeSourceCatalogue(rows);
     assert.equal(result.sourceCount, SOURCE_REGISTRY.length);
-    assert.equal(result.enabledSourceCount, SOURCE_REGISTRY.length - 1);
+    assert.equal(result.enabledSourceCount, SOURCE_REGISTRY.filter(source => source.enabled !== false).length - 1);
     assert.equal(getRuntimeSourceRegistry().find(source => source.sourceId === 'core-works').requestIntervalMs, 4500);
     assert.equal(getRuntimeSourceRegistry().find(source => source.sourceId === 'openalex-works').enabled, false);
     assert.equal(sourceRegistry({ domains: ['causal-evidence'] }).some(source => source.sourceId === 'openalex-works'), false);
@@ -117,5 +117,32 @@ test('runtime catalogue loader reads the database table and applies the complete
     assert.equal(state.sourceCount, SOURCE_REGISTRY.length);
   } finally {
     clearRuntimeSourceCatalogue();
+  }
+});
+
+
+test('authenticated OpenAIRE overrides the anonymous catalogue interval with the authenticated budget', () => {
+  const originalToken = process.env.OPENAIRE_API_TOKEN;
+  const originalId = process.env.OPENAIRE_CLIENT_ID;
+  const originalSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  try {
+    process.env.OPENAIRE_API_TOKEN = 'test-token';
+    delete process.env.OPENAIRE_CLIENT_ID;
+    delete process.env.OPENAIRE_CLIENT_SECRET;
+    const rows = databaseRows();
+    rows.find(row => row.source_id === 'openaire-graph').rate_limit_min_interval_ms = 60000;
+    setRuntimeSourceCatalogue(rows);
+    const selected = selectDefaultEvidenceSources({ interventionFamily: ['employment'] }, 'improve apprentice completion');
+    const openAire = selected.find(source => source.sourceId === 'openaire-graph');
+    assert.ok(openAire);
+    assert.equal(openAire.requestIntervalMs, 1000);
+  } finally {
+    clearRuntimeSourceCatalogue();
+    if (originalToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+    else process.env.OPENAIRE_API_TOKEN = originalToken;
+    if (originalId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+    else process.env.OPENAIRE_CLIENT_ID = originalId;
+    if (originalSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+    else process.env.OPENAIRE_CLIENT_SECRET = originalSecret;
   }
 });
