@@ -107,6 +107,24 @@ test('multi-domain family expansion reserves query coverage for each expected fa
   const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
   assert.ok(inferInterventionFamily('backup and recovery').includes('business-continuity'));
   assert.ok(inferInterventionFamily('zero trust').includes('cybersecurity'));
+
+  // Canonical business-energy candidates must count against real expected classes,
+  // not only the narrower commercial rebate vocabulary.
+  for (const term of ['home energy assistance','weatherization assistance','utility bill assistance','energy efficiency financing','energy efficiency retrofit']) {
+    assert.ok(energy.includes(term), 'energy taxonomy must recognize discovered intervention class: ' + term);
+  }
+
+  // Plural problem wording must activate the delivery-delay-specific economic
+  // recovery lane rather than the unrelated generic small-business-grant terms.
+  const delivery = buildDiscoveryQueryPlan('reduce delivery delays', 'business')
+    .filter(item => item.queryLayer === 'family-expansion').map(item => item.query.toLowerCase());
+  assert.ok(delivery.some(query => /carrier diversification|inventory positioning|working capital support/.test(query)),
+    'delivery-delay economic support must receive problem-specific query terms');
+
+  // Rural transit is both a mobility intervention and a public-service delivery
+  // mechanism; preserve both legitimate families for universe breadth assessment.
+  assert.ok(inferInterventionFamily('demand responsive transit').includes('mobility-safety'));
+  assert.ok(inferInterventionFamily('demand responsive transit').includes('public-service'));
 });
 
 test('climate and energy class taxonomies include executable smoke, heat, evacuation and cost interventions', () => {
