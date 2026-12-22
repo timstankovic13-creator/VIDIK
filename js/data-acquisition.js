@@ -44,7 +44,10 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
   const maxInFlightForHost = host => {
     const configured = typeof maxInFlightHosts === 'function' ? maxInFlightHosts(host) : maxInFlightHosts?.[host];
     if (Number.isFinite(configured) && configured >= 1) return Math.max(1, Math.floor(configured));
-    if (host === 'api.crossref.org') return process.env.CROSSREF_MAILTO ? 3 : 1;
+    // Crossref's polite-pool allowance is a start-rate limit, not a guarantee that
+    // concurrent responses are safe. Keep one in-flight response to prevent a 429
+    // from opening a shared cooldown that suppresses fallback discovery across cases.
+    if (host === 'api.crossref.org') return 1;
     return overlapInFlightHosts.includes(host) ? Infinity : 1;
   };
   function pump(host) {
