@@ -2637,7 +2637,7 @@ test('OpenAlex exhausted budget is skipped across later discovery cases sharing 
   assert.equal(openAlexRequests, 1, 'a quota-exhausted OpenAlex provider must be skipped for subsequent cases in the same batch/runtime');
 });
 
-test('Crossref request pacing remains at least one second even when a mailto is configured', async () => {
+test('Crossref polite pool uses bounded three-per-second request starts', async () => {
   const { createProviderRequestSlot } = require('../js/data-acquisition');
   const previous = process.env.CROSSREF_MAILTO;
   process.env.CROSSREF_MAILTO = 'vidik-test@example.org';
@@ -2645,16 +2645,17 @@ test('Crossref request pacing remains at least one second even when a mailto is 
   const waits = [];
   const slot = createProviderRequestSlot({
     now: () => now,
-    sleep: async ms => { waits.push(ms); now += ms; },
-    overlapInFlightHosts: ['api.crossref.org']
+    sleep: async ms => { waits.push(ms); now += ms; }
   });
   try {
     const source = { sourceId: 'crossref-works' };
-    const first = await slot(source, 'https://api.crossref.org/works');
-    first();
-    const second = await slot(source, 'https://api.crossref.org/works');
-    second();
-    assert.deepEqual(waits, [1100]);
+    const releases = await Promise.all([
+      slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org'),
+      slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org'),
+      slot(source, 'https://api.crossref.org/works?mailto=vidik-test@example.org')
+    ]);
+    assert.deepEqual(waits, [350, 350]);
+    releases.forEach(release => release());
   } finally {
     if (previous === undefined) delete process.env.CROSSREF_MAILTO;
     else process.env.CROSSREF_MAILTO = previous;
