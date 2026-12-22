@@ -82,6 +82,7 @@ async function retrieveEvidenceWithRetry(source, {
         error.providerTotalAttemptDurationMs = Math.max(0, Date.now() - startedAt);
         throw error;
       }
+      if (cooldownActive) providerCooldownRetries += 1;
       const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
       const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
       if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) {
