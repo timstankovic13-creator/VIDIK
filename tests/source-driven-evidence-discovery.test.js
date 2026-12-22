@@ -138,9 +138,10 @@ test('evidence retrieval does not retry an exhausted provider budget even when t
   assert.equal(attempts, 1, 'quota exhaustion should consume one request, not the full retry budget');
 });
 
-test('a shared provider cooldown is terminal and is not retried by evidence discovery', async () => {
+test('shared provider cooldown permits one bounded recovery wait, then stops', async () => {
   const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' });
   let fetchCalls = 0;
+  const delays = [];
   const fetchImpl = async () => {
     fetchCalls += 1;
     return {
@@ -152,23 +153,21 @@ test('a shared provider cooldown is terminal and is not retried by evidence disc
   };
   await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
     fetchImpl,
-    retryAttempts: 0
-  }), error => {
-    assert.equal(error.status, 429);
-    assert.equal(error.message, 'upstream-http:429');
-    return true;
-  });
-  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
-    fetchImpl,
-    retryAttempts: 2,
-    sleep: async () => assert.fail('an active shared provider cooldown must not be retried')
+    retryAttempts: 4,
+    sleep: async ms => { delays.push(ms); }
   }), error => {
     assert.equal(error.status, 429);
     assert.equal(error.message, 'provider-cooldown-active');
-    assert.ok(error.retryAfterMs > 0);
+    assert.equal(error.providerRetryCount, 2);
+    assert.deepEqual(error.providerAttemptErrors.map(item => item.reason), [
+      'upstream-http:429',
+      'provider-cooldown-active',
+      'provider-cooldown-active'
+    ]);
     return true;
   });
-  assert.equal(fetchCalls, 1, 'the second call must be rejected before another network dispatch');
+  assert.equal(fetchCalls, 1, 'cooldown recovery must not dispatch repeated requests while the shared cooldown remains active');
+  assert.deepEqual(delays, [5000, 5000], 'the provider cooldown gets only one additional recovery wait');
 });
 
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {

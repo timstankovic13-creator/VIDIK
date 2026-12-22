@@ -28,7 +28,7 @@ const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
   const message = String(error?.message || '');
   const providerReason = String(error?.providerReason || '');
-  if (message === 'provider-circuit-open' || message === 'provider-cooldown-active') return false;
+  if (message === 'provider-circuit-open') return false;
   const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(providerReason);
   if (quotaExhausted) return false;
   if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) return false;
@@ -53,6 +53,7 @@ async function retrieveEvidenceWithRetry(source, {
   const startedAt = Date.now();
   const attemptDurationsMs = [];
   const attemptErrors = [];
+  let providerCooldownRetries = 0;
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
     const attemptStartedAt = Date.now();
@@ -73,10 +74,10 @@ async function retrieveEvidenceWithRetry(source, {
       attemptDurationsMs.push(Math.max(0, Date.now() - attemptStartedAt));
       attemptErrors.push({ reason: String(error?.message || 'unknown-error'), status: Number.isFinite(error?.status) ? error.status : null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
       if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
-      if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) {
+      const cooldownActive = String(error?.message || '') === 'provider-cooldown-active';
+      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (cooldownActive && providerCooldownRetries >= 1)) {
         error.providerRetryCount = attempt;
         error.providerAttemptDurationsMs = [...attemptDurationsMs];
-        error.providerAttemptErrors = [...attemptErrors];
         error.providerAttemptErrors = [...attemptErrors];
         error.providerTotalAttemptDurationMs = Math.max(0, Date.now() - startedAt);
         throw error;
@@ -86,6 +87,7 @@ async function retrieveEvidenceWithRetry(source, {
       if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) {
         error.providerRetryCount = attempt;
         error.providerAttemptDurationsMs = [...attemptDurationsMs];
+        error.providerAttemptErrors = [...attemptErrors];
         error.providerTotalAttemptDurationMs = Math.max(0, Date.now() - startedAt);
         throw error;
       }
