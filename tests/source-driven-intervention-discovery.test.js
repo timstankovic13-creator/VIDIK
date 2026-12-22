@@ -2314,6 +2314,20 @@ test('independent-60 recovery vocabulary targets blocked intervention profiles w
   assert.deepEqual(mod.problemRecoverySearchTerms('reduce unrelated issue'), []);
 });
 
+test('two-query jurisdiction catalogues reserve one request for targeted intervention recovery', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'sa-open-data-program-discovery', queryLimit: 2 };
+  const problem = 'improve drinking water access in remote settlements';
+  const plan = mod.buildDiscoveryQueryPlan(problem, 'municipal');
+  const selected = mod.sourceQueryPlanFor(source, plan);
+  assert.equal(selected.length, 2);
+  assert.equal(selected[0].queryLayer, 'original');
+  assert.equal(selected[1].queryLayer, 'family-expansion');
+  assert.equal(selected[1].query, 'small water system upgrades');
+  const oneQuerySource = mod.sourceQueryPlanFor({ sourceId: 'au-dewr-apprenticeship-support', queryLimit: 1 }, plan);
+  assert.deepEqual(oneQuerySource, plan.slice(0, 1));
+});
+
 test('problem-specific recovery searches standalone mechanism anchors before restrictive combined queries', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const fixtures = [
