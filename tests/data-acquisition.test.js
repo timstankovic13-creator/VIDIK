@@ -163,7 +163,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   };
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
     assert.equal(error.status, 429);
-    assert.equal(error.retryAfterMs, 120000);
+    assert.equal(error.retryAfterMs, Acquisition.PROVIDER_QUOTA_COOLDOWN_MS, 'explicit exhausted daily quota must not be retried after a short Retry-After');
     assert.equal(error.providerReason, 'daily budget exhausted');
     return true;
   });
@@ -175,6 +175,47 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     return true;
   });
   assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
+
+  const noHeaderCooldowns = new Map();
+  const exhaustedWithoutRetryHeader = async () => ({
+    ok: false, status: 429,
+    headers: { get: () => null },
+    text: async () => JSON.stringify({ error: { message: 'monthly quota exceeded' } }),
+    arrayBuffer: async () => Buffer.alloc(0)
+  });
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: exhaustedWithoutRetryHeader, providerCooldowns: noHeaderCooldowns }), error => {
+    assert.equal(error.retryAfterMs, Acquisition.PROVIDER_QUOTA_COOLDOWN_MS);
+    return true;
+  });
+  assert.equal(noHeaderCooldowns.size, 1, 'quota exhaustion without Retry-After must still open a provider cooldown');
+
+  // A transient 429 without quota text or Retry-After must also cool down the
+  // shared host; otherwise discovery retries immediately hammer rate-limited APIs.
+  const transientRateLimitCooldowns = new Map();
+  let transientRateLimitCalls = 0;
+  const transientRateLimitFetch = async () => {
+    transientRateLimitCalls += 1;
+    return {
+      ok: false, status: 429,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ message: 'too many requests' }),
+      arrayBuffer: async () => Buffer.alloc(0)
+    };
+  };
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, {
+    fetchImpl: transientRateLimitFetch,
+    providerCooldowns: transientRateLimitCooldowns
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, Acquisition.PROVIDER_RATE_LIMIT_COOLDOWN_MS);
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, {
+    fetchImpl: transientRateLimitFetch,
+    providerCooldowns: transientRateLimitCooldowns
+  }), error => error.message === 'provider-cooldown-active');
+  assert.equal(transientRateLimitCalls, 1,
+    'headerless transient 429 must suppress immediate repeated provider requests');
 
   let wrappedFetchCalls = 0;
   const wrappedFetch = async () => {
@@ -403,5 +444,49 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
   if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
+
+  const resetNow = 1800000000000;
+  assert.strictEqual(Acquisition.parseProviderResetDelay({ get: name => name === 'ratelimit-reset' ? '86400' : null }, resetNow), 86400000, 'RateLimit-Reset is a delta in seconds');
+  assert.strictEqual(Acquisition.parseProviderResetDelay({ get: name => name === 'x-ratelimit-reset' ? String((resetNow / 1000) + 172800) : null }, resetNow), 172800000, 'X-RateLimit-Reset is an epoch timestamp');
+  assert.strictEqual(Acquisition.parseProviderResetDelay({ get: name => name === 'x-rate-limit-reset' ? new Date(resetNow + 90000000).toUTCString() : null }, resetNow), 90000000, 'date-form reset headers are supported');
+  assert.strictEqual(Acquisition.parseProviderResetDelay({ get: () => null }, resetNow), null, 'missing reset headers do not invent a provider reset');
+  const resetCooldowns = new Map();
+  const resetAwareFetch = async () => ({ ok: false, status: 429,
+    headers: { get: name => name.toLowerCase() === 'x-ratelimit-reset' ? String((Date.now() / 1000) + 86400) : (name.toLowerCase() === 'retry-after' ? '120' : null) },
+    text: async () => JSON.stringify({ error: { message: 'daily quota exhausted' } }), arrayBuffer: async () => Buffer.alloc(0) });
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: resetAwareFetch, providerCooldowns: resetCooldowns }), error => {
+    assert.ok(error.retryAfterMs >= 86400000 - 1000, 'quota cooldown must honor the provider reset, not the shorter Retry-After');
+    return true;
+  });
+  const circuitSource = { sourceId: 'test-provider-circuit', provider: 'Test provider', jurisdiction: 'international', domain: 'causal-evidence', tier: 'secondary_discovery', url: 'https://provider-circuit.example.test/api/search' };
+  let circuitFetchCalls = 0;
+  const circuitFetch = async () => {
+    circuitFetchCalls += 1;
+    return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' };
+  };
+  for (let attempt = 0; attempt < 9; attempt += 1) {
+    await assert.rejects(Acquisition.retrieve(circuitSource, { fetchImpl: circuitFetch, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
+  }
+  await assert.rejects(Acquisition.retrieve(circuitSource, { fetchImpl: circuitFetch, providerRequestSlot: async () => () => {} }), error => {
+    assert.strictEqual(error.message, 'provider-circuit-open');
+    assert.strictEqual(error.status, 503);
+    assert.ok(error.retryAfterMs > 0);
+    return true;
+  });
+  assert.strictEqual(circuitFetchCalls, 9, 'an open provider circuit must stop later cases from repeating the request');
+
+  const resetCircuitSource = { ...circuitSource, sourceId: 'test-provider-circuit-reset', url: 'https://provider-circuit-reset.example.test/api/search' };
+  let resetCircuitCalls = 0;
+  const resetCircuitFetch = async () => {
+    resetCircuitCalls += 1;
+    if (resetCircuitCalls <= 2) return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' };
+    return { ok: true, status: 200, headers: { get: name => name === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => Buffer.from('{}') };
+  };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await assert.rejects(Acquisition.retrieve(resetCircuitSource, { fetchImpl: resetCircuitFetch, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
+  }
+  await Acquisition.retrieve(resetCircuitSource, { fetchImpl: resetCircuitFetch, providerRequestSlot: async () => () => {} });
+  await Acquisition.retrieve(resetCircuitSource, { fetchImpl: resetCircuitFetch, providerRequestSlot: async () => () => {} });
+  assert.strictEqual(resetCircuitCalls, 4, 'a successful response resets the consecutive failure circuit');
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

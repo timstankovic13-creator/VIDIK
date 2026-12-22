@@ -16,17 +16,20 @@ const { discoverCandidateUniverseEvidence } = require('../js/source-driven-evide
 // Match production's provider policy: Crossref request starts remain paced, but slow
 // response bodies may overlap. A default serialized test-only slot would make the
 // 60-case benchmark queue requests differently from production and create false timeouts.
-const sharedProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'] });
+const providerQueueEvents = [];
+const sharedProviderRequestSlot = createProviderRequestSlot({ overlapInFlightHosts: ['api.crossref.org'], onEvent: event => { if (providerQueueEvents.length < 20000) providerQueueEvents.push(event); } });
 const providerQueueDiagnostics = {
   requests: 0,
   acquired: 0,
   abortedWhileWaiting: 0,
   totalAcquiredWaitMs: 0,
   totalAbortedWaitMs: 0,
-  byHost: {}
+  byHost: {},
+  bySource: {},
+  byCase: {}
 };
 
-function createAbortableProviderRequestSlot(signal) {
+function createAbortableProviderRequestSlot(signal, caseContext) {
   return async (source, url) => {
     const host = new URL(url).hostname;
     const startedAt = Date.now();
@@ -35,12 +38,23 @@ function createAbortableProviderRequestSlot(signal) {
       requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0
     });
     hostStats.requests += 1;
+    const sourceId = source?.sourceId || 'unknown-source';
+    const bySource = providerQueueDiagnostics.bySource[sourceId] || (providerQueueDiagnostics.bySource[sourceId] = { requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0 });
+    bySource.requests += 1;
+    const caseKey = caseContext ? `${caseContext.index + 1}/60 ${caseContext.workspace}/${caseContext.jurisdiction}: ${caseContext.problem}` : 'unattributed';
+    const byCase = providerQueueDiagnostics.byCase[caseKey] || (providerQueueDiagnostics.byCase[caseKey] = { requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0, bySource: {} });
+    byCase.requests += 1;
+    const caseSource = byCase.bySource[sourceId] || (byCase.bySource[sourceId] = { requests: 0, acquired: 0, abortedWhileWaiting: 0, acquiredWaitMs: 0, abortedWaitMs: 0 });
+    caseSource.requests += 1;
     const slotPromise = sharedProviderRequestSlot(source, url, signal).then(release => {
       const waitMs = Date.now() - startedAt;
       providerQueueDiagnostics.acquired += 1;
       providerQueueDiagnostics.totalAcquiredWaitMs += waitMs;
       hostStats.acquired += 1;
       hostStats.acquiredWaitMs += waitMs;
+      bySource.acquired += 1; bySource.acquiredWaitMs += waitMs;
+      byCase.acquired += 1; byCase.acquiredWaitMs += waitMs;
+      caseSource.acquired += 1; caseSource.acquiredWaitMs += waitMs;
       return release;
     });
     if (signal.aborted) {
@@ -61,6 +75,9 @@ function createAbortableProviderRequestSlot(signal) {
         providerQueueDiagnostics.totalAbortedWaitMs += waitMs;
         hostStats.abortedWhileWaiting += 1;
         hostStats.abortedWaitMs += waitMs;
+        bySource.abortedWhileWaiting += 1; bySource.abortedWaitMs += waitMs;
+        byCase.abortedWhileWaiting += 1; byCase.abortedWaitMs += waitMs;
+        caseSource.abortedWhileWaiting += 1; caseSource.abortedWaitMs += waitMs;
         slotPromise.then(release => release()).catch(() => {});
       }
       throw error;
@@ -161,7 +178,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     let result;
     await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
       const fetchImpl = globalThis.fetch;
-      const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal);
+      const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal, { index, workspace, jurisdiction, problem });
       result = await (async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal });
     assert.equal(discovery.problem, problem);
@@ -273,6 +290,25 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       sourceSearchCount: discovery.sourceSearches?.length || 0,
       queryLayers: [...new Set((discovery.sourceSearches || []).flatMap(source => (source.attempts || []).map(attempt => attempt.queryLayer).filter(Boolean)))],
       attemptedQueries: (discovery.sourceSearches || []).reduce((sum, source) => sum + (source.queriesAttempted || 0), 0),
+      sourceSearchDiagnostics: (discovery.sourceSearches || []).map(source => ({
+        sourceId: source.sourceId,
+        status: source.status,
+        queriesAttempted: source.queriesAttempted || 0,
+        failedQueryCount: source.failedQueryCount || 0,
+        missingFamilies: source.missingFamilies || [],
+        attempts: (source.attempts || []).map(attempt => ({
+          query: attempt.query,
+          queryLayer: attempt.queryLayer || null,
+          status: attempt.status,
+          candidatesReturned: attempt.candidatesReturned || 0,
+          recordsConsidered: attempt.recordsConsidered || 0,
+          failureReason: attempt.failureReason || null,
+          failureClass: attempt.failureClass || null,
+          failureStage: attempt.failureStage || null,
+          providerReason: attempt.providerReason || null,
+          retryAfterMs: attempt.retryAfterMs ?? null
+        }))
+      })),
       missingFamilies: discovery.interventionUniverse.missingInterventionFamilies || [],
       missingClasses: discovery.interventionUniverse.missingInterventionClasses || [],
       femaExtractionDiagnostics: (discovery.sourceSearches || [])
@@ -332,7 +368,8 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       attemptedQueries: 0,
       missingFamilies: [],
       missingClasses: [],
-      femaExtractionDiagnostics: []
+      femaExtractionDiagnostics: [],
+      sourceSearchDiagnostics: []
     };
   });
 
@@ -342,15 +379,42 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       results.filter(result => result.grade === grade).length
     ])
   );
+  const repeatedProviderQueries = new Map();
+  for (const result of results) {
+    for (const source of result.sourceSearchDiagnostics || []) {
+      for (const attempt of source.attempts || []) {
+        if (!attempt.query) continue;
+        const key = source.sourceId + '::' + String(attempt.query).trim().replace(/\s+/g, ' ').toLowerCase();
+        const item = repeatedProviderQueries.get(key) || {
+          sourceId: source.sourceId, query: String(attempt.query).trim().replace(/\s+/g, ' '),
+          caseCount: 0, cases: []
+        };
+        if (!item.cases.includes(result.problem)) {
+          item.caseCount += 1;
+          item.cases.push(result.problem);
+        }
+        repeatedProviderQueries.set(key, item);
+      }
+    }
+  }
+  console.log(JSON.stringify({
+    battery: 'VIDIK repeated provider queries across problem cases',
+    repeatedQueries: [...repeatedProviderQueries.values()]
+      .filter(item => item.caseCount > 1)
+      .sort((a, b) => b.caseCount - a.caseCount)
+      .slice(0, 40)
+  }, null, 2));
   const totalCandidates = results.reduce((sum, result) => sum + result.candidateCount, 0);
   const evidenceBackedCases = results.filter(
     result => result.independentEvidenceSources >= 2 && result.evidenceLeads > 0
   ).length;
 
-  console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
+  const providerQueueBySource = {};
+  for (const event of providerQueueEvents) { if (!event.sourceId) continue; const stats = providerQueueBySource[event.sourceId] || (providerQueueBySource[event.sourceId] = { queued: 0, acquired: 0, released: 0, aborted: 0, acquiredWaitMs: 0, maxQueueDepth: 0 }); if (event.type in stats) stats[event.type] += 1; if (event.type === 'acquired') stats.acquiredWaitMs += event.waitMs || 0; stats.maxQueueDepth = Math.max(stats.maxQueueDepth, event.queueDepth || 0); }
+  console.log(JSON.stringify({ battery: 'VIDIK provider queue diagnostics', providerQueueDiagnostics, providerQueueBySource, providerQueueEventCount: providerQueueEvents.length, gradeCounts, noResultCases: results.filter(result => result.grade === 'NO-RESULT').map(result => result.problem) }, null, 2));
   // Emit actionable per-case quality diagnostics before hard benchmark assertions,
   // so a recall regression can be traced without weakening the certification gate.
-  console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries })) }, null, 2));
+  console.log(JSON.stringify({ battery: 'VIDIK per-case quality regression diagnostics', cases: results.filter(result => result.grade !== 'STRONG').map(({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries, sourceSearchDiagnostics }) => ({ workspace, jurisdiction, problem, grade, candidateCount, actionableCount, relevantCount, relevanceRatio, expectedClassHits, expectedFamilyHits, expectedFamilyCoverage, interventionFamilies, missingFamilies, missingClasses, candidateQualityDefects, nonActionableCandidateDetails, topCandidates, discoveryState, sourceFailureCount, sourceEmptyCount, sourceSearchCount, queryLayers, attemptedQueries, sourceSearchDiagnostics })) }, null, 2));
   assert.equal(results.length, 60);
   assert.equal(results.filter(result => result.resultStatus === 'NO-RESULT').length, 0, 'all 60 cases must return a completed result; NO-RESULT is not a passing benchmark');
   assert.ok(results.every(result => result.grade));

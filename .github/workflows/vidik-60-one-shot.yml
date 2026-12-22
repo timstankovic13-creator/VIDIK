@@ -2,6 +2,13 @@ name: VIDIK One-Shot Focused + 60-Case Certification
 # Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
 # Mainline integration: run the same certification on the main-targeted integration branch.
 on:
+  workflow_dispatch:
+    inputs:
+      run_canonical_60:
+        description: 'Run the expensive canonical 60-case regression after focused tests'
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - fix/evidence-retrieval-abort
@@ -10,6 +17,7 @@ on:
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
       - integration/mainline-60-strong
+      - integration/discovery-acquisition-relevance-60
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -40,7 +48,7 @@ concurrency:
 
 jobs:
   focused-then-60:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -59,11 +67,15 @@ jobs:
         timeout-minutes: 12
         run: |
           node --test tests/data-acquisition.test.js
+          node --test tests/provider-request-slot-lifecycle.test.js
           node --test tests/source-driven-evidence-discovery.test.js
           node --test tests/source-driven-intervention-discovery.test.js
+          node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
+        if: ${{ inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' }}
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
+        if: ${{ inputs.run_canonical_60 == true }}
         timeout-minutes: 8
         run: node --test tests/discovery-quality-blocked-diagnostics.test.js

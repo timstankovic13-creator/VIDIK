@@ -14,7 +14,11 @@ const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
 const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
 
-const EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS = 2;
+// One candidate-matched lead is enough from each provider. Evidence sufficiency
+// depends on independent provider families, not multiple near-duplicate leads from
+// the same index; continuing after the first match burns provider budget without
+// increasing source independence.
+const EVIDENCE_SEARCH_STOP_AFTER_CANDIDATE_LEADS = 1;
 
 // Retry only transient upstream failures. Exhausted failures remain visible in
 // source diagnostics; sufficiency is based on the minimum independent evidence
@@ -23,6 +27,11 @@ const DEFAULT_EVIDENCE_RETRY_ATTEMPTS = 2;
 const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
   const message = String(error?.message || '');
+  const providerReason = String(error?.providerReason || '');
+  if (message === 'provider-circuit-open') return false;
+  const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(providerReason);
+  if (quotaExhausted) return false;
+  if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) return false;
   const status = Number(error?.status || message.match(/^upstream-http:(\d{3})$/)?.[1] || 0);
   return [408, 425, 429, 500, 502, 503, 504].includes(status) ||
     message === 'upstream-request-timeout' ||

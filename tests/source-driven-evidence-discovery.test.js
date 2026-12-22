@@ -23,7 +23,50 @@ test('evidence discovery searches independent sources per candidate and imports 
 });
 
 
-test('evidence retrieval retries transient rate limits with bounded exponential backoff', async () => {
+test('evidence search stops each provider after its first candidate match while preserving source independence', async () => {
+  const candidate = {
+    id: 'candidate:early-stop',
+    name: 'community violence intervention',
+    interventionFamily: ['public-safety'],
+    discoveryText: 'community violence intervention'
+  };
+  const sources = [
+    EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openalex-works' }),
+    EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' })
+  ];
+  const calls = { openalex: 0, crossref: 0 };
+  const run = await EvidenceDriven.discoverCandidateEvidence({
+    problem: 'reduce violent crime',
+    candidate,
+    sources,
+    fetchImpl: async url => {
+      if (url.includes('api.openalex.org')) {
+        calls.openalex += 1;
+        return response({ results: [{ id: 'W-STOP', display_name: 'Community violence intervention evaluation' }] });
+      }
+      if (url.includes('api.crossref.org')) {
+        calls.crossref += 1;
+        return response({ message: { items: [{
+          DOI: '10.5555/vidik-early-stop',
+          title: ['Community violence intervention evaluation'],
+          abstract: 'Evaluation of a community violence intervention program.'
+        }] } });
+      }
+      throw new Error('unexpected-evidence-provider-url');
+    }
+  });
+
+  assert.deepEqual(calls, { openalex: 1, crossref: 1 },
+    'each independent provider should stop querying after its first candidate-matched lead');
+  assert.equal(run.sourceSearches.length, 2);
+  assert.ok(run.sourceSearches.every(search => search.status === 'evidence-leads-found'));
+  assert.equal(run.evidenceSufficiency.independentSourceFamilyCount, 2);
+  assert.equal(run.evidenceComplete, true,
+    'one useful lead from each of two independent source families is sufficient');
+});
+
+
+test('evidence retrieval retries transient upstream failures with bounded exponential backoff', async () => {
   const source = {
     sourceId: 'openalex-works',
     url: 'https://api.openalex.org/works',
@@ -40,13 +83,56 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
     sleep: async ms => delays.push(ms),
     fetchImpl: async () => {
       attempts += 1;
-      if (attempts < 3) return { ok: false, status: 429, headers: { get: () => null } };
+      if (attempts < 3) return { ok: false, status: 503, headers: { get: () => null } };
       return response({ results: [] });
     }
   });
   assert.equal(run.retrieval.status, 200);
   assert.equal(attempts, 3);
-  assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
+  assert.deepEqual(delays, [20, 40], 'transient 5xx retries use bounded exponential backoff');
+});
+
+test('exhausted OpenAlex budget opens a provider cooldown and prevents repeat calls across cases', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openalex-works' });
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: () => null },
+      text: async () => JSON.stringify({ error: { message: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.' } }) };
+  };
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, { fetchImpl, retryAttempts: 3 }), /upstream-http:429/);
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, { fetchImpl, retryAttempts: 3 }), /provider-cooldown-active/);
+  assert.equal(fetchCalls, 1);
+});
+
+test('evidence retrieval does not retry an exhausted provider budget even when the response is HTTP 429', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  let attempts = 0;
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 3,
+    sleep: async () => assert.fail('an exhausted provider budget must not be retried'),
+    fetchImpl: async () => {
+      attempts += 1;
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: () => null },
+        text: async () => JSON.stringify({ error: { message: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.' } })
+      };
+    }
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.providerReason, 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.');
+    return true;
+  });
+  assert.equal(attempts, 1, 'quota exhaustion should consume one request, not the full retry budget');
 });
 
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {

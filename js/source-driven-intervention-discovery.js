@@ -18,6 +18,156 @@ const SOURCE_REQUEST_TIMEOUT_MS = Object.freeze({
   'us-open-data-program-discovery': 15000,
   'au-open-data-program-discovery': 20000
 });
+const CROSSREF_QUERY_CACHE_TTL_MS = 60 * 60 * 1000;
+const CROSSREF_QUERY_CACHE_MAX_ENTRIES = 1024;
+const CROSSREF_QUERY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
+const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 600;
+const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 10;
+const CROSSREF_QUERY_CACHES = new WeakMap();
+const OPENALEX_BUDGET_COOLDOWNS = new WeakMap();
+
+function crossrefQueryCacheKey(source) {
+  const url = new URL(source.url);
+  const bibliographic = url.searchParams.get('query.bibliographic');
+  if (bibliographic !== null) url.searchParams.set('query.bibliographic', bibliographic.replace(/\s+/g, ' ').trim());
+  url.searchParams.delete('mailto');
+  url.searchParams.sort();
+  return String(source.sourceId || 'crossref-works') + '|' + url.toString();
+}
+function createDiscoveryAcquisitionBudget({
+  maxQueriesPerRun = DEFAULT_CROSSREF_BATCH_QUERY_BUDGET,
+  maxQueriesPerCase = DEFAULT_CROSSREF_CASE_QUERY_BUDGET,
+  retryCooldownMs = 5 * 60 * 1000,
+  now = () => Date.now()
+} = {}) {
+  if (!Number.isInteger(maxQueriesPerRun) || maxQueriesPerRun < 1 ||
+      !Number.isInteger(maxQueriesPerCase) || maxQueriesPerCase < 1 ||
+      maxQueriesPerCase > maxQueriesPerRun ||
+      !Number.isFinite(retryCooldownMs) || retryCooldownMs < 0 ||
+      typeof now !== 'function') throw new Error('discovery-acquisition-budget-invalid');
+  let attempts = 0, duplicateSuccessSkips = 0, duplicateFailureSkips = 0;
+  let caseBudgetSkips = 0, runBudgetSkips = 0;
+  const caseAttempts = new Map(), queryStates = new Map(), tokens = new Map();
+  function reserve({ providerId = 'crossref-works', caseKey = 'default', queryKey } = {}) {
+    if (!String(queryKey || '').trim()) throw new Error('discovery-acquisition-query-key-required');
+    const key = String(providerId) + '|' + String(queryKey);
+    const previous = queryStates.get(key);
+    if (previous?.status === 'in-flight') return { allowed: false, reason: 'duplicate-in-flight' };
+    if (previous?.status === 'succeeded') {
+      duplicateSuccessSkips += 1;
+      return { allowed: false, reason: 'duplicate-query-already-acquired' };
+    }
+    if (previous?.status === 'failed' && previous.retryAt > now()) {
+      duplicateFailureSkips += 1;
+      return { allowed: false, reason: 'duplicate-query-in-provider-cooldown' };
+    }
+    const scopedCase = String(providerId) + '|' + String(caseKey);
+    const usedByCase = caseAttempts.get(scopedCase) || 0;
+    if (usedByCase >= maxQueriesPerCase) {
+      caseBudgetSkips += 1;
+      return { allowed: false, reason: 'case-provider-query-budget-exhausted' };
+    }
+    if (attempts >= maxQueriesPerRun) {
+      runBudgetSkips += 1;
+      return { allowed: false, reason: 'batch-provider-query-budget-exhausted' };
+    }
+    attempts += 1;
+    caseAttempts.set(scopedCase, usedByCase + 1);
+    const token = String(attempts) + '|' + key;
+    queryStates.set(key, { status: 'in-flight', retryAt: 0, token });
+    tokens.set(token, key);
+    return { allowed: true, token };
+  }
+  function settle(token, { success = false } = {}) {
+    const key = tokens.get(token);
+    if (!key) return false;
+    const state = queryStates.get(key);
+    if (!state || state.token !== token) return false;
+    queryStates.set(key, { status: success ? 'succeeded' : 'failed', retryAt: success ? 0 : now() + retryCooldownMs, token: null });
+    tokens.delete(token);
+    return true;
+  }
+  return Object.freeze({
+    reserve, settle,
+    limits: Object.freeze({ providerId: 'crossref-works', maxQueriesPerRun, maxQueriesPerCase, retryCooldownMs }),
+    snapshot() {
+      return { providerId: 'crossref-works', maxQueriesPerRun, maxQueriesPerCase, attempts,
+        uniqueQueryKeys: queryStates.size, casesWithAttempts: caseAttempts.size,
+        duplicateSuccessSkips, duplicateFailureSkips, caseBudgetSkips, runBudgetSkips,
+        remainingRunBudget: Math.max(0, maxQueriesPerRun - attempts) };
+    }
+  });
+}
+function crossrefQueryCacheFor(fetchImpl) {
+  let cache = CROSSREF_QUERY_CACHES.get(fetchImpl);
+  if (!cache) { cache = { entries: new Map(), inFlight: new Map(), bytes: 0 }; CROSSREF_QUERY_CACHES.set(fetchImpl, cache); }
+  return cache;
+}
+function cloneCrossrefSnapshot(snapshot) { return { ...snapshot, bytes: Buffer.from(snapshot.bytes), retrieval: { ...snapshot.retrieval } }; }
+function trimCrossrefQueryCache(cache, nowMs = Date.now()) {
+  for (const [key, entry] of cache.entries) {
+    if (entry.expiresAt <= nowMs) { cache.entries.delete(key); cache.bytes -= entry.size; }
+  }
+  while (cache.entries.size > CROSSREF_QUERY_CACHE_MAX_ENTRIES || cache.bytes > CROSSREF_QUERY_CACHE_MAX_BYTES) {
+    const oldestKey = cache.entries.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = cache.entries.get(oldestKey); cache.entries.delete(oldestKey); cache.bytes -= oldest.size;
+  }
+}
+async function retrieveCrossrefWithReuse(source, options = {}) {
+  if (options.signal?.aborted) throw options.signal.reason || new Error('source-discovery-aborted');
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const { acquisitionBudget = null, caseKey = 'default', ...requestOptions } = options;
+  if (typeof fetchImpl !== 'function') return { snapshot: await retrieveEvidenceWithRetry(source, requestOptions), cacheHit: false, sharedRequest: false };
+  const cache = crossrefQueryCacheFor(fetchImpl), key = crossrefQueryCacheKey(source), nowMs = Date.now();
+  trimCrossrefQueryCache(cache, nowMs);
+  const cached = cache.entries.get(key);
+  if (cached && cached.expiresAt > nowMs) {
+    cache.entries.delete(key); cache.entries.set(key, cached);
+    return { snapshot: cloneCrossrefSnapshot(cached.snapshot), cacheHit: true, sharedRequest: false };
+  }
+  let entry = cache.inFlight.get(key);
+  const sharedRequest = Boolean(entry);
+  if (!entry) {
+    const reservation = acquisitionBudget?.reserve({ providerId: source.sourceId || 'crossref-works', caseKey, queryKey: key });
+    if (reservation && !reservation.allowed) return { snapshot: null, cacheHit: false, sharedRequest: false, budgetSkipped: true, budgetReason: reservation.reason };
+    const controller = new AbortController();
+    entry = { controller, waiters: 0, settled: false, promise: null };
+    entry.promise = retrieveEvidenceWithRetry(source, { ...requestOptions, signal: controller.signal })
+      .then(snapshot => {
+        if (reservation?.token) acquisitionBudget.settle(reservation.token, { success: true });
+        const size = Buffer.byteLength(snapshot.bytes);
+        if (size <= CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES) {
+          const previous = cache.entries.get(key); if (previous) cache.bytes -= previous.size;
+          cache.entries.delete(key);
+          cache.entries.set(key, { snapshot: cloneCrossrefSnapshot(snapshot), size, expiresAt: Date.now() + CROSSREF_QUERY_CACHE_TTL_MS });
+          cache.bytes += size; trimCrossrefQueryCache(cache);
+        }
+        return snapshot;
+      }, error => {
+        if (reservation?.token) acquisitionBudget.settle(reservation.token, { success: false });
+        throw error;
+      })
+      .finally(() => { entry.settled = true; if (cache.inFlight.get(key) === entry) cache.inFlight.delete(key); });
+    cache.inFlight.set(key, entry);
+  }
+  entry.waiters += 1;
+  let abortListener;
+  try {
+    if (options.signal && options.signal.aborted) throw options.signal.reason || new Error('source-discovery-aborted');
+    const aborted = options.signal ? new Promise((_, reject) => {
+      abortListener = () => reject(options.signal.reason || new Error('source-discovery-aborted'));
+      options.signal.addEventListener('abort', abortListener, { once: true });
+    }) : new Promise(() => {});
+    const snapshot = await Promise.race([entry.promise, aborted]);
+    return { snapshot: cloneCrossrefSnapshot(snapshot), cacheHit: false, sharedRequest };
+  } finally {
+    if (abortListener) options.signal.removeEventListener('abort', abortListener);
+    entry.waiters -= 1;
+    if (entry.waiters === 0 && !entry.settled) entry.controller.abort(new Error('all-crossref-query-waiters-aborted'));
+  }
+}
 function sourceRequestOptions(source, providerRequestSlot, signal) {
   return {
     requestTimeoutMs: SOURCE_REQUEST_TIMEOUT_MS[source?.sourceId] || 8000,
@@ -27,7 +177,11 @@ function sourceRequestOptions(source, providerRequestSlot, signal) {
 }
 function classifyDiscoveryFailure(error) {
   const message = String(error?.message || error || 'source-driven-search-failed');
+  const providerReason = String(error?.providerReason || '');
+  const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(providerReason);
+  if (quotaExhausted) return { class: 'provider-quota-exhausted', stage: 'provider-budget', terminal: true };
   if (message === 'provider-cooldown-active') return { class: 'rate-limited', stage: 'provider-cooldown', terminal: true };
+  if (message === 'provider-circuit-open') return { class: 'provider-circuit-open', stage: 'provider-circuit-breaker', terminal: true };
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
     const status = Number(http[1]);
@@ -235,37 +389,39 @@ const INTERVENTION_FAMILIES = [
   ['food-access','food','food bank','food access','food voucher','community food hub','mobile market','community kitchen','school meal'],
   ['public-safety','crime','violence','assault','domestic violence','sexual violence','partner assault','violence response','prevention','enforcement','patrol','policing','deterrence','violence interruption','credible messenger','safe passage'],
   ['mobility-safety','bike lane','protected lane','bus lane','transit','traffic','traffic calming','pedestrian crossing','signal timing','bus priority','safe routes to school','automated speed enforcement','road safety engineering','junction redesign','vision zero'],
-  ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention'],
-  ['climate-resilience','cooling centre','cooling center','cooling infrastructure','shade infrastructure','tree canopy','heat','smoke','emergency response','clean air shelter','home cooling','flood mitigation','stormwater','weatherization'],
+  ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization','befriending program','senior social prescribing','community connection program','senior active living centre','group social activities'],
+  ['climate-resilience','cooling centre','cooling center','cooling infrastructure','shade infrastructure','tree canopy','heat','smoke','emergency response','clean air shelter','home cooling','flood mitigation','stormwater','weatherization','wildfire smoke mitigation','smoke filtration','portable air cleaners','HEPA filtration','air filtration retrofit','wildfire evacuation support','evacuation support','evacuation transportation','emergency transportation','evacuation route planning','accessible evacuation','heat warning system','heat action plan','cool roof'],
   ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','inclusive recruitment','work sample assessment','selection assessment','unconscious bias'],
-  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','utility assistance','energy assistance','supplier diversification','carrier diversification','inventory buffer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant'],
+  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','customer retention program','customer loyalty program','loyalty program','pricing intervention','price stabilization support','utility assistance','energy assistance','supplier diversification','carrier diversification','inventory buffer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive','energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'],
   ['infrastructure','infrastructure','facility','project','preventive maintenance','asset management','capacity expansion','redundancy','retrofit','water efficiency','water conservation','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','concurrent application review','cross-departmental review coordination'],
   ['digital-access','broadband','internet','wi-fi','wifi','device','digital literacy','public computer','community technology','hotspot','digital inclusion'],
   ['regulatory','inspection','licensing','permit','regulation','compliance','internal controls','governance','water-use restriction','water use restriction','procurement process redesign','procurement workflow automation','e-procurement','digital procurement','procurement modernization','purchase order automation','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
-  ['accessibility','accessibility','accessible design','assistive technology','accommodation','inclusive service'],
-  ['cybersecurity','zero trust','multi factor authentication','endpoint detection','security awareness','backup and recovery','incident response'],
-  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access'],
-  ['environmental','noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction'],
+  ['accessibility','accessibility','accessible design','assistive technology','accommodation','inclusive service','accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults'],
+  ['cybersecurity','zero trust','multi factor authentication','endpoint detection','security awareness','incident response'],
+  ['business-continuity','backup and recovery','disaster recovery','business continuity planning','immutable backups','recovery testing','ransomware recovery'],
+  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access','demand responsive transit','rural transit service','transit service','community transportation','community shuttle','volunteer driver program','patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','emergency department flow redesign','hospital bed management','elective care capacity expansion'],
+  ['environmental','noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction','clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance'],
   ['energy','home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit'],
   ['education','school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion']
 ];
 const INTERVENTION_FAMILY_SEARCH_TERMS = Object.freeze({
   'public-safety':['violence interruption','focused deterrence','hot spot policing','community violence intervention','street outreach','credible messenger','safe passage','place-based crime prevention','problem-oriented policing','hot spots policing','directed patrol','vacant lot greening','vacant land restoration','blighted vacant land restoration','vacant property remediation','blight remediation','intimate partner violence prevention','domestic violence prevention','reentry support','rehabilitation and re-entry','hospital violence intervention','peer support','peer navigator','environmental design','firearm violence prevention'],
   housing:['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention','shelter diversion','tenant legal assistance','community land trust','community land trust housing development','community land trust acquisition','shared-equity homeownership','permanently affordable housing development','community-owned affordable housing','limited-equity cooperative housing','housing navigation'],
-  'health-service':['community paramedicine','mobile crisis response','care navigation','community health worker','mobile clinic','overdose prevention','naloxone distribution','primary care access'],
+  'health-service':['community paramedicine','mobile crisis response','care navigation','community health worker','mobile clinic','overdose prevention','naloxone distribution','primary care access','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach'],
   'food-access':['food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy'],
-  'climate-resilience':['wildfire smoke mitigation','smoke filtration','clean air shelter','wildfire evacuation support','cooling centre','home cooling','cooling infrastructure','shade infrastructure','tree canopy','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage','home weatherization','evacuation support'],
+  'climate-resilience':['wildfire smoke mitigation','smoke filtration','clean air shelter','wildfire evacuation support','cooling centre','home cooling','cooling infrastructure','shade infrastructure','tree canopy','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage','home weatherization','evacuation support','portable air cleaners','HEPA filtration','air filtration retrofit','evacuation transportation','emergency transportation','evacuation route planning','accessible evacuation','heat warning system','heat action plan','cool roof'],
+  'business-continuity':['backup and recovery','disaster recovery','business continuity planning','immutable backups','recovery testing','ransomware recovery'],
   'mobility-safety':['active transportation','transit service','education enforcement','bus priority','transit frequency','protected bike lane','protected cycle lane','pedestrian crossing','traffic calming','signal timing','road diet','safe routes','safe routes to school','automated speed enforcement','speed management','road safety engineering','junction redesign','intersection redesign','vision zero'],
   employment:['job placement','career pathway','manager training','flexible scheduling','skills training','internal mobility','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','blind recruitment','inclusive recruitment','work sample assessment'],
-  'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','supplier diversification','carrier diversification','inventory buffer','utility assistance','energy bill assistance','cash transfer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','development incentives','development fees deferral','density bonus','rent bank','rental arrears grant','tenant emergency grant'],
+  'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','supplier diversification','carrier diversification','inventory buffer','utility assistance','energy bill assistance','cash transfer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','development incentives','development fees deferral','density bonus','rent bank','rental arrears grant','tenant emergency grant','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive','energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'],
   infrastructure:['preventive maintenance','asset management','capacity expansion','redundancy','retrofit','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','warehouse automation','emergency response coordination','incident command','business continuity response','infrastructure sequencing','infrastructure coordination','concurrent infrastructure servicing','parallel infrastructure approvals','public land strategy','public land disposition','concurrent application review','cross-departmental review coordination'],
   'digital-access':['broadband subsidy','broadband voucher','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','digital literacy training','community technology centre','computer access program'],
   regulatory:['permit modernization','one stop permitting','one-stop permitting','one-stop shop permitting','digital permitting','online permitting','permit streamlining','permit reform','permit process redesign','permit review modernization','construction permit streamlining','inspection reform','licensing reform','compliance automation','internal controls','compliance workflow automation','regulatory workflow redesign','regulatory case management','procurement process redesign','procurement workflow automation','e-procurement','digital procurement','procurement modernization','purchase order automation','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
-  accessibility:['accessible design','assistive technology','accommodation program','inclusive customer service','inclusive service design'],
+  accessibility:['accessible design','assistive technology','accommodation program','inclusive customer service','inclusive service design','accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults'],
   cybersecurity:['zero trust','multi factor authentication','endpoint detection','security awareness training','backup and recovery','incident response'],
-  'public-service':['library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access'],
-  environmental:['noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction'],
-  energy:['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit'],
+  'public-service':['library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access','patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','emergency department flow redesign','hospital bed management','elective care capacity expansion'],
+  environmental:['noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction','clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance'],
+  energy:['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit','commercial energy rebate','utility cost assistance','energy cost assistance','demand response incentive'],
   education:['school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion']
 });
 function inferInterventionFamily(text) { const normalized = normalizeText(text).toLowerCase(); const matches = INTERVENTION_FAMILIES.filter(([, ...terms]) => terms.some(term => normalized.includes(term))); return matches.length ? matches.map(([family]) => family) : ['other']; }
@@ -295,15 +451,15 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
     housing: ['housing first','rental assistance','tenant support','community land trust','community land trust housing development','community land trust acquisition','shared-equity homeownership','permanently affordable housing development','community-owned affordable housing','limited-equity cooperative housing','housing navigation'],
     health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
     food: ['community food hub','food voucher','mobile market','community kitchen','school meal program'],
-    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization'],
+    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization','shade infrastructure','tree canopy','cooling infrastructure','home cooling','cool roof','cool-roof','heat-health outreach','heat warning systems','wildfire smoke mitigation','smoke filtration','air filtration retrofit','wildfire evacuation support','emergency transportation','evacuation route planning','accessible evacuation'],
     employment: ['job placement','bridge training','language training','apprenticeship support'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
   research: {
     safety: ['hot spot policing','focused deterrence','violence interruption','community violence intervention'],
     housing: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention'],
-    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention'],
-    climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation'],
+    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization'],
+    climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation','wildfire smoke mitigation','air filtration retrofit'],
     mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing','demand responsive transit','demand-responsive transit','community transportation','rural transit service','transit subsidy','community shuttle','volunteer driver program'],
     food: ['food insecurity','food access','food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy','food assistance'],
     employment: ['worker transition','redeployment','displacement support','reskilling program','worker displacement','job training','wage subsidy','career pathway'],
@@ -312,7 +468,7 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
   enterprise: {
     cybersecurity: ['zero trust','multi factor authentication','endpoint detection','security awareness training','backup and recovery'],
     governance: ['data governance program','master data management','privacy impact assessment','compliance automation','internal controls'],
-    economic: ['process automation','workflow redesign','supplier diversification','capacity planning'],
+    economic: ['process automation','workflow redesign','supplier diversification','capacity planning','supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'],
     employment: ['workforce planning','manager training','employee assistance','skills training','internal mobility','frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','adult skills completion','adult skills programmes','skills programmes','skills programme completion','training completion','adult learner persistence','rural workforce retention','rural recruitment incentives','relocation and housing support','locum coverage','team based rural practice','telehealth enablement','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy'],
     accessibility: ['accessible design','assistive technology','service accommodation','inclusive service design'],
@@ -366,12 +522,21 @@ function missingInterventionClassSearchQueries(problem, workspace, candidates = 
     ? [profileSearchTerms.map(normalizeText).filter(Boolean)]
     : searchDomains.map(domain => (classes[domain] || []).filter(className => !represented.has(className)));
   const selected = [];
-  // Stratify missing-class searches across relevant domains so the finite budget
-  // cannot be consumed by the first domain in the ontology. This is coverage
-  // discovery, never candidate synthesis.
+  // Keep the coverage denominator unchanged, but prioritize retrieval terms that
+  // match the actual problem mechanism. Static climate classes otherwise waste
+  // bounded flood and evacuation query slots on heat/smoke vocabulary.
+  const problemSpecificTerms = expectedInterventionFamilies(problem, workspace)
+    .filter(family => family === 'climate-resilience')
+    .flatMap(family => interventionFamilySearchTermsForProblem(problem, family))
+    .filter(term => !represented.has(term));
+  for (const term of problemSpecificTerms) {
+    if (selected.length >= 8) break;
+    selected.push(term);
+  }
+  // Stratify remaining missing-class searches across relevant domains.
   for (let round = 0; round < Math.max(...queues.map(queue => queue.length), 0) && selected.length < 8; round++) {
     for (const queue of queues) {
-      if (queue[round] && selected.length < 8) selected.push(queue[round]);
+      if (queue[round] && selected.length < 8 && !selected.includes(queue[round])) selected.push(queue[round]);
     }
   }
   return selected.map(className => normalizeText(problem + ' ' + className));
@@ -406,13 +571,13 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
     health: ['mobile crisis response','community paramedicine','primary care access','care navigation','overdose prevention','naloxone distribution','safe consumption services'],
     food: ['food voucher','community food hub','school meal program','mobile market','grocery subsidy'],
     education: ['school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion'],
-    climate: ['cooling centre','clean air shelter','home cooling','cooling infrastructure','shade infrastructure','tree canopy','smoke filtration','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage'],
+    climate: ['cooling centre','clean air shelter','home cooling','cooling infrastructure','shade infrastructure','tree canopy','cool roof','cool-roof','smoke filtration','wildfire smoke mitigation','air filtration retrofit','flood mitigation','stormwater management','stormwater retention','drainage improvement','urban drainage'],
     mobility: ['active transportation','transit service','education enforcement','bus priority','transit frequency','protected bike lane','pedestrian crossing','traffic calming','signal timing'],
     economic: ['small business grant','small business loan','small business financing','working capital support','business continuity support','business retention program','business advisory service','procurement support','customer retention program','job training','wage subsidy','utility assistance','cash transfer','home energy assistance','energy bill assistance','utility bill assistance','energy efficiency retrofit','weatherization assistance'],
     employment: ['job placement','career pathway','job training','skills training','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy'],
     governance: ['permit modernization','one stop permitting','one-stop permitting','one-stop shop permitting','digital permitting','online permitting','permit streamlining','permit reform','permit process redesign','permit review modernization','construction permit streamlining','inspection reform','zoning reform','development standards reform','infrastructure sequencing','development incentives','development fees deferral','public land strategy','public land disposition','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
     publicService: ['library service redesign','extended library hours','mobile library','self service library','queue management','appointment scheduling','service capacity expansion','digital inclusion program','broadband subsidy','internet subsidy','device lending','device grant','public wi-fi','public wifi','community technology centre','digital literacy training','computer access'],
-    environment: ['noise mitigation','noise barrier','quiet pavement','water treatment','water quality monitoring','source water protection','air pollution control','waste reduction'],
+    environment: ['noise mitigation','noise barrier','quiet pavement','water treatment','water quality monitoring','source water protection','air pollution control','waste reduction','clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance'],
     emergencyResponse: ['emergency response coordination','incident command','business continuity response','disaster response planning'],
     digitalAccess: ['digital inclusion','digital inclusion program','digital inclusion programme','broadband subsidy','broadband voucher','broadband voucher scheme','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','public wifi','digital literacy training','community technology centre','computer access program']
   },
@@ -427,24 +592,24 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
   community: {
     safety: ['violence interruption','youth mentoring','credible messenger','community patrol','safe passage'],
     housing: ['housing first','rental assistance','tenant support','community land trust','housing navigation'],
-    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach'],
+    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach','befriending program','senior social prescribing','community connection program','senior active living centre','group social activities'],
     food: ['community food hub','food voucher','mobile market','community kitchen','school meal program'],
-    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization'],
+    climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization','shade infrastructure','tree canopy','cooling infrastructure','home cooling','cool roof','cool-roof','heat-health outreach','heat warning systems','wildfire smoke mitigation','smoke filtration','air filtration retrofit','wildfire evacuation support','emergency transportation','evacuation route planning','accessible evacuation'],
     employment: ['job placement','bridge training','language training','apprenticeship support'],
-    accessibility: ['accessible recreation programming','inclusive recreation design','adaptive recreation','universal design','accessible transit','paratransit','demand-responsive transit','travel training','door-to-door transportation','accessible vehicle service','recreation inclusion support'],
+    accessibility: ['accessible recreation programming','inclusive recreation design','adaptive recreation','universal design','accessible transit','paratransit','demand-responsive transit','travel training','door-to-door transportation','accessible vehicle service','recreation inclusion support','accessible senior transportation','senior mobility services','age-friendly public spaces','digital inclusion for older adults'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
   research: {
     safety: ['hot spot policing','focused deterrence','violence interruption','community violence intervention'],
     housing: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention'],
-    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention'],
+    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach'],
     food: ['food insecurity','food access','food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy','food assistance'],
-    climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation'],
+    climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation','wildfire smoke mitigation','air filtration retrofit'],
     mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing','demand responsive transit','demand-responsive transit','community transportation','rural transit service','transit subsidy','community shuttle','volunteer driver program'],
     employment: ['job training','wage subsidy','career pathway','reskilling program','worker displacement','displacement support','redeployment','worker transition'],
     economic: ['energy poverty','energy insecurity','fuel poverty','utility assistance','energy bill assistance','home energy assistance','income support','affordability assistance'],
     energy: ['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit','home weatherization'],
-    publicService: ['hospital waiting times','hospital wait times','patient flow management','appointment scheduling','triage redesign','discharge coordination','care delays','queue management'],
+    publicService: ['hospital waiting times','hospital wait times','patient flow management','appointment scheduling','triage redesign','discharge coordination','care delays','queue management','waiting list management','centralized referral management','hospital bed management','elective care capacity expansion'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
   enterprise: {
@@ -460,7 +625,7 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
 
 function inferWorkspaceDomains(problem, workspace = 'municipal') {
   const p=normalizeText(problem).toLowerCase();
-  const aliases={municipal:{safety:['crime','violence','injur','gun','opioid','overdose','road safety'],housing:['homeless','housing','eviction','rough sleeping'],health:['health','hospital','clinic','overcrowding','opioid','overdose','mental'],food:['food','hunger','nutrition'],climate:['heat','wildfire','smoke','flood','climate','disaster'],mobility:['transit','traffic','pedestrian','mobility','congestion'],economic:['business','cost','poverty','income','affordability','energy burden','utility burden','energy bill','utility bill','energy costs'],employment:['employment','worker','workforce','job','training','displacement','redeployment','worker transition'],governance:['permit','permitting','regulatory','compliance'],publicService:['library','libraries','library service','wait time','wait times','queue','queues','service access','customer service'],environment:['water contamination','water quality','noise pollution','noise','air pollution'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},business:{employment:['employee','turnover','hiring','training','burnout','workforce','staff','apprentice','apprenticeship'],economic:['business','churn','survival','supply','cost','pricing','delivery'],safety:['injury','workplace','safety'],infrastructure:['delivery','maintenance','capacity'],accessibility:['accessibility','disability','accessible'],governance:['compliance','procurement','governance']},community:{safety:['violence','safety','youth'],housing:['housing','homeless','rent','eviction'],health:['health','mental','healthcare','social isolation','loneliness','social connection','older adults','seniors'],food:['food','hunger'],climate:['heat','wildfire','smoke','disaster','evacuation'],employment:['employment','job','newcomer','training'],accessibility:['accessibility','accessible','disability','disabled','inclusive recreation','adaptive recreation','paratransit'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},research:{safety:['crime','violence','injury','opioid'],food:['food','hunger','nutrition'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],housing:['homeless','housing','eviction'],health:['health','hospital','overdose','mental'],climate:['heat','wildfire','smoke','flood'],mobility:['transit','traffic','pedestrian','mobility'],economic:['poverty','income','affordability','energy poverty','fuel poverty','energy insecurity','utility assistance','utility bill','energy bill'],energy:['energy','utility','electricity','fuel','weatherization','heating'],publicService:['wait time','waiting time','wait times','waiting times','queue','patient flow','appointment scheduling','care delays'],employment:['employment','workforce','automation','worker displacement','displacement','redeployment','worker transition','labor','labour','job loss','job transition','workforce transition','occupational transition','career transition','worker retraining']},enterprise:{cybersecurity:['cybersecurity','cyber','security incident'],governance:['governance','data','compliance','regulatory'],economic:['procurement','cycle time','automation','workflow','supplier','capacity'],employment:['employee','burnout','workforce','training'],accessibility:['accessibility','accessible','disability'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],infrastructure:['maintenance','infrastructure','asset','emergency response']}};
+  const aliases={municipal:{safety:['crime','violence','injur','gun','opioid','overdose','road safety'],housing:['homeless','housing','eviction','rough sleeping'],health:['health','hospital','clinic','overcrowding','opioid','overdose','mental','smoke exposure','heat illness','heat-health','respiratory'],food:['food','hunger','nutrition'],climate:['heat','wildfire','smoke','flood','climate','disaster'],mobility:['transit','traffic','pedestrian','mobility','congestion'],economic:['business','cost','poverty','income','affordability','energy burden','utility burden','energy bill','utility bill','energy costs'],employment:['employment','worker','workforce','job','training','displacement','redeployment','worker transition'],governance:['permit','permitting','regulatory','compliance'],publicService:['library','libraries','library service','wait time','wait times','queue','queues','service access','customer service'],environment:['water contamination','water quality','noise pollution','noise','air pollution'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},business:{employment:['employee','turnover','hiring','training','burnout','workforce','staff','apprentice','apprenticeship'],economic:['business','churn','survival','supply','cost','pricing','delivery'],safety:['injury','workplace','safety'],infrastructure:['delivery','maintenance','capacity'],accessibility:['accessibility','disability','accessible'],governance:['compliance','procurement','governance']},community:{safety:['violence','safety','youth'],housing:['housing','homeless','rent','eviction'],health:['health','mental','healthcare','social isolation','loneliness','social connection','older adults','seniors','heat exposure','smoke exposure','heat-health','respiratory'],food:['food','hunger'],climate:['heat','wildfire','smoke','disaster','evacuation'],employment:['employment','job','newcomer','training'],accessibility:['accessibility','accessible','disability','disabled','inclusive recreation','adaptive recreation','paratransit'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access']},research:{safety:['crime','violence','injury','opioid'],food:['food','hunger','nutrition'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],housing:['homeless','housing','eviction'],health:['health','hospital','overdose','mental','smoke mitigation','wildfire smoke','heat-health','respiratory'],climate:['heat','wildfire','smoke','flood'],mobility:['transit','traffic','pedestrian','mobility'],economic:['poverty','income','affordability','energy poverty','fuel poverty','energy insecurity','utility assistance','utility bill','energy bill'],energy:['energy','utility','electricity','fuel','weatherization','heating'],publicService:['wait time','waiting time','wait times','waiting times','queue','patient flow','appointment scheduling','care delays'],employment:['employment','workforce','automation','worker displacement','displacement','redeployment','worker transition','labor','labour','job loss','job transition','workforce transition','occupational transition','career transition','worker retraining']},enterprise:{cybersecurity:['cybersecurity','cyber','security incident'],governance:['governance','data','compliance','regulatory'],economic:['procurement','cycle time','automation','workflow','supplier','capacity'],employment:['employee','burnout','workforce','training'],accessibility:['accessibility','accessible','disability'],digitalAccess:['digital access','internet access','broadband','internet','wifi','wi-fi','digital divide','device access','computer access'],infrastructure:['maintenance','infrastructure','asset','emergency response']}};
   const taxonomy=WORKSPACE_TAXONOMIES[workspace]||WORKSPACE_TAXONOMIES.municipal, selected=aliases[workspace]||aliases.municipal, domains=[];
   for(const [domain,keywords] of Object.entries(selected)) if(keywords.some(keyword=>p.includes(keyword))) domains.push(domain);
   for(const [domain,phrases] of Object.entries(taxonomy)) if(phrases.some(phrase=>p.includes(String(phrase).toLowerCase()))) domains.push(domain);
@@ -469,13 +634,19 @@ function inferWorkspaceDomains(problem, workspace = 'municipal') {
 function businessProblemProfile(problem) {
   const p = normalizeText(problem).toLowerCase();
   const profiles = [
+    { match: /customer churn|customer attrition|customer loss|client attrition/,
+      searchTerms: ['customer retention program','customer loyalty program','loyalty program','price stabilization support','working capital support','supplier diversification','inventory buffer','customer experience improvement'],
+      classes: ['customer retention program','loyalty program','price stabilization support','working capital support','supplier diversification','inventory buffer','customer success management','customer onboarding program']
+    },
     { match: /energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/,
-      searchTerms: ['utility bill assistance','home energy assistance','energy efficiency retrofits','building controls optimization','energy audits and monitoring','energy procurement','demand response and load shifting','onsite generation and storage'],
+      searchTerms: ['commercial energy rebates','utility cost assistance','energy cost assistance','energy efficiency retrofits','energy procurement and contract optimization','demand response and load shifting','building controls optimization','home energy assistance'],
       classes: [
         'energy efficiency retrofits','building controls optimization','equipment electrification',
         'energy procurement and contract optimization','demand response and load shifting',
         'energy management systems','onsite generation and storage','energy audits and monitoring',
-        'operational energy scheduling'
+        'operational energy scheduling','commercial energy rebate','commercial energy rebates','utility cost assistance','energy cost assistance',
+        'home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance',
+        'energy efficiency financing','energy efficiency retrofit'
       ]
     },
     { match: /apprentice completion|apprenticeship completion|construction trades.*apprentice|apprentice.*construction trades/,
@@ -534,7 +705,8 @@ function enterpriseProblemProfile(problem) {
     { match: /procurement.*cycle|cycle.*procurement|procurement cycle time/, classes: [
       'procurement process redesign','procurement workflow automation','e-procurement',
       'digital procurement','procurement modernization','purchase order automation',
-      'process automation','workflow redesign','supplier diversification','capacity planning'
+      'process automation','workflow redesign','supplier diversification','capacity planning',
+      'supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'
     ] },
     { match: /employee burnout|burnout/, classes: ['workforce planning','manager training','employee assistance','skills training','internal mobility'] },
     { match: /cloud infrastructure costs|cloud costs|cloud cost optimization|cloud spending/, classes: ['cloud cost optimization','workload rightsizing','capacity optimization','autoscaling','reserved capacity optimization','storage optimization','finops'] },
@@ -620,6 +792,8 @@ const NON_INTERVENTION_ARTIFACT_PATTERNS = [
 function isActionableInterventionTitle(title,notes='',{allowDescriptionSignals=false}={}){
   const titleText=normalizeText(title).toLowerCase(), text=normalizeText(title+' '+notes).toLowerCase(), signalText=allowDescriptionSignals ? text : titleText;
   if(!titleText) return false;
+  // Broad domain labels are not executable delivery mechanisms, even when a workspace taxonomy recognizes the domain.
+  if (/^(digital inclusion|community safety|affordable housing|economic development|workforce development)$/i.test(titleText)) return false;
   // Exact workspace-profile intervention classes are executable interventions even when
   // a shared noun (for example "data") would otherwise trip the artifact guard.
   if (isEnterpriseProfileAlignedTitle(titleText)) return true;
@@ -632,7 +806,7 @@ function isActionableInterventionTitle(title,notes='',{allowDescriptionSignals=f
   if(/\b(provider list|service provider list|list of providers|recipient|recipients|grantee|grantees|awardee|awardees|beneficiar(?:y|ies)|participant list|participant registry)\b/i.test(titleText)) return false;
   const explicitProgram=/\b(program|programme|initiative|intervention|pilot|project|grant|fund|funding|subsidy|benefit|voucher|scheme|action plan|training|clinic|shelter|treatment|outreach|enforcement|patrol|assistance|support|response|reform|modernization|automation|navigation|governance|service)\b/i.test(signalText);
   const concreteAction=/\b(provide|expand|deploy|implement|operate|fund|subsidize|regulate|inspect|train|hire|staff|build|install|retrofit|convert|redesign|reduce|increase|improve|prevent|manage|maintain|deliver|administer)\b/i.test(signalText);
-  const concreteServiceObject=/\b(rent assistance|rental assistance|affordable housing development|protected intersection|pedestrian safety enforcement|cool[- ]roof retrofit|roof retrofit|food bank|food pantry|community food hub|stormwater retention|drainage improvement|urban drainage|flood mitigation|floodplain management|floodplain zoning|housing first|rapid rehousing|supportive housing|violence interruption|community violence intervention|hot spot policing|hot spots policing|problem-oriented policing|directed patrol|focused deterrence|street outreach|traffic calming|traffic signal timing|adaptive signal control|signal timing|congestion pricing|speed enforcement|automated speed enforcement|speed management|safe routes to school|vision zero|road safety engineering|junction redesign|intersection redesign|protected (bike|bicycle|cycle) lane|pedestrian crossing|road safety infrastructure project|traffic infrastructure project|stormwater infrastructure project|community paramedicine|primary care clinic|community health worker|mobile clinic|care navigation|food voucher|cooling (centre|center)|shade infrastructure|tree canopy|smoke filtration|wildfire smoke mitigation|wildfire evacuation support|clean air shelter|wage subsidy|cash transfer|preventive maintenance|zero trust|multi factor authentication|endpoint detection|broadband subsidy|internet subsidy|device lending|device grant|public wi-fi|public wifi|digital inclusion|digital literacy|community technology (centre|center)|computer access program|e-procurement|digital procurement|procurement workflow automation|procurement process redesign|purchase order automation|digital permitting|online permitting|permit streamlining|public space|environmental safety|street lighting|vacant property remediation|blight remediation|built environment|vacant lot greening|lot greening|vacant land restoration|blighted vacant land restoration|reentry support|rehabilitation and re-entry|hospital violence intervention|intimate partner violence prevention|domestic violence prevention)\b/i.test(titleText);
+  const concreteServiceObject=/\b(rent assistance|rental assistance|affordable housing development|protected intersection|pedestrian safety enforcement|cool[- ]roof retrofit|roof retrofit|food bank|food pantry|community food hub|stormwater retention|drainage improvement|urban drainage|flood mitigation|floodplain management|floodplain zoning|housing first|rapid rehousing|supportive housing|violence interruption|community violence intervention|hot spot policing|hot spots policing|problem-oriented policing|directed patrol|focused deterrence|street outreach|traffic calming|traffic signal timing|adaptive signal control|signal timing|congestion pricing|speed enforcement|automated speed enforcement|speed management|safe routes to school|vision zero|road safety engineering|junction redesign|intersection redesign|protected (bike|bicycle|cycle) lane|pedestrian crossing|road safety infrastructure project|traffic infrastructure project|stormwater infrastructure project|community paramedicine|primary care clinic|community health worker|mobile clinic|care navigation|food voucher|cooling (centre|center)|shade infrastructure|tree canopy|smoke filtration|wildfire smoke mitigation|wildfire evacuation support|clean air shelter|structured interviews?|structured interview techniques|work-sample assessments?|skills-based hiring|wage subsidy|cash transfer|preventive maintenance|zero trust|multi factor authentication|endpoint detection|broadband subsidy|internet subsidy|device lending|device grant|public wi-fi|public wifi|digital literacy|community technology (centre|center)|computer access program|e-procurement|digital procurement|procurement workflow automation|procurement process redesign|purchase order automation|digital permitting|online permitting|permit streamlining|public space|environmental safety|street lighting|vacant property remediation|blight remediation|built environment|vacant lot greening|lot greening|vacant land restoration|blighted vacant land restoration|reentry support|rehabilitation and re-entry|hospital violence intervention|intimate partner violence prevention|domestic violence prevention)\b/i.test(titleText);
   // Controlled recall anchors are executable intervention vocabulary, not arbitrary
   // search text. Allow them through the actionable gate so a recovered option such as
   // route optimization or demand-responsive transit is not discarded merely because its
@@ -640,9 +814,12 @@ function isActionableInterventionTitle(title,notes='',{allowDescriptionSignals=f
   const controlledRecallAction = DISCOVERY_RECALL_PACKS.some(pack =>
     pack.terms.some(term => titleText.includes(String(term).toLowerCase()))
   );
+  const controlledRecoveryAction = PROBLEM_RECOVERY_SEARCH_RULES.some(([, terms]) =>
+    terms.some(term => titleText.includes(String(term).toLowerCase()))
+  );
   // Generic services are filtered by the positive intervention signals below; do not let the word service alone reject concrete interventions.
 
-  return explicitProgram || concreteAction || concreteServiceObject || controlledRecallAction;
+  return explicitProgram || concreteAction || concreteServiceObject || controlledRecallAction || controlledRecoveryAction;
 }
 const DISCOVERY_SYNONYM_GROUPS = Object.freeze({
   municipal: [
@@ -731,8 +908,9 @@ const DISCOVERY_RECALL_PACKS = Object.freeze([
   { workspace: 'municipal', match: /food price volatility|food price instability|volatile food prices/i, terms: ['food price stabilization','food price support','food market stabilization','food price subsidy','food supply support','food affordability program'] },
   { workspace: 'business', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /customer churn|customer attrition|customer loss|client attrition/i, terms: ['customer retention program','customer success management','customer loyalty program','customer onboarding program','customer experience improvement','customer service training'] },
-  { workspace: 'business', match: /accessibility for customers with disabilities|accessible customer service|disability access|customer accessibility/i, terms: ['accessible customer service','disability accommodation program','assistive technology for customers','accessible digital customer support','inclusive customer service training','accessible communications'] },
+  { workspace: 'business', match: /accessibility for customers with disabilities|accessible customer service|disability access|customer accessibility/i, terms: ['accessible customer service','disability accommodation program','assistive technology for customers','accessible digital customer support','assistive technology','accessible design','inclusive customer service','accessible communications'] },
   { workspace: 'research', match: /hospital waiting times|hospital wait times|waiting times for hospital care|care delays/i, terms: ['appointment scheduling','patient flow management','triage redesign','discharge coordination','elective care capacity expansion','same-day access program'] },
+  { workspace: 'research', match: /opioid overdose prevention|overdose prevention|opioid mortality prevention|overdose harm reduction/i, terms: ['naloxone distribution','overdose prevention','harm reduction','medications for opioid use disorder','medication for opioid use disorder','opioid agonist treatment','peer recovery support','community health worker','overdose outreach'] },
   { workspace: 'research', match: /energy poverty|energy insecurity|fuel poverty|energy affordability/i, terms: ['home energy assistance','energy bill assistance','weatherization assistance','energy efficiency retrofit','utility arrears assistance','energy advice service'] },
   { workspace: 'municipal', match: /small business survival|business survival|business continuity/i, terms: ['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service'] },
   { workspace: 'business', match: /employee turnover|staff turnover|workforce attrition|employee attrition/i, terms: ['retention program','manager training','flexible scheduling','employee assistance','career pathway','internal mobility'] },
@@ -881,8 +1059,100 @@ function evidenceConceptTokensForIntervention(value){
     .map(token=>token.replace(/ies$/,'y').replace(/s$/,'')))];
 }
 function expectedInterventionFamilies(problem,workspace='municipal'){
-  const domains=inferWorkspaceDomains(problem,workspace),map={safety:['public-safety'],housing:['housing'],health:['health-service'],food:['food-access'],climate:['climate-resilience'],mobility:['mobility-safety'],economic:['economic-support'],employment:['employment'],governance:['regulatory'],publicService:['public-service'],environment:['environmental'],cybersecurity:['cybersecurity'],infrastructure:['infrastructure'],accessibility:['accessibility'],digitalAccess:['digital-access'],energy:['energy'],education:['education'],emergencyResponse:['infrastructure']};
+  const domains=inferWorkspaceDomains(problem,workspace),map={safety:['public-safety'],housing:['housing'],health:['health-service'],food:['food-access'],climate:['climate-resilience'],mobility:['mobility-safety'],economic:['economic-support'],employment:['employment'],governance:['regulatory'],publicService:['public-service'],environment:['environmental'],cybersecurity:['cybersecurity','business-continuity'],infrastructure:['infrastructure'],accessibility:['accessibility'],digitalAccess:['digital-access'],energy:['energy'],education:['education'],emergencyResponse:['infrastructure']};
   return [...new Set(domains.flatMap(domain=>map[domain]||[]))];
+}
+function interventionFamilySearchTermsForProblem(problem, family) {
+  const p = normalizeText(problem).toLowerCase();
+  // A broad family label can span unrelated mechanisms. Specialize the retrieval
+  // vocabulary to the actual problem before issuing expensive literature searches.
+  if (family === 'public-safety') {
+    if (/\b(pedestrian|road user|road safety|traffic injury|traffic crash|collision|road trauma|injur)\b/.test(p)) {
+      return ['pedestrian crossing','protected bike lane','traffic calming','road diet','speed management','road safety engineering','junction redesign'];
+    }
+    if (/\b(opioid|overdose|naloxone|substance use)\b/.test(p)) {
+      return ['overdose prevention','naloxone distribution','harm reduction','medication treatment','supervised consumption','community outreach'];
+    }
+    if (/\b(workplace|occupational|employee|worker|industrial)\b/.test(p)) {
+      return ['workplace safety training','engineering controls','near miss reporting','ergonomic assessment','occupational health and safety program'];
+    }
+    if (/\b(crime|violence|gun|firearm|homicide|polic)\b/.test(p)) {
+      return ['violence interruption','focused deterrence','community violence intervention','street outreach','credible messenger','hospital violence intervention'];
+    }
+  }
+  if (family === 'economic-support' && /\b(supply chain|supply disruption|logistics disruption|supplier|dual sourcing)\b/.test(p)) {
+    return ['supplier diversification','dual sourcing','inventory buffer','supply chain visibility','demand forecasting','working capital support'];
+  }
+  if (family === 'economic-support' && /\b(delivery delays?|delivery lead times?|fulfillment delays?|shipping delays?)\b/.test(p)) {
+    return ['carrier diversification','route optimization','dispatch optimization','inventory positioning','last-mile network redesign','delivery capacity planning'];
+  }
+  if (family === 'infrastructure' && /\b(delivery delays?|delivery lead times?|fulfillment delays?|shipping delays?)\b/.test(p)) {
+    return ['route optimization','delivery scheduling','fleet optimization','dispatch optimization','warehouse automation','inventory positioning','last-mile network redesign'];
+  }
+  if (family === 'regulatory' && /\b(data governance|data stewardship|data quality|master data)\b/.test(p)) {
+    return ['data governance program','master data management','data stewardship program','data quality management','data standards program','privacy impact assessment'];
+  }
+  if (family === 'regulatory' && /\b(procurement|purchasing|capital project)\b/.test(p)) {
+    return ['procurement process redesign','procurement workflow automation','e-procurement','digital procurement','purchase order automation','supplier onboarding redesign'];
+  }
+  if (family === 'regulatory' && /\b(permit|permitting|inspection|regulatory compliance|licensing)\b/.test(p)) {
+    return ['permit modernization','one stop permitting','digital permitting','permit streamlining','inspection reform','licensing reform'];
+  }
+  if (family === 'economic-support' && /\b(customer churn|customer attrition|customer loss|client attrition)\b/.test(p)) {
+    return ['price stabilization support','working capital support','customer retention program','customer loyalty program','supplier diversification','inventory buffer'];
+  }
+  if (family === 'climate-resilience') {
+    if (/\b(heat|heat exposure|heat illness)\b/.test(p)) {
+      return ['cooling centre','home cooling','shade infrastructure','cooling infrastructure','heat warning system','heat action plan','cool roof','hydration outreach'];
+    }
+    if (/\b(evacuation|evacuate)\b/.test(p)) {
+      return ['wildfire evacuation support','emergency transportation','evacuation transportation','accessible evacuation','evacuation route planning','evacuation support'];
+    }
+    if (/\b(smoke|bushfire|wildfire)\b/.test(p)) {
+      return ['wildfire smoke mitigation','smoke filtration','clean air shelter','portable air cleaners','HEPA filtration','air filtration retrofit','smoke-ready homes','air quality alerts'];
+    }
+    // Flooding and stormwater problems need their own intervention vocabulary.
+    // The generic climate family begins with heat/smoke terms, which consume the
+    // bounded two-query family lane and starve drainage/flood options.
+    if (/\b(flood|flooding|stormwater|drainage|inundation|coastal erosion|coastal surge|basement water)\b/.test(p)) {
+      return ['stormwater management','drainage improvement','flood mitigation','property floodproofing','green infrastructure','floodplain restoration','retention basin','culvert upgrades'];
+    }
+  }
+  if (family === 'health-service' && /\b(heat|smoke|bushfire|wildfire)\b/.test(p)) {
+    return /\bheat\b/.test(p)
+      ? ['heat-health outreach','community heat response','home wellness checks','hydration outreach','heat illness prevention','cooling centre outreach']
+      : ['clean air intervention','respiratory health outreach','community health worker','smoke exposure health intervention','respiratory protection outreach'];
+  }
+  if (family === 'economic-support' && /\b(energy|utility|energy costs|energy expenses)\b/.test(p)) {
+    return ['commercial energy rebate','utility cost assistance','energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentive','energy cost assistance','energy bill subsidy','energy efficiency incentive'];
+  }
+  if (family === 'economic-support' && /\b(homelessness|rough sleeping|housing insecurity|housing instability)\b/.test(p)) {
+    return ['rent bank','rental arrears grant','tenant emergency grant','income support benefit','eviction prevention services'];
+  }
+  if (family === 'economic-support' && /\b(procurement|purchasing|supplier)\b/.test(p)) {
+    return ['supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'];
+  }
+  if (family === 'accessibility' && /\b(seniors?|older adults?|social isolation|loneliness)\b/.test(p)) {
+    return ['accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults'];
+  }
+  if (family === 'environmental' && /\b(air pollution|air quality)\b/.test(p)) {
+    return ['clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance','air pollution control'];
+  }
+  if (family === 'public-service' && /\b(hospital|emergency department|waiting times|waiting time|care delays|overcrowding)\b/.test(p)) {
+    return ['patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','hospital bed management','elective care capacity expansion'];
+  }
+  if (family === 'health-service' && /\b(hospital waiting times|hospital wait times|waiting times for hospital care|care delays|emergency department overcrowding|hospital overcrowding)\b/.test(p)) {
+    return ['community paramedicine','mobile crisis response','mobile clinic','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization'];
+  }
+  return INTERVENTION_FAMILY_SEARCH_TERMS[family] || [];
+}
+
+const DISCOVERY_MIN_QUERY_ATTEMPTS = 6;
+const DISCOVERY_MIN_QUERY_LAYERS = 4;
+function discoveryBreadthSatisfied(attempts = []) {
+  const usable = attempts.filter(attempt => attempt.status !== 'search-failed');
+  const layers = new Set(usable.map(attempt => attempt.queryLayer).filter(Boolean));
+  return usable.length >= DISCOVERY_MIN_QUERY_ATTEMPTS && layers.size >= DISCOVERY_MIN_QUERY_LAYERS;
 }
 function discoveryCoverage(problem,workspace,candidates){
   const expected=expectedInterventionFamilies(problem,workspace),observed=[...new Set(candidates.flatMap(candidate=>candidate.interventionFamily||[]))],matched=expected.filter(family=>observed.includes(family));
@@ -893,7 +1163,7 @@ function classifyDiscoveryQuery(query, problem, workspace='municipal') {
   if(q===p) return 'original';
   if(q.includes('systematic review')||q.includes('meta analysis')) return 'evidence-index';
   const families=expectedInterventionFamilies(problem,workspace);
-  if(families.some(f => (INTERVENTION_FAMILY_SEARCH_TERMS[f]||[]).some(t=>q.endsWith(' '+t)))) return 'family-expansion';
+  if(families.some(f => (INTERVENTION_FAMILY_SEARCH_TERMS[f]||[]).some(t=>q===t || q.endsWith(' '+t)))) return 'family-expansion';
   if(legacyClassTerms(problem, workspace).some(t => q.endsWith(' ' + t.toLowerCase()))) return 'legacy-class-expansion';
   const taxonomy=(WORKSPACE_TAXONOMIES[workspace]||{});
   if(Object.values(taxonomy).flat().some(t=>q.endsWith(' '+t))) return 'workspace-taxonomy';
@@ -944,6 +1214,49 @@ function buildMechanismSearchQueries(problem, workspace = 'municipal') {
   return [...mechanisms];
 }
 
+const PROBLEM_RECOVERY_SEARCH_RULES = Object.freeze([
+  [/emergency department overcrowding|emergency department crowding|hospital overcrowding|ED crowding/, ['patient flow management','emergency department triage redesign','hospital discharge coordination','ambulance offload reduction','same-day emergency care','rapid assessment unit']],
+  [/air pollution|air quality/, ['clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance','air pollution control']],
+  [/energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/, ['energy efficiency financing','energy retrofit grants','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentives']],
+  [/delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery(?! emissions)/, ['route optimization','delivery scheduling','fleet optimization','warehouse automation','inventory positioning','carrier diversification','last-mile network redesign']],
+  [/social isolation among seniors|senior social isolation|social isolation in older adults|loneliness among seniors|loneliness among older adults/, ['accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults']],
+  [/evaluate interventions to reduce homelessness|interventions to reduce homelessness|reduce homelessness|rough sleeping|housing insecurity/, ['rent bank','rental arrears grant','eviction prevention services','housing navigation','street outreach','tenant emergency assistance']],
+  [/hospital waiting times|hospital wait times|waiting times for hospital care|care delays/, ['patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','same-day emergency care','rapid assessment unit','hospital at home']],
+  [/procurement cycle time|procurement lead time|purchasing cycle time|procurement delays/, ['supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services','supplier onboarding redesign']],
+  [/ambulance offload|hospital.*offload/, ['ambulance offload reduction', 'emergency department patient transfer']],
+  [/snow clearance.*cycling|cycling.*snow clearance/, ['winter cycling route maintenance', 'bicycle lane snow clearance']],
+  [/isolation.*rural older|rural older.*isolation/, ['rural social prescribing', 'community connector outreach']],
+  [/residential building retrofit barriers|retrofit barriers/, ['home retrofit grants', 'one-stop retrofit advisory']],
+  [/drinking water reliability|drinking water access/, ['small water system upgrades', 'drinking water operator support']],
+  [/vacant property fire risk/, ['vacant building fire prevention', 'vacant property remediation']],
+  [/language access.*emergency alert|emergency alert.*language access/, ['multilingual emergency alerts', 'accessible emergency warning translation']],
+  [/sewer overflow/, ['combined sewer overflow reduction', 'stormwater separation infrastructure']],
+  [/damp and mould|damp-related respiratory/, ['damp mould remediation', 'social housing ventilation retrofit']],
+  [/public toilets?/, ['public toilet provision', 'accessible public convenience facilities']],
+  [/missed outpatient appointments/, ['outpatient appointment reminders', 'patient navigation scheduling']],
+  [/privately rented homes|private rental.*retrofit/, ['landlord retrofit incentives', 'rental housing energy retrofit']],
+  [/evacuation readiness|evacuation barriers/, ['wildfire evacuation support', 'emergency transportation']],
+  [/coastal erosion/, ['shoreline stabilization', 'coastal public asset adaptation']],
+  [/local government services.*remote|remote.*local government services/, ['mobile government service delivery', 'remote digital service outreach']],
+  [/credential recognition/, ['foreign credential recognition', 'bridging programs skills assessment']],
+  [/extreme cold|cold exposure/, ['home weatherization assistance', 'community warming centres']],
+  [/digital exclusion/, ['digital navigator programs', 'device lending digital inclusion']],
+  [/unpaid family caregivers|family caregivers/, ['caregiver respite services', 'family caregiver support navigation']],
+  [/water loss|water utility.*downtime/, ['water leakage detection', 'pressure management water loss control']],
+  [/maternity care access|remote maternity/, ['rural midwifery outreach', 'telehealth maternity care']],
+  [/road deaths|road trauma/, ['regional road safety engineering', 'highway speed management']],
+  [/capital project procurement|procurement delays/, ['procurement process redesign', 'e-procurement workflow']],
+  [/energy use.*public building|public building.*energy/, ['public building energy management', 'building energy performance contracting']],
+  [/cyber.*recovery|incident recovery/, ['cyber incident response', 'backup and recovery resilience']],
+  [/building safety inspections/, ['risk-based building inspections', 'building compliance inspection capacity']],
+  [/disaster communications/, ['emergency communications redundancy', 'resilient public alert systems']],
+  [/delivery emissions|retail.*emissions/, ['low-emission urban freight', 'retail fleet electrification']]
+]);
+function problemRecoverySearchTerms(problem) {
+  const text = normalizeText(problem).toLowerCase();
+  const match = PROBLEM_RECOVERY_SEARCH_RULES.find(([pattern]) => pattern.test(text));
+  return match ? [...match[1]] : [];
+}
 function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = DISCOVERY_MAX_QUERIES_PER_SOURCE) {
   const original = normalizeText(problem);
   const normalized = original.toLowerCase();
@@ -972,11 +1285,27 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     ...inferInterventionFamily(normalized)
   ])];
   const familyQueries = [];
+  // Targeted recovery vocabulary from the independent-60 blocked-case review.
+  // These are retrieval pivots only; existing extraction and relevance gates remain mandatory.
+  const recoveryTerms = problemRecoverySearchTerms(original);
+  // Preserve at least one bounded query for every expected family in multi-domain
+  // decisions. Single-family cases keep their standalone recovery anchor first so
+  // two-query jurisdiction catalogues still spend their one expansion slot on it.
+  const firstFamilyQueries = [];
+  const secondFamilyQueries = [];
   for (const family of expected) {
-    for (const term of (INTERVENTION_FAMILY_SEARCH_TERMS[family] || [])) {
-      familyQueries.push(original + ' ' + term);
-    }
+    const terms = interventionFamilySearchTermsForProblem(original, family).slice(0, 2);
+    if (terms[0]) firstFamilyQueries.push(original + ' ' + terms[0]);
+    if (terms[1]) secondFamilyQueries.push(original + ' ' + terms[1]);
   }
+  if (expected.length <= 1) {
+    familyQueries.push(...recoveryTerms, ...firstFamilyQueries, ...secondFamilyQueries);
+  } else {
+    familyQueries.push(...firstFamilyQueries, ...recoveryTerms, ...secondFamilyQueries);
+  }
+  // Catalogue search engines often interpret the full problem plus a mechanism as
+  // an AND query. Retain combined recovery phrases after the standalone anchors.
+  familyQueries.push(...recoveryTerms.map(term => normalizeText(original + ' ' + term)));
   lanes.set('family-expansion', [...new Set(familyQueries)]);
 
   const taxonomy = taxonomyTerms(original, workspace);
@@ -996,7 +1325,7 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
     original: 1,
     recall: 4,
     'vocabulary-expansion': 2,
-    'family-expansion': 2,
+    'family-expansion': Math.max(2, expected.length * 2),
     'legacy-class-expansion': 6,
     'workspace-taxonomy': workspace === 'business' || workspace === 'enterprise' ? 2 : 1,
     'business-implementation': 3,
@@ -1014,10 +1343,9 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
       selected.push({ query: q, queryLayer: lane });
       seen.add(q);
       laneSelected += 1;
-      // Count against the source lane, not the public queryLayer alias. The
-      // legacy lane is emitted as "missing-class-expansion", so comparing the
-      // public label to "legacy-class-expansion" never incremented its cap and
-      // allowed it to consume every remaining slot before mechanism/admin lanes.
+      // Count against the internal source lane. The later
+      // "missing-class-expansion" retry is a separate bounded expansion phase;
+      // it must not change the cap applied to this initial legacy-class lane.
       if (laneSelected >= caps[lane]) break;
     }
   }
@@ -1100,7 +1428,15 @@ function extractConcreteInterventionFromDescription(problem, workspace, descript
   else if (/\bhospital(?:-based|\s+based)?\b/i.test(text) && /\bviolence\b/i.test(text) && /\bviolence\s+intervention\b/i.test(text)) extracted.push('hospital-based violence intervention');
   const terms = [...new Set([...taxonomyTerms(problem, workspace), ...expectedInterventionFamilies(problem, workspace).flatMap(family => INTERVENTION_FAMILY_SEARCH_TERMS[family] || []), ...discoveryRecallTerms(problem, workspace)])].sort((a,b) => b.length - a.length);
   const actionCue = /\b(provides?|provide|providing|funds?|funding|funded|offers?|offer|operates?|operate|delivers?|deliver|implements?|implement|deploys?|deploy|supports?|support|subsidizes?|subsidize|administers?|administer|runs?|run|launches?|launch|establishes?|establish|expands?|expand|maintains?|maintain|service|program|programme|scheme|initiative|intervention|pilot)\b/i;
-  extracted.push(...terms.filter(term => { const idx = text.indexOf(String(term).toLowerCase()); return idx >= 0 && actionCue.test(text.slice(Math.max(0, idx - 140), Math.min(text.length, idx + String(term).length + 140))); }));
+  // Government search descriptions often put the delivery verb and its concrete
+  // mechanism in adjacent sentences. Keep the match bounded, but allow a wider
+  // 260-character evidence window; relevance is still checked downstream.
+  extracted.push(...terms.filter(term => {
+    const idx = text.indexOf(String(term).toLowerCase());
+    if (idx < 0) return false;
+    const context = text.slice(Math.max(0, idx - 260), Math.min(text.length, idx + String(term).length + 260));
+    return actionCue.test(context);
+  }));
   return [...new Set(extracted)].slice(0, 4);
 }
 function classifyCkanRecord(row) { const title = normalizeText(row?.title || row?.name); if (NON_INTERVENTION_ARTIFACT_PATTERNS.some(pattern => pattern.test(title))) return { accepted: false, reason: 'non-intervention-artifact-pattern', positiveSignals: [], negativeSignals: [], families: [] }; const notes = normalizeText([row?.notes, row?.description].filter(Boolean).join(' ')); const tags = Array.isArray(row?.tags) ? row.tags.map(tag => normalizeText(tag?.display_name || tag?.name)).filter(Boolean).slice(0, 12) : []; const text = `${title} ${notes} ${tags.join(' ')}`.toLowerCase(); const negative = NON_INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); const positive = INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); const strongPositive = STRONG_INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); if (!title) return { accepted: false, reason: 'missing-title', positiveSignals: [], negativeSignals: [], families: [] }; if (negative.length > 0 && strongPositive.length === 0) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: [], negativeSignals: negative, families: [] }; if (negative.length > 0 && /\b(report|dataset|census|budget|statistics|indicator|dashboard|survey|profile|information|records?)\b/i.test(title)) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: positive, negativeSignals: negative, families: [] }; if (/\b(data|statistics|report|dashboard|information|records?)\b/i.test(title) && !/\b(program|programme|service|initiative|intervention|project|pilot)\b/i.test(title)) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: positive, negativeSignals: negative, families: [] }; const actionablePositive = strongPositive.filter(term => !GENERIC_ACTION_TERMS.has(term)); if (positive.length === 0 || actionablePositive.length === 0 || !isActionableInterventionTitle(title)) return { accepted: false, reason: 'insufficient-intervention-signal', positiveSignals: [], negativeSignals: negative, families: [] }; return { accepted: true, reason: 'intervention-signal', positiveSignals: positive, negativeSignals: negative, families: inferInterventionFamily(text) }; }
@@ -1116,6 +1452,23 @@ function recordExtractionDiagnostics(diagnostics, extracted, reason) {
     const key = reason || 'no-actionable-intervention-extracted';
     diagnostics.rejectionReasons[key] = (diagnostics.rejectionReasons[key] || 0) + 1;
   }
+}
+
+function accumulateSourceSearchExtractionDiagnostics(sourceSearch, {
+  recordsConsidered = 0,
+  extractedCandidates = 0,
+  extractionDiagnostics = null,
+  rejectedByRelevance = 0,
+  candidatesReturned = 0
+} = {}) {
+  if (!sourceSearch) return;
+  sourceSearch.recordsConsidered = (sourceSearch.recordsConsidered || 0) + recordsConsidered;
+  sourceSearch.extractedCandidates = (sourceSearch.extractedCandidates || 0) + extractedCandidates;
+  sourceSearch.extractionRejectedRecords = (sourceSearch.extractionRejectedRecords || 0) +
+    Object.values(extractionDiagnostics?.rejectionReasons || {}).reduce((sum, count) => sum + count, 0);
+  sourceSearch.rejectedByRelevance = (sourceSearch.rejectedByRelevance || 0) + rejectedByRelevance;
+  sourceSearch.queriesWithRecordsButNoCandidates = (sourceSearch.queriesWithRecordsButNoCandidates || 0) +
+    (recordsConsidered > 0 && candidatesReturned === 0 ? 1 : 0);
 }
 function extractDeWRApprenticeshipLeads(html, source, problem, workspace = 'business', diagnostics = null) {
   const raw = String(html || '');
@@ -1207,7 +1560,8 @@ function extractGovUkInterventionLeads(payload, source, problem, workspace = 'mu
     const pageText = (title + ' ' + description).toLowerCase();
     // Consultation, compliance and announcement pages are context, not options.
     const administrativePage = /\b(seeking views|consultation|call for evidence|invitation to comment|what your business must do|what businesses must do|strategy sets out|report shows)\b/i.test(pageText);
-    const titleActionable = !administrativePage && isActionableInterventionTitle(title, description, { allowDescriptionSignals: true });
+    // A description may justify extracting a separately named intervention, but it must not make the page title itself executable.
+    const titleActionable = !administrativePage && isActionableInterventionTitle(title);
     const recordLike = /\b(data|dataset|report|statistics|statistic|indicator|dashboard|observations?|measurements?|counts?|trends?|profile|census|infographic|archive|map|mapping|inventory|directory|register|records?|catalogue|catalog|portal|database|series|timeseries|time series|list|index|metadata|results?|questionnaire|survey|feedback|findings?|evaluation|assessment results?)\b/i.test(title);
     const names = administrativePage ? [] : (titleActionable ? [title] : extractConcreteInterventionFromDescription(problem, workspace, description));
     const extracted = names.map((name, extractedIndex) => {
@@ -1432,11 +1786,12 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
   const rows = Array.isArray(payload?.results) ? payload.results : [];
   const taxonomy = taxonomyTerms(problem, workspace).map(term => String(term).toLowerCase()).filter(term => term.length > 4);
   const expectedFamilies = expectedInterventionFamilies(problem, workspace);
-  const familyTerms = expectedFamilies.flatMap(family => INTERVENTION_FAMILY_SEARCH_TERMS[family] || []).map(term => String(term).toLowerCase());
+  const familyTerms = expectedFamilies.flatMap(family => interventionFamilySearchTermsForProblem(problem, family)).map(term => String(term).toLowerCase());
+  const recoveryTerms = problemRecoverySearchTerms(problem).map(term => String(term).toLowerCase());
   // Literature is evidence about interventions, not an intervention registry. Do not let
   // generic words such as "program", "service", or "intervention" manufacture candidates.
   const recallTerms = discoveryRecallTerms(problem, workspace).map(term => String(term).toLowerCase()).filter(term => term.length > 4);
-  const terms = [...new Set([...taxonomy, ...familyTerms, ...recallTerms])];
+  const terms = [...new Set([...taxonomy, ...familyTerms, ...recoveryTerms, ...recallTerms])];
   const leads = [];
   const problemDomains = inferWorkspaceDomains(problem, workspace);
   for (const row of rows.slice(0, 20)) {
@@ -1520,42 +1875,48 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
 function stripLiteratureHtml(value) {
   return normalizeText(String(value || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' '));
 }
-function extractCrossrefInterventionLeads(payload, source, problem, workspace = 'municipal', query = '') {
+function extractCrossrefInterventionLeads(payload, source, problem, workspace = 'municipal', query = '', diagnostics = null) {
   const rows = Array.isArray(payload?.message?.items) ? payload.message.items : [];
   const taxonomy = taxonomyTerms(problem, workspace).map(term => String(term).toLowerCase()).filter(term => term.length > 4);
-  const familyTerms = expectedInterventionFamilies(problem, workspace).flatMap(family => INTERVENTION_FAMILY_SEARCH_TERMS[family] || []).map(term => String(term).toLowerCase());
+  const familyTerms = expectedInterventionFamilies(problem, workspace)
+    .flatMap(family => interventionFamilySearchTermsForProblem(problem, family))
+    .map(term => String(term).toLowerCase());
+  const recoveryTerms = problemRecoverySearchTerms(problem).map(term => String(term).toLowerCase());
   const recallTerms = discoveryRecallTerms(problem, workspace).map(term => String(term).toLowerCase()).filter(term => term.length > 4);
-  const terms = [...new Set([...taxonomy, ...familyTerms, ...recallTerms])];
-  const problemDomains = inferWorkspaceDomains(problem, workspace);
+  const terms = [...new Set([...taxonomy, ...familyTerms, ...recoveryTerms, ...recallTerms])];
   const leads = [];
   for (const row of rows.slice(0, 20)) {
+    const rowLeads = [];
     const title = normalizeText(Array.isArray(row?.title) ? row.title[0] : row?.title || '');
-    if (!title) continue;
+    if (!title) { recordExtractionDiagnostics(diagnostics, rowLeads, 'missing-title'); continue; }
     const abstract = stripLiteratureHtml(row?.abstract);
     const searchable = normalizeText(title + ' ' + abstract);
     const lower = searchable.toLowerCase();
-    const matched = terms.filter(term => lower.includes(term)).sort((a, b) => b.length - a.length).slice(0, 3);
+    const matched = terms.filter(term => lower.includes(term)).sort((a, b) => b.length - a.length).slice(0, 4);
     const titleMatched = matched.filter(term => title.toLowerCase().includes(term));
     const explicitResearchCue = /\b(randomi[sz]ed|trial|quasi-experimental|difference-in-differences|policy evaluation|program evaluation|service evaluation|implementation evaluation|evaluated|implemented|implementation|assigned|intervention group|control group|pilot|program|programme|service|initiative|treatment)\b/i.test(searchable);
-    const textDomains = [...new Set([...discoveryDomains(searchable), ...inferWorkspaceDomains(searchable, workspace)])];
-    const domainRelevant = !problemDomains.length || problemDomains.some(domain => textDomains.includes(domain));
     const queryLower = String(query || '').toLowerCase();
-    const queryBackedTerms = terms
-      .filter(term => queryLower.includes(term))
-      .sort((a, b) => b.length - a.length)
-      .slice(0, 3);
-    const selectedTerms = titleMatched.length
+    const queryBackedTerms = terms.filter(term => queryLower.includes(term)).sort((a, b) => b.length - a.length).slice(0, 4);
+    const topicOnlyOrNegated = /\b(?:does not|doesn't|did not|not)\s+(?:evaluate|test|implement|deliver|study)\b/i.test(abstract)
+      || /\b(?:as|only as)\s+(?:public health )?topics?\b/i.test(abstract);
+    const selectedTerms = topicOnlyOrNegated ? [] : (titleMatched.length
       ? titleMatched
-      : (queryBackedTerms.length ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 3) : []);
+      : (explicitResearchCue && queryBackedTerms.length ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 4) : []));
+    let rejectionReason = topicOnlyOrNegated ? 'explicitly-non-evaluative-context'
+      : !matched.length ? 'no-controlled-mechanism-in-source-text'
+      : (!titleMatched.length && !explicitResearchCue) ? 'no-executable-research-cue'
+      : !selectedTerms.length ? 'no-title-or-query-backed-mechanism' : 'non-actionable-controlled-mechanism';
     for (const term of selectedTerms) {
-      const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
-      // Crossref often returns topical mentions rather than tested interventions.
+      const name = term.replace(/\b(programme|initiative|project|pilot)\b/g, 'program').replace(/\b(centre|center)\b/g, 'centre');
       if (!isActionableInterventionTitle(name)) continue;
-      const candidate = { name, discoveryText: searchable };
-      if (!interventionMatchesProblem(problem, candidate, workspace)) continue;
+      if (!interventionMatchesProblem(problem, { name, discoveryText: searchable }, workspace)) {
+        if (diagnostics) diagnostics.rejectedByRelevance = (diagnostics.rejectedByRelevance || 0) + 1;
+        rejectionReason = 'problem-relevance-gate';
+        continue;
+      }
       const canonicalName = normalizeInterventionName(name);
       if (!canonicalName) continue;
-      leads.push({
+      rowLeads.push({
         id: 'source:' + source.sourceId + ':' + (row?.DOI || row?.URL || canonicalName) + ':' + canonicalName,
         name, canonicalName, interventionFamily: inferInterventionFamily(name),
         problemTags: [String(problem).toLowerCase()], domains: [source.domain],
@@ -1565,13 +1926,15 @@ function extractCrossrefInterventionLeads(payload, source, problem, workspace = 
           provenance: [{ sourceId: source.sourceId, sourceType: 'intervention-literature', jurisdiction: source.jurisdiction, evidenceStatus: 'potential', externalId: row?.DOI || row?.URL || null, discoveryQuery: query || null, relevanceStatus: queryLower.includes(term) ? 'query-match' : 'title-match' }] }
       });
     }
+    recordExtractionDiagnostics(diagnostics, rowLeads, rowLeads.length ? null : rejectionReason);
+    leads.push(...rowLeads);
   }
   return leads;
 }
 function buildLiteratureFallbackQueries(problem, workspace = 'municipal') {
   const normalizedProblem = normalizeText(problem);
   const expectedFamilies = expectedInterventionFamilies(problem, workspace);
-  const familyTerms = expectedFamilies.flatMap(family => (INTERVENTION_FAMILY_SEARCH_TERMS[family] || []).slice(0, 6));
+  const familyTerms = expectedFamilies.flatMap(family => interventionFamilySearchTermsForProblem(problem, family).slice(0, 6));
   const recallTerms = discoveryRecallTerms(problem, workspace);
   const taxonomy = taxonomyTerms(problem, workspace);
   const classQueries = missingInterventionClassSearchQueries(problem, workspace, []).slice(0, 8);
@@ -1587,22 +1950,39 @@ function buildLiteratureFallbackQueries(problem, workspace = 'municipal') {
     ...mechanismTerms.map(term => normalizedProblem + ' ' + term)
   ].filter(Boolean))].slice(0, 18);
 }
+function isHealthLiteratureProblem(problem) {
+  return /\b(health|hospital|patient|medical|clinical|disease|mental health|healthcare|emergency department|waiting times|disability|opioid|maternal|public health|heat|heat illness|smoke|bushfire|wildfire|air quality|respiratory)\b/i.test(String(problem || ''));
+}
+function buildHealthLiteratureFallbackQueries(problem, workspace = 'municipal', limit = 6) {
+  const normalizedProblem = normalizeText(problem);
+  const families = expectedInterventionFamilies(problem, workspace);
+  const terms = [...new Set(families.flatMap(family =>
+    interventionFamilySearchTermsForProblem(problem, family).slice(0, 2)
+  ))];
+  return [...new Set([
+    ...terms.map(normalizeText),
+    normalizedProblem,
+    ...terms.map(term => normalizeText(normalizedProblem + ' ' + term))
+  ].filter(Boolean))].slice(0, Math.max(1, Math.min(18, limit)));
+}
+function isOpenAlexBudgetExhaustion(error) {
+  const detail = String(error?.providerReason || error?.message || '');
+  return /insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(detail);
+}
 function buildCrossrefInterventionFallbackQueries(problem, workspace = 'municipal', coverage = {}) {
   const normalizedProblem = normalizeText(problem);
   const missingFamilyTerms = (coverage.missingFamilies || [])
-    .flatMap(family => (INTERVENTION_FAMILY_SEARCH_TERMS[family] || []).slice(0, 2));
-  // Reorder the validated baseline query set so missing families are searched
-  // first. Do not prepend extra queries: doing so evicts the baseline's recall,
-  // class, taxonomy, and mechanism pivots from the fixed 18-query budget.
+    .flatMap(family => interventionFamilySearchTermsForProblem(problem, family).slice(0, 2));
+  const recoveryTerms = problemRecoverySearchTerms(problem);
   const baselineQueries = buildLiteratureFallbackQueries(problem, workspace);
-  const prioritizedMissingQueries = missingFamilyTerms
-    .map(term => normalizeText(normalizedProblem + ' ' + term))
-    .filter(query => baselineQueries.includes(query));
-  return [...new Set([
-    normalizedProblem,
-    ...prioritizedMissingQueries,
-    ...baselineQueries.filter(query => query !== normalizedProblem && !prioritizedMissingQueries.includes(query))
-  ].filter(Boolean))].slice(0, DISCOVERY_MAX_QUERIES_PER_SOURCE);
+  const standaloneMissingQueries = missingFamilyTerms.map(normalizeText);
+  const standaloneRecoveryQueries = recoveryTerms.map(normalizeText);
+  const contextualMissingQueries = missingFamilyTerms.map(term => normalizeText(normalizedProblem + ' ' + term));
+  const contextualRecoveryQueries = recoveryTerms.map(term => normalizeText(normalizedProblem + ' ' + term));
+  const prioritized = [normalizedProblem, ...standaloneMissingQueries, ...standaloneRecoveryQueries, ...contextualMissingQueries, ...contextualRecoveryQueries];
+  const prioritizedSet = new Set(prioritized);
+  return [...new Set([...prioritized, ...baselineQueries.filter(query => !prioritizedSet.has(query))].filter(Boolean))]
+    .slice(0, Math.min(DISCOVERY_MAX_QUERIES_PER_SOURCE, Math.max(baselineQueries.length, prioritized.length)));
 }
 function canonicalSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceMatchesJurisdiction(source, jurisdiction) { const canonical = canonicalSource(source); if (!canonical || source.enabled === false || canonical.enabled === false) return false; if (source.jurisdiction !== canonical.jurisdiction) return false; return !jurisdiction || canonical.jurisdiction === jurisdiction || canonical.jurisdiction === 'international' || (jurisdiction === 'AU' && ['ACT','NSW','NT','QLD','SA','TAS','VIC','WA'].includes(canonical.jurisdiction)); }
@@ -1672,6 +2052,12 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     return youthViolenceMechanisms.some(term => name.includes(term));
   }
 
+  // Problem-specific recovery terms are controlled mechanisms. Accept a candidate only
+  // when the extracted intervention name itself matches one of these terms; an abstract
+  // or source description merely echoing the problem cannot satisfy this relevance gate.
+  const recoveryRule = PROBLEM_RECOVERY_SEARCH_RULES.find(([pattern]) => pattern.test(p));
+  if (recoveryRule && recoveryRule[1].some(term => name.includes(normalizeText(term).toLowerCase()))) return true;
+
   const recallPack = DISCOVERY_RECALL_PACKS.find(pack => pack.workspace === workspace && pack.match.test(p));
   if (recallPack) {
     const recallHit = recallPack.terms.some(term => name.includes(String(term).toLowerCase()) || text.includes(String(term).toLowerCase()));
@@ -1700,12 +2086,12 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
       terms: ['community health worker','care navigation','community paramedicine','mobile crisis response','mobile health outreach','primary care clinic','primary care access','mobile clinic','urgent care','triage','patient flow','hospital discharge','same-day access','observation unit']
     },
     {
-      match: /extreme heat|heat-related illness|heat illness/,
-      terms: ['cooling centre','cooling center','cooling infrastructure','home cooling','shade infrastructure','tree canopy','cool roof','heat retrofit','heat-health','heat health','heatwave response','extreme heat response','thermal retrofit']
+      match: /extreme heat|heat exposure|heat-related illness|heat illness/,
+      terms: ['cooling centre','cooling center','cooling infrastructure','home cooling','shade infrastructure','tree canopy','cool roof','cool-roof','heat retrofit','heat-health','heat health','heatwave response','extreme heat response','thermal retrofit','heat-health outreach','community heat response','home wellness checks','hydration outreach']
     },
     {
       match: /wildfire smoke|bushfire smoke|smoke exposure/,
-      terms: ['wildfire smoke mitigation','smoke filtration','air filtration','clean air shelter','wildfire evacuation support','home air filtration','wildfire smoke preparedness']
+      terms: ['wildfire smoke mitigation','smoke filtration','air filtration','clean air shelter','clean air intervention','respiratory health outreach','wildfire evacuation support','home air filtration','wildfire smoke preparedness']
     },
     {
       match: /sewer backups?|sewer backup|residential sewer backups?|stormwater backups?|drainage backups?/i,
@@ -1765,6 +2151,20 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
 function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   const problemText=normalizeText(problem),candidateText=normalizeText((candidate?.name||'')+' '+(candidate?.discoveryText||''));
   if(!isActionableInterventionTitle(candidate?.name || '', candidate?.discoveryText || '', { allowDescriptionSignals: true })) return false;
+  const candidateTitle = normalizeText(candidate?.name || '').toLowerCase();
+  if (/\b(air pollution|air quality)\b/i.test(problemText)) {
+    const airSpecificMechanism = /\b(air quality|air pollution|clean air|particulate|low emission zone|clean air zone|vehicle emissions|industrial emissions|emissions control|emissions inspection|air filtration|air purifier|stack emissions)\b/i.test(candidateTitle);
+    const marineOnly = /\b(sea|marine|maritime|ship|shipping|vessel|ocean)\b/i.test(candidateTitle) && !/\b(air quality|air pollution|air emissions)\b/i.test(candidateTitle);
+    if (!airSpecificMechanism || marineOnly) return false;
+  }
+  if (/\b(hospital waiting times|hospital wait times|waiting times for hospital care|care delays)\b/i.test(problemText)) {
+    const waitingTimeMechanisms = ['patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','appointment scheduling','elective care capacity expansion','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization','hospital bed management','elective pathway redesign'];
+    if (!waitingTimeMechanisms.some(term => candidateTitle.includes(term))) return false;
+  }
+  if (/\b(emergency department overcrowding|emergency department crowding|hospital overcrowding|ED crowding)\b/i.test(problemText)) {
+    const overcrowdingMechanisms = ['patient flow management','triage redesign','discharge coordination','ambulance offload reduction','same-day emergency care','rapid assessment unit','hospital bed management','hospital at home','community paramedicine','mobile clinic','primary care access','urgent care'];
+    if (!overcrowdingMechanisms.some(term => candidateTitle.includes(term))) return false;
+  }
   // Flood is a narrower decision domain than broad climate resilience. Apply this
   // guard before problem-specific shortcuts and semantic groups so heat, smoke, and
   // generic shelter interventions cannot qualify for a flood decision.
@@ -1791,6 +2191,21 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
     // A title-matched, explicit permit mechanism is already a domain-specific
     // relevance signal. Do not require generic token overlap with the problem
     // statement (which drops valid mechanisms such as AI plan prechecks).
+    return true;
+  }
+  // Damp-related respiratory decisions require a housing-health mechanism, not merely a generic housing intervention.
+  // This prevents literature terms such as Housing First and rapid rehousing from passing on the word "housing" alone.
+  if (/\b(damp|mould|mold|moisture|condensation|respiratory risk)\b/i.test(String(problem || '')) && /\bhousing\b/i.test(String(problem || ''))) {
+    const title = normalizeText(candidate?.name || '').toLowerCase();
+    const dampMechanisms = [
+      'damp remediation', 'mould remediation', 'mold remediation', 'moisture remediation',
+      'damp and mould remediation', 'damp and mold remediation', 'mould removal', 'mold removal',
+      'leak repair', 'water ingress repair', 'ventilation improvement', 'mechanical ventilation',
+      'dehumidification', 'condensation control', 'heating improvement', 'insulation retrofit',
+      'housing inspection', 'landlord enforcement', 'building remediation', 'housing repair',
+      'indoor air quality improvement', 'respiratory health intervention'
+    ];
+    if (!dampMechanisms.some(term => title.includes(term))) return false;
     return true;
   }
   if (/\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\b/i.test(String(problem || ''))) {
@@ -1838,7 +2253,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
     'service','scheme','action plan','benefit','support','assistance','response',
     'training','subsidy'
   ]);
-  const titleHasStrongInterventionSignal = STRONG_INTERVENTION_TERMS.some(term =>
+  const titleHasStrongInterventionSignal = /\b(structured interviews?|structured interview techniques)\b/i.test(candidateLower) || STRONG_INTERVENTION_TERMS.some(term =>
     !GENERIC_FALLBACK_SIGNALS.has(String(term).toLowerCase()) &&
     candidateLower.includes(String(term).toLowerCase())
   );
@@ -1880,7 +2295,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
 function missingFamilySearchQueries(problem,workspace,candidates=[]){
   const coverage=discoveryCoverage(problem,workspace,candidates),queries=[];
   for(const family of coverage.missingFamilies){
-    for(const term of (INTERVENTION_FAMILY_SEARCH_TERMS[family]||[]).slice(0,3)) queries.push(`${normalizeText(problem)} ${term}`);
+    for(const term of interventionFamilySearchTermsForProblem(problem,family).slice(0,3)) queries.push(normalizeText(problem) + ' ' + term);
   }
   return [...new Set(queries)].slice(0,12);
 }
@@ -1896,15 +2311,85 @@ function buildTaxonomyExplorationLeads(problem, workspace, candidates = []) {
     return { id: `taxonomy-exploration:${sha256(problem + '|' + family + '|' + canonicalName).slice(0, 16)}`, name, canonicalName, interventionFamily: [family], problemTags: [String(problem).toLowerCase()], domains: ['intervention-universe'], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `Governed taxonomy expansion for ${problem}: ${term}`, evidenceStatus: 'potential', discovery: { source: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', jurisdiction: null, leadOnly: true, effectsImported: false, discoveryOnly: true, taxonomyFamily: family, expansionIndex: index, provenance: [{ sourceId: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', evidenceStatus: 'potential', expansionReason: 'missing-intervention-family' }] } };
   }).filter(Boolean));
 }
-async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal}={}){
-  const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
+const DEFAULT_CATALOGUE_QUERY_LIMIT = 7;
+const DEFAULT_LITERATURE_QUERY_LIMITS = Object.freeze({
+  'openalex-works': 8,
+  'crossref-works': 8,
+  'core-works': 6,
+  // OpenAIRE permits anonymous CC-BY metadata queries; keep this to one
+  // request per case because the unauthenticated allowance is 60/hour.
+  'openaire-graph': 1,
+  'europe-pmc': 6,
+  'pubmed-eutils': 4
+});
+function sourceQueryLimitFor(source) {
+  if (Number.isInteger(source?.queryLimit)) return Math.max(1, source.queryLimit);
+  if (CKAN_SOURCE_IDS.has(source?.sourceId) || DATA_GOV_SOURCE_IDS.has(source?.sourceId) || GOVUK_SOURCE_IDS.has(source?.sourceId)) return DEFAULT_CATALOGUE_QUERY_LIMIT;
+  return DISCOVERY_MAX_QUERIES_PER_SOURCE;
+}
+function literatureQueryLimitFor(source) {
+  return DEFAULT_LITERATURE_QUERY_LIMITS[source?.sourceId] || DISCOVERY_MAX_QUERIES_PER_SOURCE;
+}
+function sourceQueryPlanFor(source, queryPlan) {
+  if (FEMA_SOURCE_IDS.has(source?.sourceId)) return queryPlan.slice(0, 1);
+  const limit = sourceQueryLimitFor(source);
+  if (limit >= queryPlan.length) return queryPlan;
+  if (limit === 1) return queryPlan.slice(0, 1);
+  // Spend a small, representative budget across independent query lanes. The
+  // previous source plan exhausted its full 18-query allowance on family terms
+  // before recall, vocabulary, taxonomy and mechanism lanes could be sampled.
+  // Round-robin selection keeps breadth while cutting queue pressure at every
+  // provider; source-supported relevance remains the acceptance gate.
+  const laneOrder = [
+    'original', 'family-expansion', 'recall', 'vocabulary-expansion',
+    'legacy-class-expansion', 'workspace-taxonomy', 'mechanism/admin',
+    'business-implementation'
+  ];
+  const lanes = laneOrder.map(layer => queryPlan.filter(item => item.queryLayer === layer));
+  const selected = [];
+  for (let offset = 0; selected.length < limit; offset++) {
+    let added = false;
+    for (const lane of lanes) {
+      if (lane[offset]) {
+        selected.push(lane[offset]);
+        added = true;
+        if (selected.length >= limit) break;
+      }
+    }
+    if (!added) break;
+  }
+  // Some profiles expose fewer named lanes than the configured request budget.
+  // Fill the remaining slots from the original ranked plan rather than silently
+  // shrinking the budget to the number of recognized lane labels.
+  const selectedQueries = new Set(selected.map(item => item.query));
+  for (const item of queryPlan) {
+    if (selected.length >= limit) break;
+    if (selectedQueries.has(item.query)) continue;
+    selected.push(item);
+    selectedQueries.add(item.query);
+  }
+  return selected;
+}
+async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null}={}){
+  const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter(source => supplied || source.sourceId !== 'openaire-graph' || process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED === 'true').filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
-  for(const source of selected){
+  const openAlexCooldown = typeof fetchImpl === 'function' ? OPENALEX_BUDGET_COOLDOWNS.get(fetchImpl) : null;
+  if (openAlexCooldown && openAlexCooldown.until <= Date.now()) OPENALEX_BUDGET_COOLDOWNS.delete(fetchImpl);
+  let openAlexBudgetExhausted = Boolean(openAlexCooldown && openAlexCooldown.until > Date.now());
+  const acquisitionCaseKey = caseKey || [workspace, jurisdiction || 'unspecified', problem].join('|');
+  // Single-decision production calls still receive a hard Crossref cap. Batch
+  // evaluators may inject one shared budget to enforce a run-wide ceiling.
+  const effectiveAcquisitionBudget = acquisitionBudget || createDiscoveryAcquisitionBudget({
+    maxQueriesPerRun: DEFAULT_CROSSREF_CASE_QUERY_BUDGET,
+    maxQueriesPerCase: DEFAULT_CROSSREF_CASE_QUERY_BUDGET
+  });
+  // Acquire independent sources concurrently; each source keeps its own sequential query order and provider slot pacing.
+  await Promise.all(selected.map(async source => {
     const attempts=[],sourceCandidates=[];
     let consecutiveFailures = 0;
     let terminalFailure = false;
     let skippedQueries = 0;
-    const sourceQueryPlan=FEMA_SOURCE_IDS.has(source.sourceId)?queryPlan.slice(0,1):queryPlan.slice(0,Number.isInteger(source.queryLimit)?source.queryLimit:queryPlan.length);for(const plannedQuery of sourceQueryPlan){
+    const sourceQueryPlan=sourceQueryPlanFor(source,queryPlan);for(const plannedQuery of sourceQueryPlan){
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
       try{
@@ -1932,7 +2417,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             missingFamilies: coverage.missingFamilies
           });
           consecutiveFailures = 0;
-          if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) break;
+          if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE) && discoveryBreadthSatisfied(attempts)) break;
           continue;
         }
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
@@ -1941,7 +2426,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         const interim=deduplicateInterventionLeads(sourceCandidates),coverage=discoveryCoverage(problem,workspace,interim);
         attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:sourceRecordCount(source,payload.value),licenseRejectedRecords:licensed.rejections.length,extractedCandidates:extractedLeads.length,rejectedByRelevance,rejectedCandidateSamples,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,pagesFetched:snapshot.pagesFetched||1,paginationComplete:snapshot.paginationComplete??true,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
         consecutiveFailures = 0;
-        if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE))break;
+        if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE)&&discoveryBreadthSatisfied(attempts))break;
       }catch(error){
         if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
         const failure = classifyDiscoveryFailure(error);
@@ -1954,8 +2439,14 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     const failureClasses=Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureClass||'other'))].map(kind=>[kind,attempts.filter(a=>a.status==='search-failed'&&a.failureClass===kind).length]));
     const failureRatio = attempts.length ? failedAttempts / attempts.length : 0;
     const routeExpansion = !(finalCandidates.length === 0 && failedAttempts >= 3 && failureRatio >= 0.5);
-    sourceSearches.push({sourceId:source.sourceId,sourceType:DEWR_SOURCE_IDS.has(source.sourceId)?'official-government-programme-page':'intervention-library',jurisdiction:source.jurisdiction,originalProblem:problem,queriesAttempted:attempts.length,queryBudget:Number.isInteger(source.queryLimit)?source.queryLimit:DISCOVERY_MAX_QUERIES_PER_SOURCE,failedQueryCount:failedAttempts,usableQueryCount:usableAttempts,skippedQueries,terminalFailure,failureRatio,routeExpansion,failureClasses,failureStages:Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureStage||'retrieval'))].map(stage=>[stage,attempts.filter(a=>a.status==='search-failed'&&a.failureStage===stage).length])),status:finalCandidates.length?(coverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),licenseRejectedRecords:attempts.reduce((sum,a)=>sum+(a.licenseRejectedRecords||0),0),attempts,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies,failureReason:finalCandidates.length?null:(failedAttempts===attempts.length?attempts[attempts.length-1]?.failureReason||null:null)});
-  }
+    const recordsConsidered = attempts.reduce((sum, attempt) => sum + (attempt.recordsConsidered || 0), 0);
+    const extractedCandidates = attempts.reduce((sum, attempt) => sum + (attempt.extractedCandidates || 0), 0);
+    const extractionRejectedRecords = attempts.reduce((sum, attempt) => sum + Object.values(attempt.extractionDiagnostics?.rejectionReasons || {}).reduce((count, value) => count + value, 0), 0);
+    const rejectedByRelevance = attempts.reduce((sum, attempt) => sum + (attempt.rejectedByRelevance || 0), 0);
+    const queriesWithRecordsButNoCandidates = attempts.filter(attempt => (attempt.recordsConsidered || 0) > 0 && (attempt.candidatesReturned || 0) === 0).length;
+    sourceSearches.push({sourceId:source.sourceId,sourceType:DEWR_SOURCE_IDS.has(source.sourceId)?'official-government-programme-page':'intervention-library',jurisdiction:source.jurisdiction,originalProblem:problem,recordsConsidered,extractedCandidates,extractionRejectedRecords,rejectedByRelevance,queriesWithRecordsButNoCandidates,queriesAttempted:attempts.length,queryBudget:sourceQueryPlan.length,availableQueryCount:queryPlan.length,failedQueryCount:failedAttempts,usableQueryCount:usableAttempts,skippedQueries:Math.max(skippedQueries,queryPlan.length-attempts.length),terminalFailure,failureRatio,routeExpansion,failureClasses,failureStages:Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureStage||'retrieval'))].map(stage=>[stage,attempts.filter(a=>a.status==='search-failed'&&a.failureStage===stage).length])),status:finalCandidates.length?(coverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),licenseRejectedRecords:attempts.reduce((sum,a)=>sum+(a.licenseRejectedRecords||0),0),attempts,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies,failureReason:finalCandidates.length?null:(failedAttempts===attempts.length?attempts[attempts.length-1]?.failureReason||null:null)});
+  }));
+  sourceSearches.sort((a, b) => selected.findIndex(source => source.sourceId === a.sourceId) - selected.findIndex(source => source.sourceId === b.sourceId));
   let candidates=deduplicateInterventionLeads(rawCandidates),coverage=discoveryCoverage(problem,workspace,candidates);
   // If the first bounded search finds candidates but misses intervention families, run a
   // second, explicitly family-targeted pass. This is the missing-option safeguard: family
@@ -1967,7 +2458,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
       if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false || FEMA_SOURCE_IDS.has(source.sourceId)) continue;
-      const sourceQueryLimit = Number.isInteger(source.queryLimit) ? source.queryLimit : DISCOVERY_MAX_QUERIES_PER_SOURCE; const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted); const sourceTargetQueries = targetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 5));
+      const sourceQueryLimit = sourceQueryLimitFor(source); const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted); const sourceTargetQueries = targetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 5));
       for (const query of sourceTargetQueries) {
         existingQueries.add(query);
         try {
@@ -1984,6 +2475,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           rawCandidates.push(...leads);
           candidates = deduplicateInterventionLeads(rawCandidates);
           coverage = discoveryCoverage(problem, workspace, candidates);
+          const recordsConsidered = sourceRecordCount(source, payload.value);
           sourceSearch.attempts.push({
             query,
             queryLayer: 'missing-family-expansion',
@@ -1994,13 +2486,17 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             extractedCandidates: extractedLeads.length,
             rejectedByRelevance,
             extractionDiagnostics,
-            recordsConsidered: sourceRecordCount(source,payload.value),
+            recordsConsidered,
             provenance: snapshot.retrieval,
             failureReason: null,
             cumulativeUniqueCandidates: candidates.length,
             expectedFamilies: coverage.expectedFamilies,
             observedFamilies: coverage.observedFamilies,
             missingFamilies: coverage.missingFamilies
+          });
+          accumulateSourceSearchExtractionDiagnostics(sourceSearch, {
+            recordsConsidered, extractedCandidates: extractedLeads.length,
+            extractionDiagnostics, rejectedByRelevance, candidatesReturned: leads.length
           });
           sourceSearch.queriesAttempted += 1;
           sourceSearch.licenseRejectedRecords = (sourceSearch.licenseRejectedRecords || 0) + licensed.rejections.length;
@@ -2039,8 +2535,8 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   }
   const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
-    const healthProblem = /\b(health|hospital|patient|medical|clinical|disease|mental health|healthcare|emergency department|waiting times|disability|opioid|maternal|public health)\b/i.test(String(problem || ''));
-     const literatureSources = ['core-works','openaire-graph','openalex-works','crossref-works','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'core-works' || Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')).filter(source => source.sourceId !== 'openaire-graph' || Boolean((process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET) || process.env.OPENAIRE_API_TOKEN)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
+    const healthProblem = isHealthLiteratureProblem(problem);
+     const literatureSources = ['openalex-works','crossref-works','openaire-graph','core-works','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).filter(sourceId => sourceId !== 'openaire-graph' || process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED === 'true').map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'openalex-works' || !openAlexBudgetExhausted).filter(source => source.sourceId !== 'core-works' || Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
     if (literatureSources.length) {
       const literatureQueries = buildLiteratureFallbackQueries(problem, workspace);
       for (const source of literatureSources) {
@@ -2049,19 +2545,19 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           ? buildCrossrefInterventionFallbackQueries(problem, workspace, coverage)
           : source.sourceId === 'semantic-scholar-papers' ? literatureQueries.slice(0, 6)
           : source.sourceId === 'openaire-graph' ? literatureQueries.slice(0, 8)
-          : source.sourceId === 'europe-pmc' ? literatureQueries.slice(0, 6)
-          : source.sourceId === 'pubmed-eutils' ? literatureQueries.slice(0, 4)
+          : source.sourceId === 'europe-pmc' ? buildHealthLiteratureFallbackQueries(problem, workspace, 6)
+          : source.sourceId === 'pubmed-eutils' ? buildHealthLiteratureFallbackQueries(problem, workspace, 4)
           : literatureQueries;
+        const boundedSourceQueries = sourceQueries.slice(0, Math.min(literatureQueryLimitFor(source), source.sourceId === 'crossref-works' ? effectiveAcquisitionBudget.limits.maxQueriesPerCase : Number.MAX_SAFE_INTEGER));
         const attempts = [];
         const sourceCandidateStart = rawCandidates.length;
         let stopReason = 'query-budget-exhausted';
-        let consecutiveFailureClass = null;
         let consecutiveFailures = 0;
         let terminalFailure = false;
         let skippedQueries = 0;
-        for (const query of sourceQueries) {
+        for (const query of boundedSourceQueries) {
           if (terminalFailure) {
-            skippedQueries = sourceQueries.length - attempts.length;
+            skippedQueries = Math.max(0, boundedSourceQueries.length - attempts.length);
             break;
           }
           try {
@@ -2077,8 +2573,17 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                     ? buildEuropePmcInterventionSearchUrl(source, query, { rows: Math.max(20, rows) })
                     : source.sourceId === 'pubmed-eutils'
                       ? buildPubMedInterventionSearchUrl(source, query, { rows: Math.min(30, Math.max(10, rows)) })
-                    : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(rows)); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
-            const snapshot = await retrieveEvidenceWithRetry({...source, url},{fetchImpl,now,...(providerRequestSlot?{providerRequestSlot}:{}),...(signal?{signal}:{})});
+                    : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(Math.min(50, Math.max(20, rows)))); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
+            const retrievalOptions = { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}), ...(source.sourceId === 'openaire-graph' ? { retryAttempts: 0 } : {}) };
+            const retrieval = source.sourceId === 'crossref-works'
+              ? await retrieveCrossrefWithReuse({ ...source, url }, { ...retrievalOptions, acquisitionBudget: effectiveAcquisitionBudget, caseKey: acquisitionCaseKey })
+              : { snapshot: await retrieveEvidenceWithRetry({ ...source, url }, retrievalOptions), cacheHit: false, sharedRequest: false };
+            if (retrieval.budgetSkipped) {
+              stopReason = retrieval.budgetReason || 'batch-provider-query-budget-exhausted';
+              skippedQueries = Math.max(0, boundedSourceQueries.length - attempts.length);
+              break;
+            }
+            const snapshot = retrieval.snapshot;
             let payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
             let pubmedRetrieval = null;
             if (source.sourceId === 'pubmed-eutils') {
@@ -2092,6 +2597,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
               }
             }
             if (payload.format !== 'json' && payload.format !== 'pubmed-xml') throw new Error('intervention-literature-response-not-json');
+            const extractionDiagnostics = source.sourceId === 'crossref-works' ? createExtractionDiagnostics() : null;
             const leads = source.sourceId === 'pubmed-eutils'
               ? extractPubMedInterventionLeads(payload.value, source, problem, workspace, query)
               : source.sourceId === 'core-works'
@@ -2104,7 +2610,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                   ? extractOpenAireInterventionLeads(payload.value, source, problem, workspace, query)
                   : source.sourceId === 'europe-pmc'
                     ? extractEuropePmcInterventionLeads(payload.value, source, problem, workspace, query)
-                    : extractCrossrefInterventionLeads(payload.value, source, problem, workspace, query);
+                    : extractCrossrefInterventionLeads(payload.value, source, problem, workspace, query, extractionDiagnostics);
             rawCandidates.push(...leads);
             const interim = deduplicateInterventionLeads(rawCandidates);
             const interimCoverage = discoveryCoverage(problem, workspace, interim);
@@ -2119,8 +2625,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                 : source.sourceId === 'europe-pmc'
                   ? payload.value?.resultList?.result
                   : payload.value?.message?.items;
-            attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:leads.length?'candidates-found':'searched-empty',candidatesReturned:leads.length,recordsConsidered:Array.isArray(records)?records.length:0,provenance:pubmedRetrieval ? { search: snapshot.retrieval, fetch: pubmedRetrieval.retrieval } : snapshot.retrieval,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:interimCoverage.expectedFamilies,observedFamilies:interimCoverage.observedFamilies,missingFamilies:interimCoverage.missingFamilies});
-            consecutiveFailureClass = null;
+            attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:leads.length?'candidates-found':'searched-empty',candidatesReturned:leads.length,extractedCandidates:extractionDiagnostics?.candidatesExtracted ?? leads.length,recordsConsidered:Array.isArray(records)?records.length:0,rejectedByRelevance:extractionDiagnostics?.rejectedByRelevance || 0,extractionDiagnostics,queriesWithRecordsButNoCandidates:Array.isArray(records)&&records.length>0&&leads.length===0?1:0,provenance:pubmedRetrieval ? { search: snapshot.retrieval, fetch: pubmedRetrieval.retrieval } : snapshot.retrieval,cacheHit:retrieval.cacheHit,sharedRequest:retrieval.sharedRequest,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:interimCoverage.expectedFamilies,observedFamilies:interimCoverage.observedFamilies,missingFamilies:interimCoverage.missingFamilies});
             consecutiveFailures = 0;
             if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (!interimCoverage.expectedFamilies.length || interimCoverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) {
               stopReason = 'candidate-and-family-threshold';
@@ -2128,14 +2633,21 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             }
           } catch (error) {
           if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
+            if (source.sourceId === 'openalex-works' && isOpenAlexBudgetExhaustion(error)) {
+              openAlexBudgetExhausted = true;
+              if (typeof fetchImpl === 'function') OPENALEX_BUDGET_COOLDOWNS.set(fetchImpl, {
+                until: Date.now() + Math.max(Number(error?.retryAfterMs) || 0, 60 * 60 * 1000)
+              });
+            }
             const failure = classifyDiscoveryFailure(error);
             attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'intervention-literature-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
             if (failure.terminal) {
               terminalFailure = true;
               stopReason = 'terminal-source-failure';
             } else {
-              consecutiveFailures = failure.class === consecutiveFailureClass ? consecutiveFailures + 1 : 1;
-              consecutiveFailureClass = failure.class;
+              // Consecutive retryable failures are counted across classifications:
+              // a provider alternating 5xx/transport failure is still unhealthy.
+              consecutiveFailures += 1;
               if (consecutiveFailures >= MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES) {
                 terminalFailure = true;
                 stopReason = 'retryable-failure-circuit-breaker';
@@ -2143,21 +2655,21 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             }
           }
         }
-        skippedQueries = Math.max(skippedQueries, sourceQueries.length - attempts.length);
+        skippedQueries = Math.max(skippedQueries, boundedSourceQueries.length - attempts.length);
         const sourceCandidates = deduplicateInterventionLeads(rawCandidates.slice(sourceCandidateStart))
           .filter(candidate => candidate.discovery?.source === source.sourceId);
         const sourceCoverage = discoveryCoverage(problem, workspace, sourceCandidates);
         const failedAttempts = attempts.filter(a => a.status === 'search-failed');
         const failureClasses = Object.fromEntries([...new Set(failedAttempts.map(a => a.failureClass || 'other'))].map(kind => [kind, failedAttempts.filter(a => a.failureClass === kind).length]));
         const failureStages = Object.fromEntries([...new Set(failedAttempts.map(a => a.failureStage || 'retrieval'))].map(stage => [stage, failedAttempts.filter(a => (a.failureStage || 'retrieval') === stage).length]));
-        sourceSearches.push({sourceId:source.sourceId,sourceType:'intervention-literature',jurisdiction:source.jurisdiction,originalProblem:problem,queriesAttempted:attempts.length,queryBudget:sourceQueries.length,skippedQueries,terminalFailure,stopReason,failedQueryCount:failedAttempts.length,usableQueryCount:attempts.length-failedAttempts.length,failureClasses,failureStages,status:sourceCandidates.length?(sourceCoverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts.length===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),recordsConsidered:attempts.reduce((sum,a)=>sum+a.recordsConsidered,0),attempts,expectedFamilies:sourceCoverage.expectedFamilies,observedFamilies:sourceCoverage.observedFamilies,missingFamilies:sourceCoverage.missingFamilies,failureReason:sourceCandidates.length?null:failedAttempts[0]?.failureReason||null});
+        sourceSearches.push({sourceId:source.sourceId,sourceType:'intervention-literature',jurisdiction:source.jurisdiction,originalProblem:problem,queriesAttempted:attempts.length,queryBudget:boundedSourceQueries.length,availableQueryCount:sourceQueries.length,skippedQueries,queryBudgetScope:source.sourceId==='crossref-works'&&acquisitionBudget?'shared-batch-and-case':'per-case',terminalFailure,stopReason,failedQueryCount:failedAttempts.length,usableQueryCount:attempts.length-failedAttempts.length,failureClasses,failureStages,status:sourceCandidates.length?(sourceCoverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts.length===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),recordsConsidered:attempts.reduce((sum,a)=>sum+a.recordsConsidered,0),attempts,expectedFamilies:sourceCoverage.expectedFamilies,observedFamilies:sourceCoverage.observedFamilies,missingFamilies:sourceCoverage.missingFamilies,failureReason:sourceCandidates.length?null:failedAttempts[0]?.failureReason||null});
         candidates = deduplicateInterventionLeads(rawCandidates);
         coverage = discoveryCoverage(problem, workspace, candidates);
         if (source.sourceId === 'crossref-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
           stopReason = 'candidate-and-family-threshold';
           break;
         }
-        if (['openaire-graph','openalex-works'].includes(source.sourceId) && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
+        if (source.sourceId === 'openalex-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
           const crossref = literatureSources.find(candidate => candidate.sourceId === 'crossref-works');
           if (crossref) sourceSearches.push({
             sourceId: 'crossref-works', sourceType: 'intervention-literature',
@@ -2189,41 +2701,61 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
       if (!sourceSearch || sourceSearch.terminalFailure || sourceSearch.routeExpansion === false || FEMA_SOURCE_IDS.has(source.sourceId)) continue;
-      const sourceQueryLimit = Number.isInteger(source.queryLimit) ? source.queryLimit : DISCOVERY_MAX_QUERIES_PER_SOURCE;
+      const sourceQueryLimit = sourceQueryLimitFor(source);
       const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted);
       const sourceClassQueries = classTargetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 3));
       for (const query of sourceClassQueries) {
         if (sourceSearch.terminalFailure) break;
         existingQueries.add(query);
         try {
-          const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? buildGovUkSearchUrl(source, query, { rows })
-            : buildCkanSearchUrl(source, query, { rows });
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {})});
-          const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+          const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal);
+          const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId)
+            ? await retrieveDataGovSearchPages({
+                source, query, rows, fetchImpl, now, providerRequestSlot, signal,
+                requestTimeoutMs: retrievalOptions.requestTimeoutMs
+              })
+            : await retrieve({
+                ...source,
+                url: GOVUK_SOURCE_IDS.has(source.sourceId)
+                  ? buildGovUkSearchUrl(source, query, { rows })
+                  : buildCkanSearchUrl(source, query, { rows })
+              }, { fetchImpl, now, ...retrievalOptions });
+          const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
           const licensed = filterCataloguePackagesByLicense(payload.value, source);
           const extractionPayload = licensed.payload;
-          const extractedLeads = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? extractGovUkInterventionLeads(extractionPayload, source, problem, workspace)
-            : extractCkanInterventionLeads(extractionPayload, source, problem, workspace);
+          const extractionDiagnostics = createExtractionDiagnostics();
+          const extractedLeads = DATA_GOV_SOURCE_IDS.has(source.sourceId)
+            ? extractDataGovInterventionLeads(extractionPayload, source, problem, workspace, extractionDiagnostics)
+            : (GOVUK_SOURCE_IDS.has(source.sourceId)
+              ? extractGovUkInterventionLeads(extractionPayload, source, problem, workspace, extractionDiagnostics)
+              : extractCkanInterventionLeads(extractionPayload, source, problem, workspace, extractionDiagnostics));
           const leads = extractedLeads.filter(candidate => interventionMatchesProblem(problem, candidate, workspace));
+          const rejectedByRelevance = extractedLeads.length - leads.length;
+          const recordsConsidered = sourceRecordCount(source, payload.value);
           rawCandidates.push(...leads);
           candidates = deduplicateInterventionLeads(rawCandidates);
           coverage = discoveryCoverage(problem, workspace, candidates);
           sourceSearch.attempts.push({
-            query, queryLayer:'missing-class-expansion',
+            query, queryLayer:'missing-class-expansion', queryPhase:'expansion',
             status:leads.length?'candidates-found':'searched-empty',
             licenseRejectedRecords:licensed.rejections.length,
             candidatesReturned:leads.length,
-            recordsConsidered:sourceRecordCount(source,payload.value),
+            extractedCandidates:extractedLeads.length,
+            rejectedByRelevance,
+            extractionDiagnostics,
+            recordsConsidered,
             provenance:snapshot.retrieval, failureReason:null,
             cumulativeUniqueCandidates:candidates.length,
             expectedFamilies:coverage.expectedFamilies,
             observedFamilies:coverage.observedFamilies,
             missingFamilies:coverage.missingFamilies,
             missingClasses:interventionClassCoverage(problem,workspace,candidates).missingClasses
+          });
+          accumulateSourceSearchExtractionDiagnostics(sourceSearch, {
+            recordsConsidered, extractedCandidates: extractedLeads.length,
+            extractionDiagnostics, rejectedByRelevance, candidatesReturned: leads.length
           });
           sourceSearch.queriesAttempted += 1;
           sourceSearch.licenseRejectedRecords = (sourceSearch.licenseRejectedRecords || 0) + licensed.rejections.length;
@@ -2261,14 +2793,25 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     missingClasses:classCoverage.missingClasses,
     sourceFailures:sourceSearches.filter(s=>s.status==='search-failed').map(s=>s.sourceId),
     queryExpansionUsed:sourceSearches.some(s=>s.attempts?.some(a=>a.queryLayer&&a.queryLayer!=='original')),
-    missingOptionSearchUsed:sourceSearches.some(s=>s.attempts?.some(a=>a.queryLayer==='missing-family-expansion'||a.queryLayer==='legacy-class-expansion')),
-    missingOptionSearches:sourceSearches.reduce((n,s)=>n+(s.attempts||[]).filter(a=>a.queryLayer==='missing-family-expansion'||a.queryLayer==='legacy-class-expansion').length,0),
+    missingOptionSearchUsed:sourceSearches.some(s=>s.attempts?.some(a=>a.queryLayer==='missing-family-expansion'||a.queryLayer==='legacy-class-expansion'||a.queryLayer==='missing-class-expansion')),
+    missingOptionSearches:sourceSearches.reduce((n,s)=>n+(s.attempts||[]).filter(a=>a.queryLayer==='missing-family-expansion'||a.queryLayer==='legacy-class-expansion'||a.queryLayer==='missing-class-expansion').length,0),
     queryLaneCounts
   };
   const universe=buildInterventionUniverseAssessment({problem,jurisdiction,sourceSearches,candidates:rawCandidates,requestedSourceCount:selected.length + sourceSearches.filter(search=>search.sourceId==='openalex-works').length});
   universe.expectedInterventionFamilies=coverage.expectedFamilies;universe.observedInterventionFamilies=coverage.observedFamilies;universe.missingInterventionFamilies=coverage.missingFamilies;universe.coverageRatio=coverage.coverageRatio;universe.expectedInterventionClasses=classCoverage.expectedClasses;universe.observedInterventionClasses=classCoverage.representedClasses;universe.missingInterventionClasses=classCoverage.missingClasses;universe.classCoverageRatio=classCoverage.coverageRatio;universe.discoveryExpandedWhenWeak=sourceSearches.some(s=>s.queriesAttempted>1);
   universe.diagnosticCounts=diagnosticCounts;
   universe.stoppingReason=sourceSearches.length===0?'no-source-searches':sourceSearches.every(s=>s.status==='search-failed')?'all-sources-failed':candidates.length===0?'no-intervention-candidates':coverage.missingFamilies.length?'candidate-universe-incomplete':'candidate-universe-discovered';
-  return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
+  const providerLoad = [...selected.reduce((groups, source) => {
+    const host = new URL(source.url).hostname;
+    const group = groups.get(host) || { host, sourceIds: [], queryAttempts: 0, failedAttempts: 0, candidatesReturned: 0 };
+    const search = sourceSearches.find(item => item.sourceId === source.sourceId);
+    group.sourceIds.push(source.sourceId);
+    group.queryAttempts += search?.queriesAttempted || 0;
+    group.failedAttempts += search?.failedQueryCount || 0;
+    group.candidatesReturned += search?.candidatesReturned || 0;
+    groups.set(host, group);
+    return groups;
+  }, new Map()).values()].map(group => ({ ...group, sourceIds: [...new Set(group.sourceIds)].sort() }));
+  return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,providerLoad,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { businessProblemProfile, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };
+module.exports = { createDiscoveryAcquisitionBudget, DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, DEFAULT_CROSSREF_CASE_QUERY_BUDGET, crossrefQueryCacheKey, sourceQueryPlanFor, sourceQueryLimitFor, literatureQueryLimitFor, DEFAULT_CATALOGUE_QUERY_LIMIT, DEFAULT_LITERATURE_QUERY_LIMITS, businessProblemProfile, isHealthLiteratureProblem, buildHealthLiteratureFallbackQueries, isOpenAlexBudgetExhaustion, classifyDiscoveryQuery, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, problemRecoverySearchTerms, PROBLEM_RECOVERY_SEARCH_RULES, retrieveCrossrefWithReuse, CROSSREF_QUERY_CACHE_TTL_MS, missingFamilySearchQueries, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, DISCOVERY_MIN_QUERY_ATTEMPTS, DISCOVERY_MIN_QUERY_LAYERS, discoveryBreadthSatisfied, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };

@@ -57,10 +57,12 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
   },  {
     candidateId: 'ca-statcan-lode', provider: 'Statistics Canada Linkable Open Data Environment', jurisdiction: 'CA',
     roles: ['local-baseline', 'population-equity', 'geospatial-context'],
+    candidateDiscovery: false, causalEffectEvidence: false,
+    license: 'Open Government Licence - Canada (LODE collection; verify dataset notice)',
     accessState: 'catalogue-discovery', accessMethod: 'lode-dataset-discovery',
     discoveryUrl: 'https://www.statcan.gc.ca/en/developers/wds',
     integrationState: 'api-and-reuse-review', ingestionAllowed: false,
-    gate: 'Confirm current LODE distribution/API access and dataset-specific licence before implementation.'
+    gate: 'Baseline/context only; do not treat LODE records as intervention effectiveness or causal evidence. Confirm current LODE distribution/API access and dataset-specific licence before implementation.'
   },
   {
     candidateId: 'ca-business-benefits-finder', provider: 'Innovation, Science and Economic Development Canada', jurisdiction: 'CA',
@@ -85,6 +87,26 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     discoveryUrl: 'https://www.find-government-grants.service.gov.uk/',
     integrationState: 'third-party-api-not-verified', ingestionAllowed: false,
     gate: 'Obtain an authorized interface and reuse terms before automated ingestion.'
+  },
+  {
+    candidateId: 'au-qld-open-data', provider: 'Queensland Government Open Data Portal', jurisdiction: 'AU',
+    roles: ['local-baseline', 'problem-outcome', 'population-equity', 'intervention-universe', 'implementation', 'cost-resource', 'geospatial-context'],
+    evidenceRole: 'government-dataset-and-programme-discovery-lead', candidateDiscovery: 'dataset-lead-only', causalEffectEvidence: false,
+    accessState: 'public-catalogue-api-documented', accessMethod: 'ckan-action-api',
+    discoveryUrl: 'https://www.data.qld.gov.au/about',
+    apiRoot: 'https://www.data.qld.gov.au/api/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
+    ingestionAllowed: false, licensePolicy: 'package-level-review-required',
+    gate: 'Use CKAN package_search for catalogue discovery only. Validate live API health, dataset-level licence, resource format, update date, geographic coverage and provenance before ingestion. Catalogue results are leads, not intervention effectiveness or causal evidence.'
+  },
+  {
+    candidateId: 'au-nsw-data-nsw', provider: 'New South Wales Government Data.NSW', jurisdiction: 'AU',
+    roles: ['local-baseline', 'problem-outcome', 'population-equity', 'intervention-universe', 'implementation', 'cost-resource', 'geospatial-context'],
+    evidenceRole: 'government-dataset-and-programme-discovery-lead', candidateDiscovery: 'dataset-lead-only', causalEffectEvidence: false,
+    accessState: 'public-catalogue-api-documented', accessMethod: 'ckan-action-api',
+    discoveryUrl: 'https://www.data.nsw.gov.au/open-data/learn-about-datansw-open-data-portal',
+    apiRoot: 'https://data.nsw.gov.au/data/api/action/', integrationState: 'adapter-supported-generic-ckan; live-health-and-record-licence-validation-required',
+    ingestionAllowed: false, licensePolicy: 'package-level-review-required',
+    gate: 'Use the documented CKAN catalogue API for dataset discovery only. Validate live API health, dataset-level Creative Commons or other reuse terms, resource format, update date, geographic coverage and provenance before ingestion. Exclude datasets without an explicit reusable licence; catalogue results are leads, not causal evidence.'
   }
 ]);
 

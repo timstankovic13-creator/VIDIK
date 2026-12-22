@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const { createProviderRequestSlot } = require('../js/data-acquisition');
 const {
   discoverSourceDrivenInterventions,
+  createDiscoveryAcquisitionBudget,
   taxonomyTerms,
   isActionableInterventionTitle,
   interventionMatchesProblem,
@@ -157,6 +158,8 @@ function summarizeSourceDiagnostics(discovery) {
       recordsConsidered: attempt.recordsConsidered || 0,
       licenseRejectedRecords: attempt.licenseRejectedRecords || 0,
       failureReason: attempt.failureReason || null,
+      cacheHit: attempt.cacheHit || false,
+      sharedRequest: attempt.sharedRequest || false,
       failureStatus: attempt.failureStatus || null,
       providerReason: attempt.providerReason || null,
       failureClass: attempt.failureClass || null,
@@ -173,8 +176,11 @@ function summarizeSourceDiagnostics(discovery) {
 }
 
 test('VIDIK independent 60-problem generalization evaluation (baseline measurement only)', {
-  concurrency: 1,
-  timeout: 45 * 60 * 1000
+  // mapWithConcurrency below already bounds active cases to four. The parent
+  // test must permit the same subtest concurrency; concurrency: 1 silently
+  // serialized all 60 cases and consumed the entire one-hour test timeout.
+  concurrency: 4,
+  timeout: 60 * 60 * 1000
 }, async (t) => {
   assert.equal(CASES.length, 60, 'independent evaluation must contain exactly 60 cases');
   const seen = new Set();
@@ -184,6 +190,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
     seen.add(key);
   }
 
+  const acquisitionBudget = createDiscoveryAcquisitionBudget({ maxQueriesPerRun: 600, maxQueriesPerCase: 10 });
   const results = await mapWithConcurrency(CASES, 4, async ([workspace,jurisdiction,problem], index) => {
     let result = null;
     await t.test('case ' + String(index + 1).padStart(2,'0') + '/60 — ' + jurisdiction + ' — ' + problem,
@@ -193,7 +200,9 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
         const discovery = await discoverSourceDrivenInterventions({
           problem, jurisdiction, workspace, rows: 5, fetchImpl,
           providerRequestSlot: requestSlot,
-          signal: caseTest.signal
+          signal: caseTest.signal,
+          acquisitionBudget,
+          caseKey: [workspace, jurisdiction, problem].join('|')
         });
         assert.equal(discovery.problem, problem);
         assert.ok(discovery.discoveryHash, 'missing discovery hash');
@@ -271,6 +280,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
           topCandidates:candidates.slice(0,5).map(x=>x.name),
           candidateQualityDefects:candidates.filter(x=>!isActionableInterventionTitle(x.name,x.discoveryText)).length
         };
+        console.log('VIDIK_INDEPENDENT_60_CASE=' + JSON.stringify(result));
       });
     return result || {
       index:index+1,workspace,jurisdiction,problem,grade:'NO-RESULT',
@@ -318,6 +328,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
     casesWithSourceFailures:results.filter(x=>x.sourceFailures>0).length,
     totalSourceFailures:results.reduce((n,x)=>n+x.sourceFailures,0),
     totalCandidateQualityDefects:results.reduce((n,x)=>n+x.candidateQualityDefects,0),
+    crossrefQueryReuse:{queryAttempts:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).length,0),cacheHits:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.cacheHit).length,0),sharedRequests:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.sharedRequest).length,0),batchBudget:acquisitionBudget.snapshot()},
     note:'Exploratory first-look measurement only. No 60/60 STRONG pass threshold is imposed. Preserve this result before any tuning; compare only against this same frozen case set for subsequent change measurement.'
   };
   console.log('VIDIK_INDEPENDENT_60_SUMMARY=' + JSON.stringify(summary));

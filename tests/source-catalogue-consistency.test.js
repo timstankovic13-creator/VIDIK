@@ -48,7 +48,7 @@ for (const [id, jurisdiction, accessMethod, enabled] of [
 
 assert.equal(new Set(FEDERATED_SOURCE_CANDIDATES.map(item => item.candidateId)).size,
   FEDERATED_SOURCE_CANDIDATES.length, 'federated candidate IDs must be unique');
-assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 7, 'expected seven reviewed federated source candidates');
+assert.equal(FEDERATED_SOURCE_CANDIDATES.length, 9, 'expected nine reviewed federated source candidates');
 for (const candidate of FEDERATED_SOURCE_CANDIDATES) {
   assert.ok(candidate.discoveryUrl.startsWith('https://'), candidate.candidateId + ' must use HTTPS');
   assert.ok(candidate.roles.length > 0, candidate.candidateId + ' must declare evidence roles');
@@ -76,7 +76,7 @@ assert.equal(reporter.reuseStatus, 'record-level-review-required');
 const lode = byId('ca-statcan-lode');
 assert.equal(lode.license, 'Open Government Licence - Canada (LODE collection; verify dataset notice)');
 assert.equal(lode.ingestionAllowed, false, 'LODE remains gated until dataset endpoints and notices are verified');
-assert.match(lode.gate, /baseline\/context only/);
+assert.match(lode.gate, /baseline\/context only/i);
 const awards = byId('ca-grants-contributions-awards');
 assert.equal(awards.evidenceRole, 'historical-transfer-payment-award-and-recipient-context');
 assert.deepEqual(awards.roles, ['implementation', 'cost-resource', 'programme-delivery-context']);
@@ -96,6 +96,17 @@ assert.match(awards.gate, /streaming/i);
 assert.match(awards.gate, /Business Number/i);
 assert.match(awards.gate, /Expected results are intended outcomes/i);
 assert.match(awards.gate, /never infer programme effectiveness/i);
+
+for (const id of ['au-qld-open-data', 'au-nsw-data-nsw']) {
+  const item = byId(id);
+  assert.equal(item.jurisdiction, 'AU');
+  assert.equal(item.accessMethod, 'ckan-action-api');
+  assert.equal(item.candidateDiscovery, 'dataset-lead-only');
+  assert.equal(item.causalEffectEvidence, false);
+  assert.equal(item.ingestionAllowed, false, id + ' must remain gated pending live health and record-level licence validation');
+  assert.equal(item.licensePolicy, 'package-level-review-required');
+  assert.match(item.apiRoot, /\/api\/action\/$/);
+}
 const businessBenefits = byId('ca-business-benefits-finder');
 assert.equal(businessBenefits.candidateDiscovery, 'programme-lead-only');
 assert.equal(businessBenefits.causalEffectEvidence, false);
@@ -107,5 +118,5 @@ assert.match(businessBenefits.reuseStatus, /commercial reuse permitted/i);
 assert.ok(businessBenefits.resourceUrl.endsWith('.xlsx'));
 assert.equal(byId('uk-find-a-grant').candidateDiscovery, 'authorized-interface-only');
 
-console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' active sources, ' +
+console.log('source-catalogue-consistency.test.js: PASS (' + registryIds.length + ' registered sources, ' +
   FEDERATED_SOURCE_CANDIDATES.length + ' gated candidates)');
