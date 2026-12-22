@@ -618,7 +618,7 @@ test('literature fallback stops after three consecutive retryable failures per p
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
   for (const search of literature) {
-    assert.equal(search.queriesAttempted, 3);
+    assert.equal(search.queriesAttempted, 3, JSON.stringify({ sourceId: search.sourceId, attempts: search.attempts.map(attempt => ({ status: attempt.status, failureClass: attempt.failureClass, failureReason: attempt.failureReason })) }));
     assert.equal(search.terminalFailure, true);
     assert.equal(search.stopReason, 'retryable-failure-circuit-breaker');
     assert.equal(search.skippedQueries, search.queryBudget - 3);
