@@ -66,7 +66,7 @@ test('evidence search stops each provider after its first candidate match while 
 });
 
 
-test('evidence retrieval retries transient rate limits with bounded exponential backoff', async () => {
+test('evidence retrieval retries transient upstream failures with bounded exponential backoff', async () => {
   const source = {
     sourceId: 'openalex-works',
     url: 'https://api.openalex.org/works',
@@ -83,13 +83,13 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
     sleep: async ms => delays.push(ms),
     fetchImpl: async () => {
       attempts += 1;
-      if (attempts < 3) return { ok: false, status: 429, headers: { get: () => null } };
+      if (attempts < 3) return { ok: false, status: 503, headers: { get: () => null } };
       return response({ results: [] });
     }
   });
   assert.equal(run.retrieval.status, 200);
   assert.equal(attempts, 3);
-  assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
+  assert.deepEqual(delays, [20, 40], 'transient 5xx retries use bounded exponential backoff');
 });
 
 test('exhausted OpenAlex budget opens a provider cooldown and prevents repeat calls across cases', async () => {
