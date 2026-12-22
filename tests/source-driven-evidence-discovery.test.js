@@ -23,7 +23,7 @@ test('evidence discovery searches independent sources per candidate and imports 
 });
 
 
-test('evidence search stops each provider after its first candidate match while preserving source independence', async () => {
+test('evidence search stops after first provider match and does not count Crossref metadata as independent research', async () => {
   const candidate = {
     id: 'candidate:early-stop',
     name: 'community violence intervention',
@@ -60,9 +60,10 @@ test('evidence search stops each provider after its first candidate match while 
     'each independent provider should stop querying after its first candidate-matched lead');
   assert.equal(run.sourceSearches.length, 2);
   assert.ok(run.sourceSearches.every(search => search.status === 'evidence-leads-found'));
-  assert.equal(run.evidenceSufficiency.independentSourceFamilyCount, 2);
-  assert.equal(run.evidenceComplete, true,
-    'one useful lead from each of two independent source families is sufficient');
+  assert.equal(run.evidenceSufficiency.independentSourceCount, 1);
+  assert.equal(run.evidenceSufficiency.independentSourceFamilyCount, 1);
+  assert.equal(run.evidenceComplete, false,
+    'OpenAlex plus Crossref metadata alone must not satisfy independent research sufficiency');
 });
 
 
