@@ -63,11 +63,25 @@ jobs:
       OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
       OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
       OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+      CORE_API_KEY: ${{ secrets.CORE_API_KEY }}
+      CORE_COMMERCIAL_USE_APPROVED: ${{ secrets.CORE_COMMERCIAL_USE_APPROVED }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Verify evidence provider configuration without exposing credentials
+        run: |
+          if [ -n "${OPENAIRE_API_TOKEN:-}" ] || { [ -n "${OPENAIRE_CLIENT_ID:-}" ] && [ -n "${OPENAIRE_CLIENT_SECRET:-}" ]; }; then
+            echo "OpenAIRE credentials: configured"
+          else
+            echo "::warning::OpenAIRE credentials: missing; OpenAIRE will be skipped to avoid its unauthenticated request limit."
+          fi
+          if [ -n "${CORE_API_KEY:-}" ] && [ "${CORE_COMMERCIAL_USE_APPROVED:-}" = "true" ]; then
+            echo "CORE API key and commercial-use approval: configured"
+          else
+            echo "::warning::CORE is gated off until both its API key and commercial-use approval are configured."
+          fi
       - name: Verify Crossref polite-pool configuration
         run: |
           if [ -n "${CROSSREF_MAILTO:-}" ]; then
@@ -87,7 +101,7 @@ jobs:
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
-        if: ${{ (inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' || github.ref == 'refs/heads/test/shared-crossref-budget-60' || github.ref == 'refs/heads/quality/relevance-evidence-depth-2026-12-22') && env.CROSSREF_MAILTO != '' }}
+        if: ${{ (inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60') && env.CROSSREF_MAILTO != '' }}
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
