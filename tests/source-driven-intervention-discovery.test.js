@@ -2336,6 +2336,30 @@ test('Crossref repeated exact queries share one in-flight retrieval and cache su
   assert.equal(third.cacheHit, true);
 });
 
+test('Crossref bounded cache retains repeated queries across a large independent-case run', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const base = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works' };
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    return mockResponse({ message: { items: [{ DOI: '10.5555/cache-window', title: ['Cached result'] }] } });
+  };
+  const options = { fetchImpl, providerRequestSlot: async () => () => {}, sleep: async () => {} };
+  const firstUrl = new URL(base.url);
+  firstUrl.searchParams.set('query.bibliographic', 'first query');
+  firstUrl.searchParams.set('rows', '20');
+  await mod.retrieveCrossrefWithReuse({ ...base, url: firstUrl.toString() }, options);
+  for (let index = 0; index < 200; index += 1) {
+    const url = new URL(base.url);
+    url.searchParams.set('query.bibliographic', 'distinct query ' + index);
+    url.searchParams.set('rows', '20');
+    await mod.retrieveCrossrefWithReuse({ ...base, url: url.toString() }, options);
+  }
+  const repeated = await mod.retrieveCrossrefWithReuse({ ...base, url: firstUrl.toString() }, options);
+  assert.equal(fetchCalls, 201, 'the initial query should remain cached beyond the previous 128-entry eviction boundary');
+  assert.equal(repeated.cacheHit, true);
+});
+
 test('provider quota exhaustion is distinguished from ordinary transient rate limiting', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const quota = mod.classifyDiscoveryFailure({ message: 'upstream-http:429', status: 429, providerReason: 'Daily API budget exhausted' });
