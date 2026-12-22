@@ -1122,7 +1122,7 @@ function interventionFamilySearchTermsForProblem(problem, family) {
       : ['clean air intervention','respiratory health outreach','community health worker','smoke exposure health intervention','respiratory protection outreach'];
   }
   if (family === 'economic-support' && /\b(energy|utility|energy costs|energy expenses)\b/.test(p)) {
-    return ['energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentive'];
+    return ['energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentive','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','energy efficiency incentive'];
   }
   if (family === 'economic-support' && /\b(homelessness|rough sleeping|housing insecurity|housing instability)\b/.test(p)) {
     return ['rent bank','rental arrears grant','tenant emergency grant','income support benefit','eviction prevention services'];
@@ -1140,7 +1140,7 @@ function interventionFamilySearchTermsForProblem(problem, family) {
     return ['patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','hospital bed management','elective care capacity expansion'];
   }
   if (family === 'health-service' && /\b(hospital waiting times|hospital wait times|waiting times for hospital care|care delays|emergency department overcrowding|hospital overcrowding)\b/.test(p)) {
-    return ['same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization'];
+    return ['community paramedicine','mobile crisis response','mobile clinic','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization'];
   }
   return INTERVENTION_FAMILY_SEARCH_TERMS[family] || [];
 }
@@ -2152,7 +2152,7 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
     if (!waitingTimeMechanisms.some(term => candidateTitle.includes(term))) return false;
   }
   if (/\b(emergency department overcrowding|emergency department crowding|hospital overcrowding|ED crowding)\b/i.test(problemText)) {
-    const overcrowdingMechanisms = ['patient flow management','triage redesign','discharge coordination','ambulance offload reduction','same-day emergency care','rapid assessment unit','hospital bed management','hospital at home','community paramedicine','primary care access','urgent care'];
+    const overcrowdingMechanisms = ['patient flow management','triage redesign','discharge coordination','ambulance offload reduction','same-day emergency care','rapid assessment unit','hospital bed management','hospital at home','community paramedicine','mobile clinic','primary care access','urgent care'];
     if (!overcrowdingMechanisms.some(term => candidateTitle.includes(term))) return false;
   }
   // Flood is a narrower decision domain than broad climate resilience. Apply this
