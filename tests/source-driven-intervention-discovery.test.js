@@ -612,6 +612,8 @@ test('literature fallback records classified retrieval failures', async () => {
   });
   if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  if (previousOpenAireFallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previousOpenAireFallback;
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.ok(literature.length > 0);
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
@@ -654,7 +656,9 @@ test('literature fallback forwards the case abort signal into provider retrieval
 
 test('literature fallback stops after three consecutive retryable failures per provider and records skipped queries', async () => {
   const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireFallback = process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
   process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
+  process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = 'true';
   const callsByHost = {};
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
@@ -1971,9 +1975,11 @@ test('Semantic Scholar provides a bounded public literature fallback with source
 });
 
 
-test('high-volume intervention discovery uses one bounded anonymous OpenAIRE request without credentials', async () => {
+test('high-volume intervention discovery uses one bounded anonymous OpenAIRE request when explicitly enabled', async () => {
   const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireFallback = process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
   delete process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = 'true';
   let openAireCalls = 0;
   await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
@@ -1985,7 +1991,9 @@ test('high-volume intervention discovery uses one bounded anonymous OpenAIRE req
   });
   if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
-  assert.equal(openAireCalls, 1, 'unauthenticated OpenAIRE may contribute one bounded fallback request per problem');
+  if (previousOpenAireFallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previousOpenAireFallback;
+  assert.equal(openAireCalls, 1, 'explicitly enabled anonymous OpenAIRE may contribute one bounded fallback request per problem');
 });
 
 
