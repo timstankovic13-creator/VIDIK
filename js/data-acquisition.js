@@ -102,7 +102,7 @@ function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(r
       : Number.isFinite(source?.requestIntervalMs)
         ? Math.max(0, source.requestIntervalMs)
         : host === 'api.crossref.org'
-        ? (process.env.CROSSREF_MAILTO ? 350 : 1100)
+        ? 1100
         : host === 'api.openalex.org' ? 1000 : 0;
     const waitInterval = typeof intervalMs === 'function' ? intervalMs(source, url) : intervalMs ?? defaultInterval;
     if (signal?.aborted) return Promise.reject(signal.reason || new Error('provider-request-aborted'));

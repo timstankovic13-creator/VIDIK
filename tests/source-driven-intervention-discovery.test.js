@@ -2543,3 +2543,100 @@ test('provider quota exhaustion is distinguished from ordinary transient rate li
   assert.equal(throttled.class, 'rate-limited');
   assert.equal(throttled.terminal, false);
 });
+
+test('independent-60 weak cases receive problem-specific source-backed recovery pivots', () => {
+  const fixtures = [
+    ['reduce emergency department overcrowding', 'municipal', 'patient flow management'],
+    ['reduce air pollution', 'municipal', 'clean air zone'],
+    ['reduce energy costs', 'business', 'energy efficiency financing'],
+    ['reduce delivery delays', 'business', 'route optimization'],
+    ['reduce social isolation among seniors', 'community', 'accessible senior transportation'],
+    ['evaluate interventions to reduce homelessness', 'research', 'rent bank'],
+    ['evaluate ways to reduce hospital waiting times', 'research', 'patient flow management'],
+    ['reduce procurement cycle time', 'enterprise', 'supplier development program']
+  ];
+  for (const [problem, workspace, expected] of fixtures) {
+    const plan = buildDiscoveryQueryPlan(problem, workspace);
+    assert.ok(plan.some(item => item.query.toLowerCase() === expected),
+      problem + ': missing targeted recovery pivot ' + expected);
+  }
+});
+
+test('air-pollution relevance rejects marine pollution records that only mention emissions at sea', () => {
+  assert.equal(interventionMatchesProblem('reduce air pollution', {
+    name: 'Prevent pollution and reduce harmful emissions at sea',
+    discoveryText: 'A maritime programme to reduce harmful emissions at sea.'
+  }, 'municipal'), false);
+  assert.equal(interventionMatchesProblem('reduce air pollution', {
+    name: 'Clean air zone',
+    discoveryText: 'A clean air zone reduces vehicle emissions and particulate pollution in urban areas.'
+  }, 'municipal'), true);
+});
+
+test('hospital waiting-time relevance requires a care-flow or waiting-list mechanism', () => {
+  assert.equal(interventionMatchesProblem('evaluate ways to reduce hospital waiting times', {
+    name: 'community paramedicine',
+    discoveryText: 'A community paramedicine service.'
+  }, 'research'), false);
+  assert.equal(interventionMatchesProblem('evaluate ways to reduce hospital waiting times', {
+    name: 'mobile crisis response',
+    discoveryText: 'A mobile crisis response service.'
+  }, 'research'), false);
+  assert.equal(interventionMatchesProblem('evaluate ways to reduce hospital waiting times', {
+    name: 'patient flow management',
+    discoveryText: 'Hospital patient flow management and discharge coordination.'
+  }, 'research'), true);
+});
+
+test('hospital overcrowding and waiting-time mechanisms retain distinct service families', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  assert.ok(mod.inferInterventionFamily('patient flow management').includes('public-service'));
+  assert.ok(mod.inferInterventionFamily('same-day emergency care').includes('health-service'));
+  assert.ok(mod.inferInterventionFamily('energy efficiency financing').includes('economic-support'));
+  assert.ok(mod.inferInterventionFamily('accessible senior transportation').includes('accessibility'));
+  assert.ok(mod.inferInterventionFamily('clean air zone').includes('environmental'));
+  assert.ok(mod.inferInterventionFamily('rent bank').includes('economic-support'));
+  assert.ok(mod.inferInterventionFamily('supplier development program').includes('economic-support'));
+});
+
+test('OpenAlex exhausted budget is skipped across later discovery cases sharing the same runtime fetch', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  let openAlexRequests = 0;
+  const fetchImpl = async url => {
+    const value = String(url);
+    if (value.includes('api.openalex.org')) {
+      openAlexRequests += 1;
+      const bytes = Buffer.from(JSON.stringify({ error: { message: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.' } }));
+      return { ok: false, status: 429, headers: { get: () => null }, text: async () => bytes.toString('utf8'), arrayBuffer: async () => bytes };
+    }
+    if (value.includes('api.crossref.org')) return mockResponse({ message: { items: [] } });
+    return mockResponse({ success: true, result: { count: 0, results: [] } });
+  };
+  await mod.discoverSourceDrivenInterventions({ problem: 'reduce energy costs', jurisdiction: 'CA', workspace: 'business', fetchImpl });
+  await mod.discoverSourceDrivenInterventions({ problem: 'reduce delivery delays', jurisdiction: 'CA', workspace: 'business', fetchImpl });
+  assert.equal(openAlexRequests, 1, 'a quota-exhausted OpenAlex provider must be skipped for subsequent cases in the same batch/runtime');
+});
+
+test('Crossref request pacing remains at least one second even when a mailto is configured', async () => {
+  const { createProviderRequestSlot } = require('../js/data-acquisition');
+  const previous = process.env.CROSSREF_MAILTO;
+  process.env.CROSSREF_MAILTO = 'vidik-test@example.org';
+  let now = 1000;
+  const waits = [];
+  const slot = createProviderRequestSlot({
+    now: () => now,
+    sleep: async ms => { waits.push(ms); now += ms; },
+    overlapInFlightHosts: ['api.crossref.org']
+  });
+  try {
+    const source = { sourceId: 'crossref-works' };
+    const first = await slot(source, 'https://api.crossref.org/works');
+    first();
+    const second = await slot(source, 'https://api.crossref.org/works');
+    second();
+    assert.deepEqual(waits, [1100]);
+  } finally {
+    if (previous === undefined) delete process.env.CROSSREF_MAILTO;
+    else process.env.CROSSREF_MAILTO = previous;
+  }
+});

@@ -25,6 +25,7 @@ const CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
 const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 600;
 const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 10;
 const CROSSREF_QUERY_CACHES = new WeakMap();
+const OPENALEX_BUDGET_COOLDOWNS = new WeakMap();
 
 function crossrefQueryCacheKey(source) {
   const url = new URL(source.url);
@@ -388,18 +389,18 @@ const INTERVENTION_FAMILIES = [
   ['food-access','food','food bank','food access','food voucher','community food hub','mobile market','community kitchen','school meal'],
   ['public-safety','crime','violence','assault','domestic violence','sexual violence','partner assault','violence response','prevention','enforcement','patrol','policing','deterrence','violence interruption','credible messenger','safe passage'],
   ['mobility-safety','bike lane','protected lane','bus lane','transit','traffic','traffic calming','pedestrian crossing','signal timing','bus priority','safe routes to school','automated speed enforcement','road safety engineering','junction redesign','vision zero'],
-  ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach'],
+  ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','community health worker','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization','befriending program','senior social prescribing','community connection program','senior active living centre','group social activities'],
   ['climate-resilience','cooling centre','cooling center','cooling infrastructure','shade infrastructure','tree canopy','heat','smoke','emergency response','clean air shelter','home cooling','flood mitigation','stormwater','weatherization','wildfire smoke mitigation','smoke filtration','portable air cleaners','HEPA filtration','air filtration retrofit','wildfire evacuation support','evacuation support','evacuation transportation','emergency transportation','evacuation route planning','accessible evacuation','heat warning system','heat action plan','cool roof'],
   ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','inclusive recruitment','work sample assessment','selection assessment','unconscious bias'],
-  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','customer retention program','customer loyalty program','loyalty program','pricing intervention','price stabilization support','utility assistance','energy assistance','supplier diversification','carrier diversification','inventory buffer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive'],
+  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','customer retention program','customer loyalty program','loyalty program','pricing intervention','price stabilization support','utility assistance','energy assistance','supplier diversification','carrier diversification','inventory buffer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive','energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'],
   ['infrastructure','infrastructure','facility','project','preventive maintenance','asset management','capacity expansion','redundancy','retrofit','water efficiency','water conservation','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','concurrent application review','cross-departmental review coordination'],
   ['digital-access','broadband','internet','wi-fi','wifi','device','digital literacy','public computer','community technology','hotspot','digital inclusion'],
   ['regulatory','inspection','licensing','permit','regulation','compliance','internal controls','governance','water-use restriction','water use restriction','procurement process redesign','procurement workflow automation','e-procurement','digital procurement','procurement modernization','purchase order automation','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
-  ['accessibility','accessibility','accessible design','assistive technology','accommodation','inclusive service'],
+  ['accessibility','accessibility','accessible design','assistive technology','accommodation','inclusive service','accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults'],
   ['cybersecurity','zero trust','multi factor authentication','endpoint detection','security awareness','incident response'],
   ['business-continuity','backup and recovery','disaster recovery','business continuity planning','immutable backups','recovery testing','ransomware recovery'],
-  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access'],
-  ['environmental','noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction'],
+  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access','patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','emergency department flow redesign','hospital bed management','elective care capacity expansion'],
+  ['environmental','noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction','clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance'],
   ['energy','home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit'],
   ['education','school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion']
 ];
@@ -412,14 +413,14 @@ const INTERVENTION_FAMILY_SEARCH_TERMS = Object.freeze({
   'business-continuity':['backup and recovery','disaster recovery','business continuity planning','immutable backups','recovery testing','ransomware recovery'],
   'mobility-safety':['active transportation','transit service','education enforcement','bus priority','transit frequency','protected bike lane','protected cycle lane','pedestrian crossing','traffic calming','signal timing','road diet','safe routes','safe routes to school','automated speed enforcement','speed management','road safety engineering','junction redesign','intersection redesign','vision zero'],
   employment:['job placement','career pathway','manager training','flexible scheduling','skills training','internal mobility','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','blind recruitment','inclusive recruitment','work sample assessment'],
-  'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','supplier diversification','carrier diversification','inventory buffer','utility assistance','energy bill assistance','cash transfer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','development incentives','development fees deferral','density bonus','rent bank','rental arrears grant','tenant emergency grant','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive'],
+  'economic-support':['small business grant','small business loan','working capital support','business continuity support','business retention program','business advisory service','procurement support','supplier diversification','carrier diversification','inventory buffer','utility assistance','energy bill assistance','cash transfer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','development incentives','development fees deferral','density bonus','rent bank','rental arrears grant','tenant emergency grant','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive','energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'],
   infrastructure:['preventive maintenance','asset management','capacity expansion','redundancy','retrofit','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','warehouse automation','emergency response coordination','incident command','business continuity response','infrastructure sequencing','infrastructure coordination','concurrent infrastructure servicing','parallel infrastructure approvals','public land strategy','public land disposition','concurrent application review','cross-departmental review coordination'],
   'digital-access':['broadband subsidy','broadband voucher','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','digital literacy training','community technology centre','computer access program'],
   regulatory:['permit modernization','one stop permitting','one-stop permitting','one-stop shop permitting','digital permitting','online permitting','permit streamlining','permit reform','permit process redesign','permit review modernization','construction permit streamlining','inspection reform','licensing reform','compliance automation','internal controls','compliance workflow automation','regulatory workflow redesign','regulatory case management','procurement process redesign','procurement workflow automation','e-procurement','digital procurement','procurement modernization','purchase order automation','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
-  accessibility:['accessible design','assistive technology','accommodation program','inclusive customer service','inclusive service design'],
+  accessibility:['accessible design','assistive technology','accommodation program','inclusive customer service','inclusive service design','accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults'],
   cybersecurity:['zero trust','multi factor authentication','endpoint detection','security awareness training','backup and recovery','incident response'],
-  'public-service':['library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access'],
-  environmental:['noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction'],
+  'public-service':['library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access','patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','emergency department flow redesign','hospital bed management','elective care capacity expansion'],
+  environmental:['noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction','clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance'],
   energy:['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit','commercial energy rebate','utility cost assistance','energy cost assistance','demand response incentive'],
   education:['school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion']
 });
@@ -457,7 +458,7 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
   research: {
     safety: ['hot spot policing','focused deterrence','violence interruption','community violence intervention'],
     housing: ['housing first','rapid rehousing','supportive housing','rental assistance','eviction prevention'],
-    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach'],
+    health: ['care navigation','community paramedicine','mobile crisis response','overdose prevention','clean air intervention','respiratory health outreach','heat-health outreach','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization'],
     climate: ['cooling centre','clean air shelter','smoke filtration','home weatherization','flood mitigation','wildfire smoke mitigation','air filtration retrofit'],
     mobility: ['traffic calming','bus priority','protected bike lane','pedestrian crossing','demand responsive transit','demand-responsive transit','community transportation','rural transit service','transit subsidy','community shuttle','volunteer driver program'],
     food: ['food insecurity','food access','food voucher','community food hub','mobile market','community kitchen','school meal program','grocery subsidy','food assistance'],
@@ -467,7 +468,7 @@ const LEGACY_INTERVENTION_CLASSES = Object.freeze({
   enterprise: {
     cybersecurity: ['zero trust','multi factor authentication','endpoint detection','security awareness training','backup and recovery'],
     governance: ['data governance program','master data management','privacy impact assessment','compliance automation','internal controls'],
-    economic: ['process automation','workflow redesign','supplier diversification','capacity planning'],
+    economic: ['process automation','workflow redesign','supplier diversification','capacity planning','supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'],
     employment: ['workforce planning','manager training','employee assistance','skills training','internal mobility','frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','adult skills completion','adult skills programmes','skills programmes','skills programme completion','training completion','adult learner persistence','rural workforce retention','rural recruitment incentives','relocation and housing support','locum coverage','team based rural practice','telehealth enablement','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy'],
     accessibility: ['accessible design','assistive technology','service accommodation','inclusive service design'],
@@ -576,7 +577,7 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
     employment: ['job placement','career pathway','job training','skills training','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy'],
     governance: ['permit modernization','one stop permitting','one-stop permitting','one-stop shop permitting','digital permitting','online permitting','permit streamlining','permit reform','permit process redesign','permit review modernization','construction permit streamlining','inspection reform','zoning reform','development standards reform','infrastructure sequencing','development incentives','development fees deferral','public land strategy','public land disposition','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
     publicService: ['library service redesign','extended library hours','mobile library','self service library','queue management','appointment scheduling','service capacity expansion','digital inclusion program','broadband subsidy','internet subsidy','device lending','device grant','public wi-fi','public wifi','community technology centre','digital literacy training','computer access'],
-    environment: ['noise mitigation','noise barrier','quiet pavement','water treatment','water quality monitoring','source water protection','air pollution control','waste reduction'],
+    environment: ['noise mitigation','noise barrier','quiet pavement','water treatment','water quality monitoring','source water protection','air pollution control','waste reduction','clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance'],
     emergencyResponse: ['emergency response coordination','incident command','business continuity response','disaster response planning'],
     digitalAccess: ['digital inclusion','digital inclusion program','digital inclusion programme','broadband subsidy','broadband voucher','broadband voucher scheme','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','public wifi','digital literacy training','community technology centre','computer access program']
   },
@@ -591,11 +592,11 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
   community: {
     safety: ['violence interruption','youth mentoring','credible messenger','community patrol','safe passage'],
     housing: ['housing first','rental assistance','tenant support','community land trust','housing navigation'],
-    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach'],
+    health: ['peer support','mobile clinic','community health worker','care navigation','mental health outreach','clean air intervention','respiratory health outreach','heat-health outreach','community heat response','home wellness checks','hydration outreach','befriending program','senior social prescribing','community connection program','senior active living centre','group social activities'],
     food: ['community food hub','food voucher','mobile market','community kitchen','school meal program'],
     climate: ['cooling centre','clean air shelter','disaster preparedness training','evacuation support','home weatherization','shade infrastructure','tree canopy','cooling infrastructure','home cooling','cool roof','cool-roof','heat-health outreach','heat warning systems','wildfire smoke mitigation','smoke filtration','air filtration retrofit','wildfire evacuation support','emergency transportation','evacuation route planning','accessible evacuation'],
     employment: ['job placement','bridge training','language training','apprenticeship support'],
-    accessibility: ['accessible recreation programming','inclusive recreation design','adaptive recreation','universal design','accessible transit','paratransit','demand-responsive transit','travel training','door-to-door transportation','accessible vehicle service','recreation inclusion support'],
+    accessibility: ['accessible recreation programming','inclusive recreation design','adaptive recreation','universal design','accessible transit','paratransit','demand-responsive transit','travel training','door-to-door transportation','accessible vehicle service','recreation inclusion support','accessible senior transportation','senior mobility services','age-friendly public spaces','digital inclusion for older adults'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
   research: {
@@ -608,7 +609,7 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
     employment: ['job training','wage subsidy','career pathway','reskilling program','worker displacement','displacement support','redeployment','worker transition'],
     economic: ['energy poverty','energy insecurity','fuel poverty','utility assistance','energy bill assistance','home energy assistance','income support','affordability assistance'],
     energy: ['home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit','home weatherization'],
-    publicService: ['hospital waiting times','hospital wait times','patient flow management','appointment scheduling','triage redesign','discharge coordination','care delays','queue management'],
+    publicService: ['hospital waiting times','hospital wait times','patient flow management','appointment scheduling','triage redesign','discharge coordination','care delays','queue management','waiting list management','centralized referral management','hospital bed management','elective care capacity expansion'],
     digitalAccess: ['digital inclusion','broadband voucher','internet access support','device lending','digital literacy']
   },
   enterprise: {
@@ -702,7 +703,8 @@ function enterpriseProblemProfile(problem) {
     { match: /procurement.*cycle|cycle.*procurement|procurement cycle time/, classes: [
       'procurement process redesign','procurement workflow automation','e-procurement',
       'digital procurement','procurement modernization','purchase order automation',
-      'process automation','workflow redesign','supplier diversification','capacity planning'
+      'process automation','workflow redesign','supplier diversification','capacity planning',
+      'supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'
     ] },
     { match: /employee burnout|burnout/, classes: ['workforce planning','manager training','employee assistance','skills training','internal mobility'] },
     { match: /cloud infrastructure costs|cloud costs|cloud cost optimization|cloud spending/, classes: ['cloud cost optimization','workload rightsizing','capacity optimization','autoscaling','reserved capacity optimization','storage optimization','finops'] },
@@ -1082,6 +1084,9 @@ function interventionFamilySearchTermsForProblem(problem, family) {
   if (family === 'economic-support' && /\b(delivery delay|delivery lead time|fulfillment delay|shipping delay)\b/.test(p)) {
     return ['carrier diversification','route optimization','dispatch optimization','inventory positioning','last-mile network redesign','delivery capacity planning'];
   }
+  if (family === 'infrastructure' && /\b(delivery delay|delivery lead time|fulfillment delay|shipping delay)\b/.test(p)) {
+    return ['route optimization','delivery scheduling','fleet optimization','dispatch optimization','warehouse automation','inventory positioning','last-mile network redesign'];
+  }
   if (family === 'regulatory' && /\b(data governance|data stewardship|data quality|master data)\b/.test(p)) {
     return ['data governance program','master data management','data stewardship program','data quality management','data standards program','privacy impact assessment'];
   }
@@ -1116,8 +1121,26 @@ function interventionFamilySearchTermsForProblem(problem, family) {
       ? ['heat-health outreach','community heat response','home wellness checks','hydration outreach','heat illness prevention','cooling centre outreach']
       : ['clean air intervention','respiratory health outreach','community health worker','smoke exposure health intervention','respiratory protection outreach'];
   }
-  if (family === 'economic-support' && /\b(energy|utility)\b/.test(p)) {
-    return ['commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','demand response incentive','energy efficiency incentive'];
+  if (family === 'economic-support' && /\b(energy|utility|energy costs|energy expenses)\b/.test(p)) {
+    return ['energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentive'];
+  }
+  if (family === 'economic-support' && /\b(homelessness|rough sleeping|housing insecurity|housing instability)\b/.test(p)) {
+    return ['rent bank','rental arrears grant','tenant emergency grant','income support benefit','eviction prevention services'];
+  }
+  if (family === 'economic-support' && /\b(procurement|purchasing|supplier)\b/.test(p)) {
+    return ['supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services'];
+  }
+  if (family === 'accessibility' && /\b(seniors?|older adults?|social isolation|loneliness)\b/.test(p)) {
+    return ['accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults'];
+  }
+  if (family === 'environmental' && /\b(air pollution|air quality)\b/.test(p)) {
+    return ['clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance','air pollution control'];
+  }
+  if (family === 'public-service' && /\b(hospital|emergency department|waiting times|waiting time|care delays|overcrowding)\b/.test(p)) {
+    return ['patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','hospital bed management','elective care capacity expansion'];
+  }
+  if (family === 'health-service' && /\b(hospital waiting times|hospital wait times|waiting times for hospital care|care delays|emergency department overcrowding|hospital overcrowding)\b/.test(p)) {
+    return ['same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization'];
   }
   return INTERVENTION_FAMILY_SEARCH_TERMS[family] || [];
 }
@@ -1190,6 +1213,14 @@ function buildMechanismSearchQueries(problem, workspace = 'municipal') {
 }
 
 const PROBLEM_RECOVERY_SEARCH_RULES = Object.freeze([
+  [/emergency department overcrowding|emergency department crowding|hospital overcrowding|ED crowding/, ['patient flow management','emergency department triage redesign','hospital discharge coordination','ambulance offload reduction','same-day emergency care','rapid assessment unit']],
+  [/air pollution|air quality/, ['clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance','air pollution control']],
+  [/energy costs|energy expenses|utility costs|energy expenditure|reduce energy|lower energy/, ['energy efficiency financing','energy retrofit grants','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentives']],
+  [/delivery delays|delivery lead times|fulfillment delays|shipping delays|reduce delivery(?! emissions)/, ['route optimization','delivery scheduling','fleet optimization','warehouse automation','inventory positioning','carrier diversification','last-mile network redesign']],
+  [/social isolation among seniors|senior social isolation|social isolation in older adults|loneliness among seniors|loneliness among older adults/, ['accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults']],
+  [/evaluate interventions to reduce homelessness|interventions to reduce homelessness|reduce homelessness|rough sleeping|housing insecurity/, ['rent bank','rental arrears grant','eviction prevention services','housing navigation','street outreach','tenant emergency assistance']],
+  [/hospital waiting times|hospital wait times|waiting times for hospital care|care delays/, ['patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','same-day emergency care','rapid assessment unit','hospital at home']],
+  [/procurement cycle time|procurement lead time|purchasing cycle time|procurement delays/, ['supplier development program','supplier financing','prompt payment program','purchasing cooperative','shared procurement services','supplier onboarding redesign']],
   [/ambulance offload|hospital.*offload/, ['ambulance offload reduction', 'emergency department patient transfer']],
   [/snow clearance.*cycling|cycling.*snow clearance/, ['winter cycling route maintenance', 'bicycle lane snow clearance']],
   [/isolation.*rural older|rural older.*isolation/, ['rural social prescribing', 'community connector outreach']],
@@ -2110,6 +2141,20 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
 function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   const problemText=normalizeText(problem),candidateText=normalizeText((candidate?.name||'')+' '+(candidate?.discoveryText||''));
   if(!isActionableInterventionTitle(candidate?.name || '', candidate?.discoveryText || '', { allowDescriptionSignals: true })) return false;
+  const candidateTitle = normalizeText(candidate?.name || '').toLowerCase();
+  if (/\b(air pollution|air quality)\b/i.test(problemText)) {
+    const airSpecificMechanism = /\b(air quality|air pollution|clean air|particulate|low emission zone|clean air zone|vehicle emissions|industrial emissions|emissions control|emissions inspection|air filtration|air purifier|stack emissions)\b/i.test(candidateTitle);
+    const marineOnly = /\b(sea|marine|maritime|ship|shipping|vessel|ocean)\b/i.test(candidateTitle) && !/\b(air quality|air pollution|air emissions)\b/i.test(candidateTitle);
+    if (!airSpecificMechanism || marineOnly) return false;
+  }
+  if (/\b(hospital waiting times|hospital wait times|waiting times for hospital care|care delays)\b/i.test(problemText)) {
+    const waitingTimeMechanisms = ['patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','appointment scheduling','elective care capacity expansion','same-day emergency care','rapid assessment unit','nurse-led urgent care','hospital at home','virtual ward','ambulatory care pathway','preoperative optimization','hospital bed management','elective pathway redesign'];
+    if (!waitingTimeMechanisms.some(term => candidateTitle.includes(term))) return false;
+  }
+  if (/\b(emergency department overcrowding|emergency department crowding|hospital overcrowding|ED crowding)\b/i.test(problemText)) {
+    const overcrowdingMechanisms = ['patient flow management','triage redesign','discharge coordination','ambulance offload reduction','same-day emergency care','rapid assessment unit','hospital bed management','hospital at home','community paramedicine','primary care access','urgent care'];
+    if (!overcrowdingMechanisms.some(term => candidateTitle.includes(term))) return false;
+  }
   // Flood is a narrower decision domain than broad climate resilience. Apply this
   // guard before problem-specific shortcuts and semantic groups so heat, smoke, and
   // generic shelter interventions cannot qualify for a flood decision.
@@ -2318,7 +2363,9 @@ function sourceQueryPlanFor(source, queryPlan) {
 async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null}={}){
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter(source => supplied || source.sourceId !== 'openaire-graph' || process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED === 'true').filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
-  let openAlexBudgetExhausted = false;
+  const openAlexCooldown = typeof fetchImpl === 'function' ? OPENALEX_BUDGET_COOLDOWNS.get(fetchImpl) : null;
+  if (openAlexCooldown && openAlexCooldown.until <= Date.now()) OPENALEX_BUDGET_COOLDOWNS.delete(fetchImpl);
+  let openAlexBudgetExhausted = Boolean(openAlexCooldown && openAlexCooldown.until > Date.now());
   const acquisitionCaseKey = caseKey || [workspace, jurisdiction || 'unspecified', problem].join('|');
   // Single-decision production calls still receive a hard Crossref cap. Batch
   // evaluators may inject one shared budget to enforce a run-wide ceiling.
@@ -2576,7 +2623,12 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             }
           } catch (error) {
           if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
-            if (source.sourceId === 'openalex-works' && isOpenAlexBudgetExhaustion(error)) openAlexBudgetExhausted = true;
+            if (source.sourceId === 'openalex-works' && isOpenAlexBudgetExhaustion(error)) {
+              openAlexBudgetExhausted = true;
+              if (typeof fetchImpl === 'function') OPENALEX_BUDGET_COOLDOWNS.set(fetchImpl, {
+                until: Date.now() + Math.max(Number(error?.retryAfterMs) || 0, 60 * 60 * 1000)
+              });
+            }
             const failure = classifyDiscoveryFailure(error);
             attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'intervention-literature-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
             if (failure.terminal) {
