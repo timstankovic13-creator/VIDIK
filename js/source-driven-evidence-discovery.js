@@ -1,17 +1,23 @@
 'use strict';
 
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
-const { SOURCE_REGISTRY } = require('./source-registry');
-const EVIDENCE_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils', 'crossref-works', 'europe-pmc', 'openaire-graph']);
-const DEFAULT_EVIDENCE_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils', 'crossref-works', 'europe-pmc']);
+const { getRuntimeSourceRegistry } = require('./source-registry');
+const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc']);
+// This is the allow-list of supported evidence providers. Selection below applies
+// credential and commercial-use gates before any provider is scheduled.
+const DEFAULT_EVIDENCE_SOURCE_IDS = new Set(EVIDENCE_SOURCE_IDS);
 const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
   'openalex-works': 'open-literature-index',
   'openaire-graph': 'open-literature-index',
+  'core-works': 'core-research-aggregator',
   'pubmed-eutils': 'biomedical-index',
   'europe-pmc': 'biomedical-index',
   'crossref-works': 'bibliographic-metadata-index'
 });
-const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['openalex-works', 'pubmed-eutils']);
+// Crossref is useful for DOI/metadata recall but is not an independent research
+// evidence source. It must never satisfy the independent-source threshold.
+const EVIDENCE_INDEPENDENT_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc']);
+const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['core-works', 'openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
 
 // One candidate-matched lead is enough from each provider. Evidence sufficiency
@@ -124,9 +130,21 @@ function selectDefaultEvidenceSources(candidate, problem) {
   const biomedicalNeed = families.some(family =>
     ['health-service', 'accessibility', 'public-safety'].includes(family)
   ) || /health|healthcare|medical|patient|disability|accessible|accessibility|overdose|opioid|mental health|clinical|violent crime|violence|crime prevention|crime reduction|public safety/.test(text);
-  return SOURCE_REGISTRY
-    .filter(source => DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
-    .filter(source => biomedicalNeed || !['pubmed-eutils', 'europe-pmc'].includes(source.sourceId));
+  const openAireConfigured = Boolean(process.env.OPENAIRE_API_TOKEN || (process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET));
+  const coreApproved = Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true');
+  const priority = new Map([
+    ['openaire-graph', 0], ['core-works', 1], ['pubmed-eutils', 2],
+    ['europe-pmc', 3], ['crossref-works', 4], ['openalex-works', 5]
+  ]);
+  return getRuntimeSourceRegistry()
+    .filter(source => source.enabled !== false && DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
+    .filter(source => source.sourceId !== 'openaire-graph' || openAireConfigured)
+    .filter(source => source.sourceId !== 'core-works' || coreApproved)
+    .filter(source => biomedicalNeed || !['pubmed-eutils', 'europe-pmc'].includes(source.sourceId))
+    .map(source => source.sourceId === 'openaire-graph' && openAireConfigured
+      ? { ...source, requestIntervalMs: 1000 }
+      : source)
+    .sort((a, b) => (priority.get(a.sourceId) ?? 99) - (priority.get(b.sourceId) ?? 99));
 }
 function queryFor(candidate, problem) {
   const name = String(candidate?.name || '').trim();
@@ -167,16 +185,20 @@ function buildEvidenceSearchUrl(source, query) {
     url.searchParams.set('search', query);
     url.searchParams.set('page_size', '20');
     url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
+  } else if (source.sourceId === 'core-works') {
+    url.searchParams.set('q', query);
+    url.searchParams.set('limit', '20');
+    url.searchParams.set('offset', '0');
   } else url.searchParams.set('search', query);
   return url.toString();
 }
-function canonicalEvidenceSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
+function canonicalEvidenceSource(source) { return getRuntimeSourceRegistry().find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceIsAuthoritative(source) {
   const canonical = canonicalEvidenceSource(source);
-  if (!canonical || !EVIDENCE_SOURCE_IDS.has(canonical.sourceId)) return false;
+  if (!canonical || canonical.enabled === false || !EVIDENCE_SOURCE_IDS.has(canonical.sourceId)) return false;
   // Authority follows the canonical registry. A caller-supplied jurisdiction may
   // refine the request, but it cannot relabel the registered source.
-  if (source?.jurisdiction && source.jurisdiction !== canonical.jurisdiction) return false;
+  if (source?.jurisdiction && canonical.jurisdiction !== 'international' && source.jurisdiction !== canonical.jurisdiction) return false;
   return canonical.domain === 'causal-evidence' &&
     (canonical.jurisdiction === 'international' || canonical.sourceId === 'pubmed-eutils');
 }
@@ -273,7 +295,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
     const rows = Array.isArray(payload?.resultList?.result) ? payload.resultList.result : [];
     return rows.slice(0, 20).map(row => {
       const title = String(row.title || '').trim();
-      const abstract = String(row.abstractText || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const abstract = String(row.abstractText || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const searchable = `${title} ${abstract}`.trim();
       const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
       const externalId = row.doi || row.pmid || row.id || null;
@@ -298,7 +320,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
       const titleValue = row.mainTitle || row.title || row.metadata?.title || '';
       const title = String(Array.isArray(titleValue) ? (titleValue[0]?.value || titleValue[0] || '') : (titleValue?.value || titleValue)).trim();
       const descriptions = Array.isArray(row.descriptions) ? row.descriptions.map(item => typeof item === 'string' ? item : item?.description || item?.value || '').filter(Boolean).join(' ') : '';
-      const abstract = String(descriptions || row.description || row.abstract || row.metadata?.description || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const abstract = String(descriptions || row.description || row.abstract || row.metadata?.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const searchable = `${title} ${abstract}`.trim();
       const pids = Array.isArray(row.pids) ? row.pids : [];
       const doi = row.doi || row.ids?.doi || pids.find(pid => String(pid.scheme || '').toLowerCase() === 'doi')?.value || null;
@@ -335,6 +357,25 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
       };
     }).filter(row => row.title && Boolean(row.relevanceStatus));
   }
+  if (source.sourceId === 'core-works') {
+    const rows = Array.isArray(payload?.results) ? payload.results : [];
+    return rows.slice(0, 20).map(row => {
+      const title = String(row.title || '').trim();
+      const abstract = String(row.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const searchable = `${title} ${abstract}`.trim();
+      const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
+      const externalId = row.doi || row.id || null;
+      return {
+        id: `evidence:${source.sourceId}:${externalId || title}`,
+        candidateId: candidate.id, problem, sourceId: source.sourceId,
+        sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId],
+        sourceRole: 'causal-research-index', sourceType: 'open-access-research-aggregator',
+        title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
+        relevanceStatus,
+        provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId, doi: row.doi || null, contentBasis: abstract ? 'title-and-abstract' : 'title-only' }
+      };
+    }).filter(row => row.title && Boolean(row.relevanceStatus));
+  }
   if (source.sourceId === 'openalex-works') {
     const rows = Array.isArray(payload?.results) ? payload.results : [];
     return rows.slice(0, 20).map(row => { const title = String(row.display_name || row.title || '').trim(); const abstract = openAlexAbstractText(row); const searchable = `${title} ${abstract}`.trim(); const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem); return { id: `evidence:${source.sourceId}:${row.id || row.doi || row.display_name || row.title}`, candidateId: candidate.id, problem, sourceId: source.sourceId, sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId], sourceRole: 'causal-research-index', sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId], sourceRole: 'causal-research-index', sourceType: 'independent-causal-research', title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false, relevanceStatus, provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: row.doi || row.id || null, doi: row.doi || null, contentBasis: abstract ? 'title-and-abstract' : 'title-only' } }; }).filter(row => row.title && Boolean(row.relevanceStatus));
@@ -357,6 +398,10 @@ function evidenceLeadIdentityKeys(lead) {
   if (doi) keys.push('doi:' + doi.toLowerCase().replace(/[.,;]+$/, ''));
   const pmid = provenance.pmid || (lead?.sourceId === 'pubmed-eutils' ? externalId : null);
   if (pmid) keys.push('pmid:' + String(pmid).toLowerCase());
+  const normalizedTitle = normalizeEvidenceText(lead?.title).replace(/[^a-z0-9]/g, '');
+  // Some repositories omit DOIs or expose different identifiers for the same work.
+  // Exact normalized-title identity is a conservative cross-index duplicate guard.
+  if (normalizedTitle.length >= 20) keys.push('title:' + normalizedTitle);
   if (!keys.length && lead?.id) keys.push(String(lead.id).toLowerCase());
   return [...new Set(keys)];
 }
@@ -387,9 +432,14 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   const usable = sourceSearches.filter(search => search.status !== 'search-failed'); const failed = sourceSearches.filter(search => search.status === 'search-failed'); const uniqueLeads = deduplicateEvidenceLeads(evidenceLeads);
   const relevantLeads = uniqueLeads.filter(lead => lead.relevanceStatus === 'candidate-match' || lead.relevanceStatus === 'verified');
   const contributingSourceIds = lead => lead.sourceIds || [lead.sourceId];
-  const independentSourceCount = new Set(relevantLeads.flatMap(contributingSourceIds)).size;
-  const independentSourceFamilyCount = new Set(relevantLeads.flatMap(lead => contributingSourceIds(lead).map(sourceId => EVIDENCE_SOURCE_FAMILIES[sourceId] || sourceId))).size;
-  const causalSourceCount = new Set(relevantLeads.flatMap(contributingSourceIds).filter(sourceId => EVIDENCE_CAUSAL_SOURCE_IDS.has(sourceId))).size;
+  // Count distinct deduplicated research records, not provider appearances. The
+  // same DOI returned by CORE and OpenAlex is one study, not two independent studies.
+  const independentLeads = relevantLeads.filter(lead => contributingSourceIds(lead).some(sourceId => EVIDENCE_INDEPENDENT_SOURCE_IDS.has(sourceId)));
+  const independentSourceCount = independentLeads.length;
+  const independentSourceFamilyCount = new Set(independentLeads.flatMap(lead => contributingSourceIds(lead)
+    .filter(sourceId => EVIDENCE_INDEPENDENT_SOURCE_IDS.has(sourceId))
+    .map(sourceId => EVIDENCE_SOURCE_FAMILIES[sourceId] || sourceId))).size;
+  const causalSourceCount = independentLeads.filter(lead => contributingSourceIds(lead).some(sourceId => EVIDENCE_CAUSAL_SOURCE_IDS.has(sourceId))).length;
   // Crossref can improve provider diversity and recall, but it is a bibliographic
   // metadata index, not causal identification. Completion therefore requires at
   // least one causal provider plus two independent provider families.
@@ -477,6 +527,12 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
         if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) break;
       }
     }
+    const interimSufficiency = assessEvidenceSufficiency({
+      sourceSearches: searches,
+      evidenceLeads: deduplicateEvidenceLeads(rawLeads),
+      requiredEvidence: candidate.requiredEvidence || ['causal','implementation','cost','equity']
+    });
+    if (interimSufficiency.evidenceComplete) break;
   }
   const evidenceLeads = deduplicateEvidenceLeads(rawLeads);
   const sufficiency = assessEvidenceSufficiency({ sourceSearches: searches, evidenceLeads, requiredEvidence: candidate.requiredEvidence || ['causal','implementation','cost','equity'] });
@@ -517,4 +573,4 @@ async function discoverCandidateUniverseEvidence({ problem, candidates = [], sou
     effectsImported: false
   };
 }
-module.exports = { selectDefaultEvidenceSources, DEFAULT_EVIDENCE_SOURCE_IDS, DEFAULT_EVIDENCE_RETRY_ATTEMPTS, DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, isRetryableEvidenceError, retrieveEvidenceWithRetry, EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };
+module.exports = { selectDefaultEvidenceSources, DEFAULT_EVIDENCE_SOURCE_IDS, DEFAULT_EVIDENCE_RETRY_ATTEMPTS, DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, isRetryableEvidenceError, retrieveEvidenceWithRetry, EVIDENCE_SOURCE_IDS, EVIDENCE_SOURCE_FAMILIES, EVIDENCE_INDEPENDENT_SOURCE_IDS, EVIDENCE_CAUSAL_SOURCE_IDS, queryFor, evidenceLeadRelevant, evidenceLeadRelevance, buildPubmedSummaryUrl, buildPubmedAbstractUrl, extractPubmedAbstracts, buildEvidenceSearchUrl, canonicalEvidenceSource, sourceIsAuthoritative, extractEvidenceLeads, sanitizeEvidenceLead, deduplicateEvidenceLeads, assessEvidenceSufficiency, discoverCandidateEvidence, discoverCandidateUniverseEvidence };

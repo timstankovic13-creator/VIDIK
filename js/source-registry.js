@@ -203,10 +203,104 @@ const SOURCE_REGISTRY = Object.freeze([
   }
 ]);
 
+let runtimeCataloguePolicy = null;
+
+function getRuntimeSourceRegistry() {
+  if (!runtimeCataloguePolicy) return SOURCE_REGISTRY;
+  return SOURCE_REGISTRY.map(source => Object.freeze({
+    ...source,
+    ...(runtimeCataloguePolicy.get(source.sourceId) || {})
+  }));
+}
+
+function setRuntimeSourceCatalogue(rows) {
+  if (!Array.isArray(rows)) throw new Error('runtime-source-catalogue-rows-required');
+  const byId = new Map();
+  for (const row of rows) {
+    if (!row || typeof row.source_id !== 'string' || !row.source_id) {
+      throw new Error('runtime-source-catalogue-source-id-required');
+    }
+    if (byId.has(row.source_id)) throw new Error('runtime-source-catalogue-duplicate-source:' + row.source_id);
+    byId.set(row.source_id, row);
+  }
+  const expectedIds = new Set(SOURCE_REGISTRY.map(source => source.sourceId));
+  for (const source of SOURCE_REGISTRY) {
+    if (!byId.has(source.sourceId)) throw new Error('runtime-source-catalogue-missing-source:' + source.sourceId);
+  }
+  for (const sourceId of byId.keys()) {
+    if (!expectedIds.has(sourceId)) throw new Error('runtime-source-catalogue-unregistered-source:' + sourceId);
+  }
+
+  const nextPolicy = new Map();
+  for (const source of SOURCE_REGISTRY) {
+    const row = byId.get(source.sourceId);
+    const expectedOrigin = new URL(source.url).origin;
+    const parity = [
+      ['provider', source.provider],
+      ['jurisdiction', source.jurisdiction],
+      ['domain', source.domain],
+      ['access_method', source.accessMethod],
+      ['endpoint_origin', expectedOrigin]
+    ];
+    for (const [field, expected] of parity) {
+      if (row[field] !== expected) {
+        throw new Error('runtime-source-catalogue-parity-mismatch:' + source.sourceId + ':' + field);
+      }
+    }
+    if (typeof row.enabled !== 'boolean') throw new Error('runtime-source-catalogue-enabled-invalid:' + source.sourceId);
+    if (source.enabled === false && row.enabled === true) {
+      throw new Error('runtime-source-catalogue-cannot-enable-code-disabled-source:' + source.sourceId);
+    }
+    const interval = Number(row.rate_limit_min_interval_ms);
+    if (!Number.isInteger(interval) || interval < 0) throw new Error('runtime-source-catalogue-rate-limit-invalid:' + source.sourceId);
+    const authRequirement = String(row.auth_requirement || 'public');
+    if (!['public','api-key','oauth','institutional'].includes(authRequirement)) {
+      throw new Error('runtime-source-catalogue-auth-requirement-invalid:' + source.sourceId);
+    }
+    const retryAfterPolicy = String(row.retry_after_policy || 'respect');
+    if (!['respect','provider-default','not-applicable'].includes(retryAfterPolicy)) {
+      throw new Error('runtime-source-catalogue-retry-policy-invalid:' + source.sourceId);
+    }
+    const fallbackSourceIds = Array.isArray(row.fallback_source_ids) ? row.fallback_source_ids : [];
+    for (const fallbackId of fallbackSourceIds) {
+      if (!expectedIds.has(fallbackId)) throw new Error('runtime-source-catalogue-unknown-fallback:' + source.sourceId + ':' + fallbackId);
+    }
+    nextPolicy.set(source.sourceId, {
+      enabled: row.enabled,
+      requestIntervalMs: interval,
+      license: row.license ?? source.license ?? null,
+      adapterVersion: String(row.adapter_version || source.adapterVersion || '1'),
+      authRequirement,
+      authReference: row.auth_reference || null,
+      concurrencyGroup: String(row.concurrency_group || source.sourceId),
+      retryAfterPolicy,
+      fallbackSourceIds: [...fallbackSourceIds],
+      capabilityClasses: Array.isArray(row.capability_classes) ? [...row.capability_classes] : [],
+      queryTemplates: row.query_templates && typeof row.query_templates === 'object' ? row.query_templates : {},
+      supportedFormats: Array.isArray(row.supported_formats) ? [...row.supported_formats] : ['json'],
+      freshnessExpectation: row.freshness_expectation == null ? null : String(row.freshness_expectation),
+      catalogueVersion: Number(row.catalogue_version || 1),
+      catalogueUpdatedAt: row.updated_at || null
+    });
+  }
+
+  runtimeCataloguePolicy = nextPolicy;
+  const disabledSourceIds = [...nextPolicy.entries()].filter(([, policy]) => !policy.enabled).map(([sourceId]) => sourceId);
+  return {
+    sourceCount: nextPolicy.size,
+    enabledSourceCount: nextPolicy.size - disabledSourceIds.length,
+    disabledSourceIds
+  };
+}
+
+function clearRuntimeSourceCatalogue() {
+  runtimeCataloguePolicy = null;
+}
+
 function sourceRegistry({domains = DATA_DOMAINS, tags = [], jurisdiction = null} = {}) {
   const wanted = new Set(domains);
   const tagSet = new Set(tags.map(tag => String(tag).toLowerCase()));
-  return rankSources(SOURCE_REGISTRY.filter(source =>
+  return rankSources(getRuntimeSourceRegistry().filter(source =>
     source.enabled !== false && wanted.has(source.domain) &&
     (!jurisdiction || source.jurisdiction === jurisdiction || source.jurisdiction === 'international' ||
       (jurisdiction === 'AU' && ['ACT','NSW','NT','QLD','SA','TAS','VIC','WA'].includes(source.jurisdiction))) &&
@@ -221,4 +315,4 @@ function validateRegistry() {
   });
 }
 
-module.exports = { SOURCE_REGISTRY, sourceRegistry, validateRegistry };
+module.exports = { SOURCE_REGISTRY, getRuntimeSourceRegistry, setRuntimeSourceCatalogue, clearRuntimeSourceCatalogue, sourceRegistry, validateRegistry };

@@ -13,13 +13,16 @@ function getPostgresPoolClass() {
 }
 const { executeFullCapacityDecision } = require('../js/decision-discovery-execution');
 const { buildWorkspaceContext, workspaceOutputTemplate } = require('../js/domain-workspaces');
+const { loadRuntimeSourceCatalogue } = require('../js/runtime-source-catalogue');
+const { SOURCE_REGISTRY } = require('../js/source-registry');
 
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.PORT || 8080);
 const VERSION = '9.2.0';
 
-let ready = true;
+let ready = false;
 let pool = null;
+let runtimeSourceCatalogueState = { mode: 'pending', loaded: false, sourceCount: 0, enabledSourceCount: 0, disabledSourceIds: [], error: null };
 
 function databaseConfigured() {
   return typeof process.env.VIDIK_DATABASE_URL === 'string' && /^postgres(?:ql)?:\/\//i.test(process.env.VIDIK_DATABASE_URL);
@@ -62,10 +65,11 @@ async function databaseStatus() {
         COALESCE((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false) AS tls_active,
         EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'vidik_decisions') AS decisions_table,
         EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'vidik_outcomes') AS outcomes_table,
-        EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'vidik_audit_events') AS audit_table
+        EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'vidik_audit_events') AS audit_table,
+        EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'vidik_source_catalogue') AS source_catalogue_table
     `);
     const row = result.rows[0];
-    const schemaReady = row.decisions_table && row.outcomes_table && row.audit_table;
+    const schemaReady = row.decisions_table && row.outcomes_table && row.audit_table && row.source_catalogue_table;
     return {
       configured: true,
       reachable: true,
@@ -77,6 +81,7 @@ async function databaseStatus() {
         vidik_decisions: row.decisions_table,
         vidik_outcomes: row.outcomes_table,
         vidik_audit_events: row.audit_table,
+        vidik_source_catalogue: row.source_catalogue_table,
       },
     };
   } finally {
@@ -91,11 +96,12 @@ async function healthPayload() {
     db = { configured: true, reachable: false, reason: error.code || 'DATABASE_CONNECTION_FAILED' };
   }
   return {
-    status: ready && (!db.configured || db.reachable) ? 'ok' : 'degraded',
+    status: ready && (!db.configured || (db.reachable && db.schemaReady)) ? 'ok' : 'degraded',
     service: 'vidik',
     version: VERSION,
     deploymentRole: 'staging',
     database: db,
+    sourceCatalogue: runtimeSourceCatalogueState,
   };
 }
 
@@ -108,6 +114,10 @@ const mime = {
 
 const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/api/decision/discover') {
+    if (!ready) {
+      res.writeHead(503, {'content-type':'application/json'});
+      return res.end(JSON.stringify({status:'unavailable', error:'service-not-ready'}));
+    }
     let body = '';
     req.on('data', chunk => {
       body += chunk;
@@ -200,8 +210,33 @@ process.on('SIGINT', shutdown);
 server.listen(port, '0.0.0.0', async () => {
   console.log(`VIDIK staging listening on ${port}`);
   try {
+    if (databaseConfigured()) {
+      runtimeSourceCatalogueState = await loadRuntimeSourceCatalogue(getPool());
+      ready = true;
+    } else {
+      const enabled = SOURCE_REGISTRY.filter(source => source.enabled !== false);
+      runtimeSourceCatalogueState = {
+        mode: 'static-fallback',
+        loaded: true,
+        sourceCount: SOURCE_REGISTRY.length,
+        enabledSourceCount: enabled.length,
+        disabledSourceIds: SOURCE_REGISTRY.filter(source => source.enabled === false).map(source => source.sourceId),
+        error: null
+      };
+      ready = true;
+    }
     console.log('VIDIK startup health:', JSON.stringify(await healthPayload()));
   } catch (error) {
-    console.error('VIDIK startup health check failed:', error && error.message ? error.message : error);
+    ready = false;
+    runtimeSourceCatalogueState = {
+      mode: 'database',
+      loaded: false,
+      sourceCount: 0,
+      enabledSourceCount: 0,
+      disabledSourceIds: [],
+      error: error.code || error.message || 'SOURCE_CATALOGUE_LOAD_FAILED'
+    };
+    console.error('VIDIK runtime source catalogue load failed:', error && error.message ? error.message : error);
+    console.error('VIDIK startup health:', JSON.stringify(await healthPayload()));
   }
 });

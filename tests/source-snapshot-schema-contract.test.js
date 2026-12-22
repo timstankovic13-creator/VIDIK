@@ -73,5 +73,19 @@ assert.ok(researchProviderMigration.includes('rate_limit_min_interval_ms = 60000
 assert.ok(researchProviderMigration.includes('CC-BY OpenAIRE metadata'), 'OpenAIRE attribution terms must be recorded');
 assert.ok(researchProviderMigration.includes('CC0 bibliographic metadata'), 'Crossref bibliographic metadata reuse must be recorded separately from abstracts');
 
+const dewrMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/006_au_dewr_apprenticeship_source.sql'), 'utf8');
+const catalogueSeedSql = [sql, semanticScholarMigration, researchProviderMigration, dewrMigration].join('\n');
+for (const source of SOURCE_REGISTRY) {
+  const escapedId = source.sourceId;
+  const seed = catalogueSeedSql.match(new RegExp(`\\('${escapedId}',([\\s\\S]*?)\\)(?:,|\\s*ON CONFLICT)`));
+  assert.ok(seed, `database catalogue is missing runtime source ${source.sourceId}`);
+  const row = seed[0];
+  assert.ok(row.includes(`'${source.jurisdiction}'`), `database jurisdiction drift for ${source.sourceId}`);
+  assert.ok(row.includes(`'${source.provider}'`), `database provider drift for ${source.sourceId}`);
+  assert.ok(row.includes(`'${source.domain}'`), `database domain drift for ${source.sourceId}`);
+  assert.ok(row.includes(`'${source.accessMethod}'`), `database access-method drift for ${source.sourceId}`);
+  assert.ok(row.includes(`'${new URL(source.url).origin}'`), `database endpoint-origin drift for ${source.sourceId}`);
+}
+
 console.log('source-snapshot-schema-contract.test.js: PASS');
 

@@ -30,6 +30,11 @@ test('international evidence providers remain available across decision jurisdic
       true,
       'OpenAIRE must remain available for ' + jurisdiction
     );
+    assert.equal(
+      Evidence.sourceIsAuthoritative({ sourceId: 'core-works', jurisdiction }),
+      true,
+      'CORE must remain available for ' + jurisdiction
+    );
   }
 });
 
