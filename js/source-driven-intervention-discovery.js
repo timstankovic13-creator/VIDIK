@@ -810,9 +810,12 @@ function isActionableInterventionTitle(title,notes='',{allowDescriptionSignals=f
   const controlledRecallAction = DISCOVERY_RECALL_PACKS.some(pack =>
     pack.terms.some(term => titleText.includes(String(term).toLowerCase()))
   );
+  const controlledRecoveryAction = PROBLEM_RECOVERY_SEARCH_RULES.some(([, terms]) =>
+    terms.some(term => titleText.includes(String(term).toLowerCase()))
+  );
   // Generic services are filtered by the positive intervention signals below; do not let the word service alone reject concrete interventions.
 
-  return explicitProgram || concreteAction || concreteServiceObject || controlledRecallAction;
+  return explicitProgram || concreteAction || concreteServiceObject || controlledRecallAction || controlledRecoveryAction;
 }
 const DISCOVERY_SYNONYM_GROUPS = Object.freeze({
   municipal: [
