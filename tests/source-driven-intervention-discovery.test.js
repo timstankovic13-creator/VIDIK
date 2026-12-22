@@ -499,7 +499,7 @@ test('source-aware routing skips expansion for a source with sustained non-produ
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce violent crime',
     jurisdiction: 'CA',
-    sources: [SOURCE],
+    sources: [{ ...SOURCE, queryLimit: 18 }],
     fetchImpl: async () => {
       calls += 1;
       if (calls % 2 === 0) {
