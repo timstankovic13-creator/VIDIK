@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vidik-independent-generalization-60-${{ github.ref }}
+  group: vidik-independent-generalization-60
   cancel-in-progress: true
 
 jobs:
