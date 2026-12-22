@@ -135,6 +135,27 @@ test('climate and energy class taxonomies include executable smoke, heat, evacua
   }, 'municipal'), true, 'smoke exposure must accept a concrete clean-air intervention');
 });
 
+test('provider query budgets preserve discovery-lane breadth without exhausting slow queues', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const plan = buildDiscoveryQueryPlan('study energy poverty interventions', 'research');
+  const cataloguePlan = mod.sourceQueryPlanFor({ sourceId: 'ca-program-discovery' }, plan);
+  assert.equal(cataloguePlan.length, mod.DEFAULT_CATALOGUE_QUERY_LIMIT);
+  const selectedLayers = new Set(cataloguePlan.map(item => item.queryLayer));
+  for (const layer of [
+    'original', 'family-expansion', 'recall', 'vocabulary-expansion',
+    'legacy-class-expansion', 'workspace-taxonomy', 'mechanism/admin'
+  ]) {
+    if (plan.some(item => item.queryLayer === layer)) {
+      assert.ok(selectedLayers.has(layer), 'bounded catalogue plan must retain ' + layer);
+    }
+  }
+  assert.equal(mod.sourceQueryLimitFor({ sourceId: 'sa-open-data-program-discovery', queryLimit: 2 }), 2,
+    'explicit source-specific limits remain authoritative');
+  assert.equal(mod.literatureQueryLimitFor({ sourceId: 'openalex-works' }), 8);
+  assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 8);
+  assert.equal(mod.literatureQueryLimitFor({ sourceId: 'pubmed-eutils' }), 4);
+});
+
 test('source discovery does not stop at five candidates until it has sampled multiple query lanes', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   assert.equal(mod.discoveryBreadthSatisfied([
