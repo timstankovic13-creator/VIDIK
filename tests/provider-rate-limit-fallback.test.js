@@ -4,21 +4,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { classifyDiscoveryFailure } = require('../js/source-driven-intervention-discovery');
 
-test('a provider 429 is terminal for that provider in the current discovery pass', () => {
-  const shortCooldown = classifyDiscoveryFailure(Object.assign(new Error('upstream-http:429'), {
+test('a short provider 429 remains retryable within its bounded Retry-After window', () => {
+  const throttled = classifyDiscoveryFailure(Object.assign(new Error('upstream-http:429'), {
     status: 429,
-    retryAfterMs: 15000
+    retryAfterMs: 2000,
+    providerReason: 'Too many requests'
   }));
-  assert.deepEqual(shortCooldown, { class: 'rate-limited', stage: 'retrieval', terminal: true });
+  assert.deepEqual(throttled, { class: 'rate-limited', stage: 'retrieval', terminal: false });
+});
 
-  const longCooldown = classifyDiscoveryFailure(Object.assign(new Error('upstream-http:429'), {
+test('a long provider 429 cooldown is terminal for the current discovery pass', () => {
+  const throttled = classifyDiscoveryFailure(Object.assign(new Error('upstream-http:429'), {
     status: 429,
     retryAfterMs: 120000
   }));
-  assert.equal(longCooldown.terminal, true);
+  assert.deepEqual(throttled, { class: 'rate-limited', stage: 'retrieval', terminal: true });
 });
 
-test('a cooldown marker is terminal without another network attempt', () => {
+test('a provider cooldown marker is terminal without another network attempt', () => {
   const cooldown = classifyDiscoveryFailure(Object.assign(new Error('provider-cooldown-active'), {
     status: 429,
     retryAfterMs: 120000
