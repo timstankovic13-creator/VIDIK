@@ -1170,7 +1170,12 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
   const familyQueries = [];
   // Targeted recovery vocabulary from the independent-60 blocked-case review.
   // These are retrieval pivots only; existing extraction and relevance gates remain mandatory.
-  familyQueries.push(...problemRecoverySearchTerms(original).map(term => normalizeText(original + ' ' + term)));
+  const recoveryTerms = problemRecoverySearchTerms(original);
+  // Catalogue search engines often interpret the full problem plus a mechanism as
+  // an AND query. Search the specific delivery mechanism by itself first, then
+  // retain the combined phrase as a secondary pivot. Candidate relevance remains
+  // enforced after retrieval, so this improves recall without loosening acceptance.
+  familyQueries.push(...recoveryTerms, ...recoveryTerms.map(term => normalizeText(original + ' ' + term)));
   for (const family of expected) {
     for (const term of interventionFamilySearchTermsForProblem(original, family).slice(0, 2)) {
       familyQueries.push(original + ' ' + term);
