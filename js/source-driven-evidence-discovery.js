@@ -195,7 +195,7 @@ function sourceIsAuthoritative(source) {
   if (!canonical || !EVIDENCE_SOURCE_IDS.has(canonical.sourceId)) return false;
   // Authority follows the canonical registry. A caller-supplied jurisdiction may
   // refine the request, but it cannot relabel the registered source.
-  if (source?.jurisdiction && source.jurisdiction !== canonical.jurisdiction) return false;
+  if (source?.jurisdiction && canonical.jurisdiction !== 'international' && source.jurisdiction !== canonical.jurisdiction) return false;
   return canonical.domain === 'causal-evidence' &&
     (canonical.jurisdiction === 'international' || canonical.sourceId === 'pubmed-eutils');
 }
