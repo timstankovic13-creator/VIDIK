@@ -36,6 +36,11 @@ on:
       - tests/data-acquisition.test.js
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
+      - tests/runtime-source-catalogue.test.js
+      - tests/staging-migrations.test.js
+      - js/runtime-source-catalogue.js
+      - staging/migrate.js
+      - staging/server.js
       - tests/evidence-provider-scope.test.js
       - scripts/evidence-provider-sample.js
       - tests/discovery-quality-60-baseline.test.js
@@ -111,6 +116,11 @@ jobs:
           node --test tests/provider-request-slot-lifecycle.test.js
           node --test tests/source-driven-evidence-discovery.test.js
           node --test tests/evidence-provider-scope.test.js
+          node --test tests/runtime-source-catalogue.test.js
+          node --test tests/staging-migrations.test.js
+          node --check staging/migrate.js
+          node --check staging/server.js
+          node --check js/runtime-source-catalogue.js
           node --check scripts/evidence-provider-sample.js
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js

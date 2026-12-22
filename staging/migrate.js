@@ -3,23 +3,15 @@
 const fs = require('fs');
 const path = require('path');
 
-function loadPostgres() {
-  try {
-    return require('pg');
-  } catch (error) {
-    if (error && error.code !== 'MODULE_NOT_FOUND') throw error;
-    const { execFileSync } = require('child_process');
-    const npm = process.env.npm_execpath || 'npm';
-    console.warn('VIDIK staging migration: pg dependency missing; bootstrapping declared production dependency.');
-    execFileSync(npm, ['install', '--no-save', '--omit=dev', 'pg@8.16.3'], {
-      cwd: path.resolve(__dirname, '..'),
-      stdio: 'inherit',
-    });
-    return require('pg');
-  }
-}
-
-const { Pool } = loadPostgres();
+const MIGRATION_FILES = Object.freeze([
+  '001_vidik_core.sql',
+  // 002_tenant-integrity-hardening.sql is a one-time legacy migration that aborts
+  // when audit events already exist. 001 is the canonical hardened baseline.
+  '003_source_catalogue_snapshots.sql',
+  '004_semantic_scholar_source.sql',
+  '005_research_provider_licensing.sql',
+  '006_au_dewr_apprenticeship_source.sql'
+]);
 
 function databaseConfigured() {
   return typeof process.env.VIDIK_DATABASE_URL === 'string' &&
@@ -28,7 +20,8 @@ function databaseConfigured() {
 
 function databaseSslConfig() {
   if (!databaseConfigured()) return false;
-  const match = process.env.VIDIK_DATABASE_URL.match(/[?&]sslmode=([^&]+)/i);
+  const url = process.env.VIDIK_DATABASE_URL;
+  const match = url.match(/[?&]sslmode=([^&]+)/i);
   if (!match) return false;
   const mode = decodeURIComponent(match[1]).toLowerCase();
   if (mode === 'disable') return false;
@@ -36,40 +29,81 @@ function databaseSslConfig() {
   return { rejectUnauthorized: false };
 }
 
+async function applyMigrations(client, options = {}) {
+  if (!client || typeof client.query !== 'function') {
+    throw new Error('migration-database-client-required');
+  }
+  const schemaDirectory = options.schemaDirectory || path.resolve(__dirname, '..', 'infra', 'postgres');
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS public.vidik_schema_migrations (
+      version text PRIMARY KEY,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+
+  const applied = [];
+  const skipped = [];
+  for (const file of MIGRATION_FILES) {
+    const existing = await client.query(
+      'SELECT version FROM public.vidik_schema_migrations WHERE version = $1',
+      [file]
+    );
+    if (existing.rows && existing.rows.length) {
+      skipped.push(file);
+      continue;
+    }
+
+    const sql = fs.readFileSync(path.join(schemaDirectory, file), 'utf8');
+    await client.query('BEGIN');
+    try {
+      await client.query(sql);
+      await client.query(
+        'INSERT INTO public.vidik_schema_migrations (version) VALUES ($1)',
+        [file]
+      );
+      await client.query('COMMIT');
+      applied.push(file);
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch {}
+      error.message = 'migration-failed:' + file + ':' + error.message;
+      throw error;
+    }
+  }
+  return { applied, skipped };
+}
+
+function loadPostgres() {
+  try { return require('pg'); }
+  catch { throw new Error('The pg package is required for staging database migrations. Run npm install pg.'); }
+}
+
 async function main() {
   if (!databaseConfigured()) {
-    throw new Error('VIDIK_DATABASE_URL_NOT_CONFIGURED');
+    console.log('VIDIK_DATABASE_URL is not configured; skipping staging migrations.');
+    return;
   }
-
-  const schemaPath = path.resolve(__dirname, '..', 'infra', 'postgres', '001_vidik_core.sql');
-  const schema = fs.readFileSync(schemaPath, 'utf8');
+  const { Pool } = loadPostgres();
   const pool = new Pool({
     connectionString: process.env.VIDIK_DATABASE_URL,
     ssl: databaseSslConfig(),
-    connectionTimeoutMillis: 10000,
-    statement_timeout: 10000,
     max: 1,
+    connectionTimeoutMillis: 10000
   });
-
+  const client = await pool.connect();
   try {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(schema);
-      await client.query('COMMIT');
-      console.log('VIDIK staging migration: 001_vidik_core.sql applied successfully.');
-    } catch (error) {
-      try { await client.query('ROLLBACK'); } catch {}
-      throw error;
-    } finally {
-      client.release();
-    }
+    const status = await applyMigrations(client);
+    console.log('VIDIK staging migrations:', JSON.stringify(status));
   } finally {
+    client.release();
     await pool.end();
   }
 }
 
-main().catch((error) => {
-  console.error('VIDIK staging migration failed:', error && error.stack ? error.stack : error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch(error => {
+    console.error('VIDIK staging migration failed:', error && error.message ? error.message : error);
+    process.exit(1);
+  });
+}
+
+module.exports = { MIGRATION_FILES, applyMigrations, databaseConfigured, databaseSslConfig };

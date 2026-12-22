@@ -1,7 +1,7 @@
 'use strict';
 
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
-const { SOURCE_REGISTRY } = require('./source-registry');
+const { getRuntimeSourceRegistry } = require('./source-registry');
 const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc']);
 // This is the allow-list of supported evidence providers. Selection below applies
 // credential and commercial-use gates before any provider is scheduled.
@@ -136,7 +136,7 @@ function selectDefaultEvidenceSources(candidate, problem) {
     ['openaire-graph', 0], ['core-works', 1], ['pubmed-eutils', 2],
     ['europe-pmc', 3], ['crossref-works', 4], ['openalex-works', 5]
   ]);
-  return SOURCE_REGISTRY
+  return getRuntimeSourceRegistry()
     .filter(source => DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
     .filter(source => source.sourceId !== 'openaire-graph' || openAireConfigured)
     .filter(source => source.sourceId !== 'core-works' || coreApproved)
@@ -189,10 +189,10 @@ function buildEvidenceSearchUrl(source, query) {
   } else url.searchParams.set('search', query);
   return url.toString();
 }
-function canonicalEvidenceSource(source) { return SOURCE_REGISTRY.find(candidate => candidate.sourceId === source?.sourceId) || null; }
+function canonicalEvidenceSource(source) { return getRuntimeSourceRegistry().find(candidate => candidate.sourceId === source?.sourceId) || null; }
 function sourceIsAuthoritative(source) {
   const canonical = canonicalEvidenceSource(source);
-  if (!canonical || !EVIDENCE_SOURCE_IDS.has(canonical.sourceId)) return false;
+  if (!canonical || canonical.enabled === false || !EVIDENCE_SOURCE_IDS.has(canonical.sourceId)) return false;
   // Authority follows the canonical registry. A caller-supplied jurisdiction may
   // refine the request, but it cannot relabel the registered source.
   if (source?.jurisdiction && canonical.jurisdiction !== 'international' && source.jurisdiction !== canonical.jurisdiction) return false;
