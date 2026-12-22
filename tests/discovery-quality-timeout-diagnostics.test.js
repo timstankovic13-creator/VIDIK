@@ -4,16 +4,30 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { discoverSourceDrivenInterventions } = require('../js/source-driven-intervention-discovery');
 
-// These are the five canonical problem profiles that previously hit the
-// per-case deadline in the full 60-case sweep. Keep all five visible here;
-// do not substitute easier cases or treat timeout as a successful empty result.
+// Target the two cases that actually timed out in the latest canonical 60 run.
+// Do not substitute previously difficult but now-passing cases.
 const CASES = [
-  ['municipal', 'CA', 'reduce violent crime'],
-  ['municipal', 'CA', 'reduce extreme heat illness'],
   ['municipal', 'CA', 'reduce wildfire smoke exposure'],
-  ['municipal', 'US', 'reduce gun violence'],
-  ['municipal', 'UK', 'reduce air pollution']
+  ['business', 'UK', 'improve hiring success']
 ];
+
+function attemptTiming(attempt) {
+  const provenance = attempt.provenance || {};
+  const pages = Array.isArray(provenance.pageRetrievals) && provenance.pageRetrievals.length
+    ? provenance.pageRetrievals
+    : [provenance];
+  const measured = pages.filter(page => Number.isFinite(page.providerRequestDurationMs));
+  let providerHost = null;
+  try {
+    providerHost = new URL(provenance.finalUrl || provenance.requestedUrl).hostname;
+  } catch (_) {}
+  return {
+    providerHost,
+    providerRequestCount: measured.length,
+    providerRequestDurationMs: measured.reduce((sum, page) => sum + page.providerRequestDurationMs, 0),
+    providerQueueWaitMs: pages.reduce((sum, page) => sum + (Number(page.providerQueueWaitMs) || 0), 0)
+  };
+}
 
 test('focused live diagnostics for the five timed-out canonical discovery cases', {
   concurrency: 2,
@@ -68,7 +82,8 @@ test('focused live diagnostics for the five timed-out canonical discovery cases'
             failureStatus: attempt.failureStatus,
             providerReason: attempt.providerReason,
             retryAfterMs: attempt.retryAfterMs,
-            terminal: attempt.terminal
+            terminal: attempt.terminal,
+            ...attemptTiming(attempt)
           }))
         }))
       });
