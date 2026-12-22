@@ -18,6 +18,7 @@ on:
       - test/60-case-crossref-queue-contention
       - integration/mainline-60-strong
       - integration/discovery-acquisition-relevance-60
+      - fix/stop-provider-retries-after-429
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
