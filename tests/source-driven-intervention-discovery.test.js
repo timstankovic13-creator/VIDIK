@@ -614,6 +614,8 @@ test('literature fallback records classified retrieval failures', async () => {
   });
   if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  if (previousOpenAireFallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previousOpenAireFallback;
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.ok(literature.length > 0);
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
