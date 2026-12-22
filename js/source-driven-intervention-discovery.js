@@ -2617,7 +2617,6 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   }
   const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
-    const healthProblem = isHealthLiteratureProblem(problem);
     const literatureSources = selectLiteratureFallbackSources({ problem, jurisdiction, openAlexBudgetExhausted });
     if (literatureSources.length) {
       const literatureQueries = buildLiteratureFallbackQueries(problem, workspace);

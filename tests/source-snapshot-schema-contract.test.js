@@ -81,6 +81,7 @@ for (const source of SOURCE_REGISTRY) {
   assert.ok(seed, `database catalogue is missing runtime source ${source.sourceId}`);
   const row = seed[0];
   assert.ok(row.includes(`'${source.jurisdiction}'`), `database jurisdiction drift for ${source.sourceId}`);
+  assert.ok(row.includes(`'${source.provider}'`), `database provider drift for ${source.sourceId}`);
   assert.ok(row.includes(`'${source.domain}'`), `database domain drift for ${source.sourceId}`);
   assert.ok(row.includes(`'${source.accessMethod}'`), `database access-method drift for ${source.sourceId}`);
   assert.ok(row.includes(`'${new URL(source.url).origin}'`), `database endpoint-origin drift for ${source.sourceId}`);

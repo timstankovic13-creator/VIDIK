@@ -146,3 +146,15 @@ test('authenticated OpenAIRE overrides the anonymous catalogue interval with the
     else process.env.OPENAIRE_CLIENT_SECRET = originalSecret;
   }
 });
+
+
+test('database catalogue cannot re-enable a source that code has hard-disabled for licensing', () => {
+  try {
+    const rows = databaseRows();
+    rows.find(row => row.source_id === 'semantic-scholar-papers').enabled = true;
+    assert.throws(() => setRuntimeSourceCatalogue(rows), /cannot-enable-code-disabled-source:semantic-scholar-papers/);
+    assert.equal(getRuntimeSourceRegistry().find(source => source.sourceId === 'semantic-scholar-papers').enabled, false);
+  } finally {
+    clearRuntimeSourceCatalogue();
+  }
+});

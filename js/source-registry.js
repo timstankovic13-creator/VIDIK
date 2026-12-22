@@ -248,6 +248,9 @@ function setRuntimeSourceCatalogue(rows) {
       }
     }
     if (typeof row.enabled !== 'boolean') throw new Error('runtime-source-catalogue-enabled-invalid:' + source.sourceId);
+    if (source.enabled === false && row.enabled === true) {
+      throw new Error('runtime-source-catalogue-cannot-enable-code-disabled-source:' + source.sourceId);
+    }
     const interval = Number(row.rate_limit_min_interval_ms);
     if (!Number.isInteger(interval) || interval < 0) throw new Error('runtime-source-catalogue-rate-limit-invalid:' + source.sourceId);
     const authRequirement = String(row.auth_requirement || 'public');
