@@ -101,10 +101,10 @@ jobs:
           node --test tests/provider-request-slot-lifecycle.test.js
           node --test tests/source-driven-evidence-discovery.test.js
           node --test tests/evidence-provider-scope.test.js
+          node --check scripts/evidence-provider-sample.js
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Live 12-problem evidence provider sample
-        if: ${{ env.OPENAIRE_API_TOKEN != '' || (env.OPENAIRE_CLIENT_ID != '' && env.OPENAIRE_CLIENT_SECRET != '') || (env.CORE_API_KEY != '' && env.CORE_COMMERCIAL_USE_APPROVED == 'true') }}
         timeout-minutes: 20
         run: node scripts/evidence-provider-sample.js
       - name: Canonical 60-problem discovery quality baseline

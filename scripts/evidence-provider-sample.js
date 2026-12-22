@@ -81,7 +81,8 @@ async function main() {
     (process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')
   );
   if (!providerConfigured) {
-    throw new Error('evidence-provider-sample-requires-authenticated-openaire-or-approved-core');
+    console.log('VIDIK_EVIDENCE_SAMPLE_SKIPPED no-authenticated-OpenAIRE-or-approved-CORE-provider-configured');
+    return;
   }
 
   const totals = {
