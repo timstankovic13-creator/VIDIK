@@ -28,6 +28,7 @@ const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
   const message = String(error?.message || '');
   const providerReason = String(error?.providerReason || '');
+  if (message === 'provider-circuit-open') return false;
   const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(providerReason);
   if (quotaExhausted) return false;
   if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) return false;

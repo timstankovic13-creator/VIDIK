@@ -99,6 +99,7 @@ function classifyDiscoveryFailure(error) {
   const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(providerReason);
   if (quotaExhausted) return { class: 'provider-quota-exhausted', stage: 'provider-budget', terminal: true };
   if (message === 'provider-cooldown-active') return { class: 'rate-limited', stage: 'provider-cooldown', terminal: true };
+  if (message === 'provider-circuit-open') return { class: 'provider-circuit-open', stage: 'provider-circuit-breaker', terminal: true };
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
     const status = Number(http[1]);
