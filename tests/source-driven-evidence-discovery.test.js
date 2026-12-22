@@ -510,8 +510,10 @@ test('default evidence providers remain free-first and keep slow OpenAIRE opt-in
   assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('europe-pmc'));
   assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('crossref-works'));
   assert.ok(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('pubmed-eutils'));
-  assert.equal(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('openaire-graph'), false,
-    'unauthenticated OpenAIRE is limited to 60 requests per hour and must not slow the default battery');
+  assert.equal(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('openaire-graph'), true,
+    'OpenAIRE is a supported primary provider, but runtime selection requires credentials');
+  assert.equal(EvidenceDriven.DEFAULT_EVIDENCE_SOURCE_IDS.has('core-works'), true,
+    'CORE is supported as an approved, credential-gated research provider');
 });
 
 test('PubMed and Europe PMC records deduplicate by PMID even when Europe PMC also has a DOI', () => {
@@ -573,9 +575,137 @@ test('free providers continue when OpenAlex is rate-limited and merge duplicate 
   assert.ok(result.sourceSearches.some(item => item.sourceId === 'europe-pmc' && item.status === 'evidence-leads-found'));
   assert.ok(result.sourceSearches.some(item => item.sourceId === 'crossref-works' && item.status === 'evidence-leads-found'));
   assert.equal(result.evidenceLeads.length, 1, 'same DOI from two free providers must not double count');
-  assert.equal(result.evidenceSufficiency.independentSourceCount, 2, 'sufficiency must retain all providers after its own deduplication pass');
-  assert.equal(result.evidenceSufficiency.independentSourceFamilyCount, 2);
+  assert.equal(result.evidenceSufficiency.independentSourceCount, 1,
+    'one DOI indexed by Europe PMC and Crossref is one study, not two independent studies');
+  assert.equal(result.evidenceSufficiency.independentSourceFamilyCount, 1,
+    'Crossref metadata cannot create a second independent research family');
+  assert.equal(result.evidenceComplete, false);
   assert.deepEqual(result.evidenceLeads[0].sourceIds.sort(), ['crossref-works', 'europe-pmc']);
   assert.equal(result.recommendationEligible, false);
   assert.equal(result.effectsImported, false);
+});
+
+
+test('CORE evidence adapter builds bounded authenticated-search URLs and extracts abstract-only leads', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'core-works' });
+  assert.ok(source, 'CORE must be in the governed source registry');
+  const url = new URL(EvidenceDriven.buildEvidenceSearchUrl(source, 'community violence interruption'));
+  assert.equal(url.origin + url.pathname, 'https://api.core.ac.uk/v3/search/works/');
+  assert.equal(url.searchParams.get('q'), 'community violence interruption');
+  assert.equal(url.searchParams.get('limit'), '20');
+  assert.equal(url.searchParams.get('offset'), '0');
+  const leads = EvidenceDriven.extractEvidenceLeads({ results: [{
+    id: 90210, doi: '10.5555/core-study',
+    title: 'Community violence interruption evaluation',
+    abstract: 'Evaluation of community violence interruption outcomes.'
+  }] }, source, {
+    id: 'candidate:core', name: 'community violence interruption',
+    interventionFamily: ['public-safety']
+  }, 'reduce violent crime');
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].sourceFamily, 'core-research-aggregator');
+  assert.equal(leads[0].sourceRole, 'causal-research-index');
+  assert.equal(leads[0].provenance.contentBasis, 'title-and-abstract');
+  assert.equal(leads[0].evidenceLeadOnly, true);
+  assert.equal(leads[0].causalEffectImported, false);
+});
+
+test('authenticated OpenAIRE and approved CORE are primary; Crossref and OpenAlex are fallbacks', () => {
+  const keys = ['OPENAIRE_API_TOKEN','OPENAIRE_CLIENT_ID','OPENAIRE_CLIENT_SECRET','CORE_API_KEY','CORE_COMMERCIAL_USE_APPROVED'];
+  const prior = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  try {
+    process.env.OPENAIRE_API_TOKEN = 'test-token';
+    delete process.env.OPENAIRE_CLIENT_ID;
+    delete process.env.OPENAIRE_CLIENT_SECRET;
+    process.env.CORE_API_KEY = 'test-core-key';
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    const selected = EvidenceDriven.selectDefaultEvidenceSources(
+      { interventionFamily: ['employment'] }, 'improve apprentice completion'
+    ).map(source => source.sourceId);
+    assert.deepEqual(selected, ['openaire-graph','core-works','crossref-works','openalex-works']);
+  } finally {
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});
+
+test('OpenAIRE and CORE can satisfy evidence depth only with two distinct study records and independent families', async () => {
+  const keys = ['OPENAIRE_API_TOKEN','OPENAIRE_CLIENT_ID','OPENAIRE_CLIENT_SECRET','CORE_API_KEY','CORE_COMMERCIAL_USE_APPROVED'];
+  const prior = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  try {
+    process.env.OPENAIRE_API_TOKEN = 'test-openaire-token';
+    delete process.env.OPENAIRE_CLIENT_ID;
+    delete process.env.OPENAIRE_CLIENT_SECRET;
+    process.env.CORE_API_KEY = 'test-core-key';
+    process.env.CORE_COMMERCIAL_USE_APPROVED = 'true';
+    const sources = ['openaire-graph','core-works','crossref-works','openalex-works']
+      .map(sourceId => EvidenceDriven.canonicalEvidenceSource({ sourceId }));
+    const calls = [];
+    const result = await EvidenceDriven.discoverCandidateEvidence({
+      problem: 'reduce violent crime',
+      candidate: {
+        id: 'candidate:provider-routing',
+        name: 'community violence interruption',
+        interventionFamily: ['public-safety'],
+        discoveryText: 'community violence interruption'
+      },
+      sources,
+      maxQueriesPerSource: 1,
+      fetchImpl: async (url, init) => {
+        calls.push({ url: String(url), authorization: init?.headers?.authorization || null });
+        if (String(url).includes('api.openaire.eu')) {
+          assert.equal(init.headers.authorization, 'Bearer test-openaire-token');
+          return response({ results: [{
+            id: 'openaire-1', mainTitle: 'Community violence interruption evaluation',
+            descriptions: ['A study evaluating community violence interruption.'],
+            pids: [{ scheme: 'doi', value: '10.5555/openaire-study' }]
+          }] });
+        }
+        if (String(url).includes('api.core.ac.uk')) {
+          assert.equal(init.headers.authorization, 'Bearer test-core-key');
+          return response({ results: [{
+            id: 90211, doi: '10.5555/core-study',
+            title: 'Community violence interruption implementation trial',
+            abstract: 'A trial evaluating community violence interruption implementation.'
+          }] });
+        }
+        throw new Error('fallback-provider-should-not-run-after-sufficiency');
+      }
+    });
+    assert.deepEqual(result.sourceSearches.map(search => search.sourceId), ['openaire-graph','core-works']);
+    assert.equal(calls.length, 2, 'once independent evidence sufficiency is met, fallback providers are not called');
+    assert.equal(result.evidenceLeads.length, 2);
+    assert.equal(result.evidenceSufficiency.independentSourceCount, 2);
+    assert.equal(result.evidenceSufficiency.independentSourceFamilyCount, 2);
+    assert.equal(result.evidenceSufficiency.causalSourceCount, 1);
+    assert.equal(result.evidenceComplete, true);
+    assert.equal(result.recommendationEligible, false);
+    assert.equal(result.effectsImported, false);
+  } finally {
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});
+
+test('same DOI returned by multiple indexes remains one independent study', () => {
+  const leads = EvidenceDriven.deduplicateEvidenceLeads([
+    { id: 'core:1', sourceId: 'core-works', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/one-study', doi: '10.5555/one-study' } },
+    { id: 'openalex:1', sourceId: 'openalex-works', relevanceStatus: 'candidate-match', provenance: { externalId: '10.5555/one-study', doi: '10.5555/one-study' } }
+  ]);
+  const result = EvidenceDriven.assessEvidenceSufficiency({
+    sourceSearches: [
+      { sourceId: 'core-works', status: 'evidence-leads-found' },
+      { sourceId: 'openalex-works', status: 'evidence-leads-found' }
+    ],
+    evidenceLeads: leads
+  });
+  assert.equal(leads.length, 1);
+  assert.equal(result.independentSourceCount, 1);
+  assert.equal(result.independentSourceFamilyCount, 2);
+  assert.equal(result.evidenceComplete, false,
+    'two provider appearances of one DOI cannot satisfy the two-study requirement');
 });
