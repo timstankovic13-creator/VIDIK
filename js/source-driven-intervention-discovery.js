@@ -2261,7 +2261,9 @@ const DEFAULT_LITERATURE_QUERY_LIMITS = Object.freeze({
   'openalex-works': 8,
   'crossref-works': 8,
   'core-works': 6,
-  'openaire-graph': 6,
+  // OpenAIRE permits anonymous CC-BY metadata queries; keep this to one
+  // request per case because the unauthenticated allowance is 60/hour.
+  'openaire-graph': 1,
   'europe-pmc': 6,
   'pubmed-eutils': 4
 });
@@ -2477,7 +2479,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
     const healthProblem = isHealthLiteratureProblem(problem);
-     const literatureSources = ['core-works','openaire-graph','openalex-works','crossref-works','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'openalex-works' || !openAlexBudgetExhausted).filter(source => source.sourceId !== 'core-works' || Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')).filter(source => source.sourceId !== 'openaire-graph' || Boolean((process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET) || process.env.OPENAIRE_API_TOKEN)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
+     const literatureSources = ['openalex-works','crossref-works','openaire-graph','core-works','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'openalex-works' || !openAlexBudgetExhausted).filter(source => source.sourceId !== 'core-works' || Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
     if (literatureSources.length) {
       const literatureQueries = buildLiteratureFallbackQueries(problem, workspace);
       for (const source of literatureSources) {
@@ -2605,7 +2607,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           stopReason = 'candidate-and-family-threshold';
           break;
         }
-        if (['openaire-graph','openalex-works'].includes(source.sourceId) && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
+        if (source.sourceId === 'openalex-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
           const crossref = literatureSources.find(candidate => candidate.sourceId === 'crossref-works');
           if (crossref) sourceSearches.push({
             sourceId: 'crossref-works', sourceType: 'intervention-literature',

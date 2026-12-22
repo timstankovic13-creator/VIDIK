@@ -286,6 +286,36 @@ test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-
   }
 });
 
+test('OpenAIRE anonymous fallback is available without credentials and is bounded to one request per case', async () => {
+  const keys = ['OPENAIRE_API_TOKEN', 'OPENAIRE_CLIENT_ID', 'OPENAIRE_CLIENT_SECRET'];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  for (const key of keys) delete process.env[key];
+  try {
+    const result = await discoverSourceDrivenInterventions({
+      problem: 'reduce delivery delays',
+      jurisdiction: 'CA',
+      workspace: 'business',
+      fetchImpl: async url => {
+        const value = String(url);
+        if (value.includes('api.openalex.org')) return mockResponse({ results: [] });
+        if (value.includes('api.crossref.org')) return mockResponse({ message: { items: [] } });
+        if (value.includes('api.openaire.eu')) return mockResponse({ results: [] });
+        return mockResponse({ success: true, result: { count: 0, results: [] } });
+      }
+    });
+    const openaire = result.sourceSearches.find(search => search.sourceId === 'openaire-graph');
+    assert.ok(openaire, 'public OpenAIRE fallback must not be disabled when optional credentials are absent');
+    assert.equal(openaire.queriesAttempted, 1);
+    assert.equal(openaire.queryBudget, 1);
+    assert.equal(openaire.status, 'searched-empty');
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
 test('hiring success accepts a concrete structured-screening intervention and classifies it as employment', () => {
   const candidate = {
     name: 'Reduce unconscious bias in CV screening',
