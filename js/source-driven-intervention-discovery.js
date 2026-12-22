@@ -2204,8 +2204,8 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   // Population-specific services must not leak into a general community decision.
   // Keep military/veteran programmes eligible only when the decision itself names
   // that population; generic mental-health vocabulary is not enough to establish fit.
-  const militaryPopulation = /\\b(armed forces|military|veteran|veterans|serving personnel|service personnel)\\b/i;
-  if (/\\b(mental health|behavioral health|psychological distress)\\b/i.test(problemText) &&
+  const militaryPopulation = /\b(armed forces|military|veteran|veterans|serving personnel|service personnel)\b/i;
+  if (/\b(mental health|behavioral health|psychological distress)\b/i.test(problemText) &&
       militaryPopulation.test(candidateTitle + ' ' + candidateText) &&
       !militaryPopulation.test(problemText)) return false;
   if (/\b(air pollution|air quality)\b/i.test(problemText)) {
