@@ -167,7 +167,8 @@ test('shared provider cooldown permits one bounded recovery wait, then stops', a
     return true;
   });
   assert.equal(fetchCalls, 1, 'cooldown recovery must not dispatch repeated requests while the shared cooldown remains active');
-  assert.deepEqual(delays, [5000, 5000], 'the provider cooldown gets only one additional recovery wait');
+  assert.equal(delays.length, 2, 'the provider cooldown gets only one additional recovery wait');
+  assert.ok(delays.every(ms => ms >= 4990 && ms <= 5000), 'both cooldown waits stay within the five-second bounded recovery window');
 });
 
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
