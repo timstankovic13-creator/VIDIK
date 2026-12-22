@@ -317,7 +317,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
       const titleValue = row.mainTitle || row.title || row.metadata?.title || '';
       const title = String(Array.isArray(titleValue) ? (titleValue[0]?.value || titleValue[0] || '') : (titleValue?.value || titleValue)).trim();
       const descriptions = Array.isArray(row.descriptions) ? row.descriptions.map(item => typeof item === 'string' ? item : item?.description || item?.value || '').filter(Boolean).join(' ') : '';
-      const abstract = String(descriptions || row.description || row.abstract || row.metadata?.description || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const abstract = String(descriptions || row.description || row.abstract || row.metadata?.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const searchable = `${title} ${abstract}`.trim();
       const pids = Array.isArray(row.pids) ? row.pids : [];
       const doi = row.doi || row.ids?.doi || pids.find(pid => String(pid.scheme || '').toLowerCase() === 'doi')?.value || null;
@@ -358,7 +358,7 @@ function extractEvidenceLeads(payload, source, candidate, problem) {
     const rows = Array.isArray(payload?.results) ? payload.results : [];
     return rows.slice(0, 20).map(row => {
       const title = String(row.title || '').trim();
-      const abstract = String(row.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();
+      const abstract = String(row.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const searchable = `${title} ${abstract}`.trim();
       const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
       const externalId = row.doi || row.id || null;
