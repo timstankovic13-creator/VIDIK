@@ -438,9 +438,9 @@ test('repeated provider 5xx responses open a shared circuit before later cases w
   let fetchCalls = 0;
   const fetchImpl = async () => { fetchCalls += 1; return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' }; };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await assert.rejects(retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
+    await assert.rejects(Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
   }
-  await assert.rejects(retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), error => {
+  await assert.rejects(Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), error => {
     assert.equal(error.message, 'provider-circuit-open');
     assert.equal(error.status, 503);
     assert.ok(error.retryAfterMs > 0);
@@ -458,9 +458,9 @@ test('a successful provider response resets its consecutive 5xx circuit count', 
     return { ok: true, status: 200, headers: { get: name => name === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => Buffer.from('{}') };
   };
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    await assert.rejects(retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
+    await assert.rejects(Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
   }
-  await retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
-  await retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
+  await Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
+  await Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
   assert.equal(fetchCalls, 4);
 });
