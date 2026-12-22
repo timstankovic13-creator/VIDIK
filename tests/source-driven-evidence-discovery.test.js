@@ -138,6 +138,39 @@ test('evidence retrieval does not retry an exhausted provider budget even when t
   assert.equal(attempts, 1, 'quota exhaustion should consume one request, not the full retry budget');
 });
 
+test('a shared provider cooldown is terminal and is not retried by evidence discovery', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' });
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    return {
+      ok: false,
+      status: 429,
+      headers: { get: name => name.toLowerCase() === 'retry-after' ? '5' : null },
+      text: async () => JSON.stringify({ message: 'rate limited' })
+    };
+  };
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    fetchImpl,
+    retryAttempts: 0
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.message, 'upstream-http:429');
+    return true;
+  });
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    fetchImpl,
+    retryAttempts: 2,
+    sleep: async () => assert.fail('an active shared provider cooldown must not be retried')
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.ok(error.retryAfterMs > 0);
+    return true;
+  });
+  assert.equal(fetchCalls, 1, 'the second call must be rejected before another network dispatch');
+});
+
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
   const source = {
     sourceId: 'openalex-works',

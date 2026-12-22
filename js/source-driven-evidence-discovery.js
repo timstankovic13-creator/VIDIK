@@ -28,7 +28,7 @@ const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
   const message = String(error?.message || '');
   const providerReason = String(error?.providerReason || '');
-  if (message === 'provider-circuit-open') return false;
+  if (message === 'provider-circuit-open' || message === 'provider-cooldown-active') return false;
   const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\$0\s+remaining|only have\s+\$0/i.test(providerReason);
   if (quotaExhausted) return false;
   if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) return false;
@@ -52,6 +52,7 @@ async function retrieveEvidenceWithRetry(source, {
   const signal = retrieveOptions.signal;
   const startedAt = Date.now();
   const attemptDurationsMs = [];
+  const attemptErrors = [];
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
     const attemptStartedAt = Date.now();
@@ -64,19 +65,23 @@ async function retrieveEvidenceWithRetry(source, {
           ...snapshot.retrieval,
           providerRetryCount: attempt,
           providerAttemptDurationsMs,
+          providerAttemptErrors: [...attemptErrors],
           providerTotalAttemptDurationMs: Math.max(0, Date.now() - startedAt)
         }
       };
     } catch (error) {
       attemptDurationsMs.push(Math.max(0, Date.now() - attemptStartedAt));
+      attemptErrors.push({ reason: String(error?.message || 'unknown-error'), status: Number.isFinite(error?.status) ? error.status : null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
       if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
       if (attempt >= retryAttempts || !isRetryableEvidenceError(error)) {
         error.providerRetryCount = attempt;
         error.providerAttemptDurationsMs = [...attemptDurationsMs];
+        error.providerAttemptErrors = [...attemptErrors];
+        error.providerAttemptErrors = [...attemptErrors];
         error.providerTotalAttemptDurationMs = Math.max(0, Date.now() - startedAt);
         throw error;
       }
-      const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\\d{3})$/)?.[1] || 0);
+      const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
       const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
       if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) {
         error.providerRetryCount = attempt;

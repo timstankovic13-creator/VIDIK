@@ -34,6 +34,7 @@ function attemptTiming(attempt) {
     providerQueueWaitMs: pages.reduce((sum, page) => sum + (Number(page.providerQueueWaitMs) || 0), 0),
     providerRetryCount: Number.isInteger(provenance.providerRetryCount) ? provenance.providerRetryCount : (Number.isInteger(attempt.providerRetryCount) ? attempt.providerRetryCount : null),
     providerAttemptDurationsMs: provenance.providerAttemptDurationsMs || attempt.providerAttemptDurationsMs || [],
+    providerAttemptErrors: provenance.providerAttemptErrors || attempt.providerAttemptErrors || [],
     providerTotalAttemptDurationMs: provenance.providerTotalAttemptDurationMs ?? attempt.providerTotalAttemptDurationMs ?? null
   };
 }
@@ -44,7 +45,7 @@ test('focused concurrency reproduction for the latest slow and timed-out canonic
 }, async (t) => {
   const diagnostics = [];
   await Promise.all(CASES.map(async ([workspace, jurisdiction, problem], index) => {
-    await t.test(`timeout case ${index + 1}/5 — ${workspace}/${jurisdiction}: ${problem}`, {
+    await t.test(`timeout case ${index + 1}/8 — ${workspace}/${jurisdiction}: ${problem}`, {
       timeout: 4 * 60 * 1000
     }, async (caseTest) => {
       const caseStartedAt = Date.now();
