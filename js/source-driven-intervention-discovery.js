@@ -2208,6 +2208,12 @@ function interventionMatchesProblem(problem,candidate,workspace='municipal'){
   if (/\b(mental health|behavioral health|psychological distress)\b/i.test(problemText) &&
       militaryPopulation.test(candidateTitle + ' ' + candidateText) &&
       !militaryPopulation.test(problemText)) return false;
+  // Community paramedicine is primarily a mobile/urgent-care access mechanism.
+  // It should not qualify for a general mental-health access decision solely
+  // because the candidate description mentions community-based care.
+  if (/\b(mental health|behavioral health|psychological distress)\b/i.test(problemText) &&
+      /\bcommunity paramedicine\b/i.test(candidateTitle) &&
+      !/\b(paramedicine|paramedic|ambulance|mobile integrated health)\b/i.test(problemText)) return false;
   if (/\b(air pollution|air quality)\b/i.test(problemText)) {
     const airSpecificMechanism = /\b(air quality|air pollution|clean air|particulate|low emission zone|clean air zone|vehicle emissions|industrial emissions|emissions control|emissions inspection|air filtration|air purifier|stack emissions)\b/i.test(candidateTitle);
     const marineOnly = /\b(sea|marine|maritime|ship|shipping|vessel|ocean)\b/i.test(candidateTitle) && !/\b(air quality|air pollution|air emissions)\b/i.test(candidateTitle);
