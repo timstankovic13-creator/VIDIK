@@ -384,9 +384,9 @@ test('Crossref public and polite pools enforce documented concurrency and pacing
     const politeUrl = new URL(source.url);
     politeUrl.searchParams.set('mailto', process.env.CROSSREF_MAILTO);
     const politePool = await runPool(politeUrl.toString());
-    assert.equal(politePool.maxActive, 3, 'the polite pool may overlap up to three requests');
-    assert.ok(politePool.starts[1] - politePool.starts[0] >= 300, 'polite requests must retain a safe three-per-second start pace');
-    assert.ok(politePool.starts[2] - politePool.starts[1] >= 300, 'polite requests must retain a safe three-per-second start pace');
+    assert.equal(politePool.maxActive, 1, 'the polite pool must serialize response bodies to avoid shared 429 cooldown cascades');
+    assert.ok(politePool.starts[1] - politePool.starts[0] >= 300, 'polite requests must retain at least the documented three-per-second start interval');
+    assert.ok(politePool.starts[2] - politePool.starts[1] >= 300, 'polite requests must retain at least the documented three-per-second start interval');
   } finally {
     if (previous === undefined) delete process.env.CROSSREF_MAILTO; else process.env.CROSSREF_MAILTO = previous;
   }
