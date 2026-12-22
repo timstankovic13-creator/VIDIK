@@ -1122,7 +1122,7 @@ function interventionFamilySearchTermsForProblem(problem, family) {
       : ['clean air intervention','respiratory health outreach','community health worker','smoke exposure health intervention','respiratory protection outreach'];
   }
   if (family === 'economic-support' && /\b(energy|utility|energy costs|energy expenses)\b/.test(p)) {
-    return ['energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentive','commercial energy rebate','utility cost assistance','energy cost assistance','energy bill subsidy','energy efficiency incentive'];
+    return ['commercial energy rebate','utility cost assistance','energy efficiency financing','energy retrofit grant','utility arrears assistance','on-bill financing','energy affordability grant','demand response incentive','energy cost assistance','energy bill subsidy','energy efficiency incentive'];
   }
   if (family === 'economic-support' && /\b(homelessness|rough sleeping|housing insecurity|housing instability)\b/.test(p)) {
     return ['rent bank','rental arrears grant','tenant emergency grant','income support benefit','eviction prevention services'];
@@ -1286,16 +1286,24 @@ function buildDiscoveryQueryPlan(problem, workspace = 'municipal', maxQueries = 
   // Targeted recovery vocabulary from the independent-60 blocked-case review.
   // These are retrieval pivots only; existing extraction and relevance gates remain mandatory.
   const recoveryTerms = problemRecoverySearchTerms(original);
-  // Catalogue search engines often interpret the full problem plus a mechanism as
-  // an AND query. Search the specific delivery mechanism by itself first, then
-  // retain the combined phrase as a secondary pivot. Candidate relevance remains
-  // enforced after retrieval, so this improves recall without loosening acceptance.
-  familyQueries.push(...recoveryTerms, ...recoveryTerms.map(term => normalizeText(original + ' ' + term)));
+  // Preserve at least one bounded query for every expected family in multi-domain
+  // decisions. Single-family cases keep their standalone recovery anchor first so
+  // two-query jurisdiction catalogues still spend their one expansion slot on it.
+  const firstFamilyQueries = [];
+  const secondFamilyQueries = [];
   for (const family of expected) {
-    for (const term of interventionFamilySearchTermsForProblem(original, family).slice(0, 2)) {
-      familyQueries.push(original + ' ' + term);
-    }
+    const terms = interventionFamilySearchTermsForProblem(original, family).slice(0, 2);
+    if (terms[0]) firstFamilyQueries.push(original + ' ' + terms[0]);
+    if (terms[1]) secondFamilyQueries.push(original + ' ' + terms[1]);
   }
+  if (expected.length <= 1) {
+    familyQueries.push(...recoveryTerms, ...firstFamilyQueries, ...secondFamilyQueries);
+  } else {
+    familyQueries.push(...firstFamilyQueries, ...recoveryTerms, ...secondFamilyQueries);
+  }
+  // Catalogue search engines often interpret the full problem plus a mechanism as
+  // an AND query. Retain combined recovery phrases after the standalone anchors.
+  familyQueries.push(...recoveryTerms.map(term => normalizeText(original + ' ' + term)));
   lanes.set('family-expansion', [...new Set(familyQueries)]);
 
   const taxonomy = taxonomyTerms(original, workspace);
