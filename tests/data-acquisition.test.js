@@ -430,37 +430,35 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     assert.ok(error.retryAfterMs >= 86400000 - 1000, 'quota cooldown must honor the provider reset, not the shorter Retry-After');
     return true;
   });
-  console.log('data acquisition tests passed');
-})().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
-
-test('repeated provider 5xx responses open a shared circuit before later cases waste requests', async () => {
-  const source = { sourceId: 'test-provider-circuit', provider: 'Test provider', jurisdiction: 'international', domain: 'causal-evidence', tier: 'secondary_discovery', url: 'https://provider-circuit.example.test/api/search' };
-  let fetchCalls = 0;
-  const fetchImpl = async () => { fetchCalls += 1; return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' }; };
+  const circuitSource = { sourceId: 'test-provider-circuit', provider: 'Test provider', jurisdiction: 'international', domain: 'causal-evidence', tier: 'secondary_discovery', url: 'https://provider-circuit.example.test/api/search' };
+  let circuitFetchCalls = 0;
+  const circuitFetch = async () => {
+    circuitFetchCalls += 1;
+    return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' };
+  };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await assert.rejects(Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
+    await assert.rejects(Acquisition.retrieve(circuitSource, { fetchImpl: circuitFetch, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
   }
-  await assert.rejects(Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), error => {
-    assert.equal(error.message, 'provider-circuit-open');
-    assert.equal(error.status, 503);
+  await assert.rejects(Acquisition.retrieve(circuitSource, { fetchImpl: circuitFetch, providerRequestSlot: async () => () => {} }), error => {
+    assert.strictEqual(error.message, 'provider-circuit-open');
+    assert.strictEqual(error.status, 503);
     assert.ok(error.retryAfterMs > 0);
     return true;
   });
-  assert.equal(fetchCalls, 3);
-});
+  assert.strictEqual(circuitFetchCalls, 3, 'an open provider circuit must stop later cases from repeating the request');
 
-test('a successful provider response resets its consecutive 5xx circuit count', async () => {
-  const source = { sourceId: 'test-provider-circuit-reset', provider: 'Test provider', jurisdiction: 'international', domain: 'causal-evidence', tier: 'secondary_discovery', url: 'https://provider-circuit-reset.example.test/api/search' };
-  let fetchCalls = 0;
-  const fetchImpl = async () => {
-    fetchCalls += 1;
-    if (fetchCalls <= 2) return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' };
+  const resetCircuitSource = { ...circuitSource, sourceId: 'test-provider-circuit-reset', url: 'https://provider-circuit-reset.example.test/api/search' };
+  let resetCircuitCalls = 0;
+  const resetCircuitFetch = async () => {
+    resetCircuitCalls += 1;
+    if (resetCircuitCalls <= 2) return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' };
     return { ok: true, status: 200, headers: { get: name => name === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => Buffer.from('{}') };
   };
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    await assert.rejects(Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
+    await assert.rejects(Acquisition.retrieve(resetCircuitSource, { fetchImpl: resetCircuitFetch, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
   }
-  await Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
-  await Acquisition.retrieve(source, { fetchImpl, providerRequestSlot: async () => () => {} });
-  assert.equal(fetchCalls, 4);
-});
+  await Acquisition.retrieve(resetCircuitSource, { fetchImpl: resetCircuitFetch, providerRequestSlot: async () => () => {} });
+  await Acquisition.retrieve(resetCircuitSource, { fetchImpl: resetCircuitFetch, providerRequestSlot: async () => () => {} });
+  assert.strictEqual(resetCircuitCalls, 4, 'a successful response resets the consecutive failure circuit');
+  console.log('data acquisition tests passed');
+})().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
