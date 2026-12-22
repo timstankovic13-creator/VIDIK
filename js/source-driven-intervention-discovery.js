@@ -399,7 +399,7 @@ const INTERVENTION_FAMILIES = [
   ['accessibility','accessibility','accessible design','assistive technology','accommodation','inclusive service','accessible senior transportation','senior mobility services','accessible recreation programming','age-friendly public spaces','digital inclusion for older adults'],
   ['cybersecurity','zero trust','multi factor authentication','endpoint detection','security awareness','incident response'],
   ['business-continuity','backup and recovery','disaster recovery','business continuity planning','immutable backups','recovery testing','ransomware recovery'],
-  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access','patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','emergency department flow redesign','hospital bed management','elective care capacity expansion'],
+  ['public-service','library service redesign','extended library hours','mobile library','queue management','appointment scheduling','service capacity expansion','digital service access','demand responsive transit','rural transit service','transit service','community transportation','community shuttle','volunteer driver program','patient flow management','triage redesign','discharge coordination','waiting list management','centralized referral management','emergency department flow redesign','hospital bed management','elective care capacity expansion'],
   ['environmental','noise mitigation','noise barrier','quiet pavement','water treatment','source water protection','air pollution control','waste reduction','clean air zone','low emission zone','industrial emissions control','vehicle emissions reduction','emissions inspection and maintenance'],
   ['energy','home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance','energy efficiency retrofit'],
   ['education','school meal program','after-school program','student support','early childhood education','tutoring','school attendance','attendance mentoring','student attendance support','school attendance intervention','school transportation support','childcare subsidy','child care subsidy','childcare assistance','child care assistance','childcare capacity expansion']
@@ -644,7 +644,9 @@ function businessProblemProfile(problem) {
         'energy efficiency retrofits','building controls optimization','equipment electrification',
         'energy procurement and contract optimization','demand response and load shifting',
         'energy management systems','onsite generation and storage','energy audits and monitoring',
-        'operational energy scheduling','commercial energy rebate','commercial energy rebates','utility cost assistance','energy cost assistance'
+        'operational energy scheduling','commercial energy rebate','commercial energy rebates','utility cost assistance','energy cost assistance',
+        'home energy assistance','energy bill assistance','utility bill assistance','weatherization assistance',
+        'energy efficiency financing','energy efficiency retrofit'
       ]
     },
     { match: /apprentice completion|apprenticeship completion|construction trades.*apprentice|apprentice.*construction trades/,
@@ -1081,10 +1083,10 @@ function interventionFamilySearchTermsForProblem(problem, family) {
   if (family === 'economic-support' && /\b(supply chain|supply disruption|logistics disruption|supplier|dual sourcing)\b/.test(p)) {
     return ['supplier diversification','dual sourcing','inventory buffer','supply chain visibility','demand forecasting','working capital support'];
   }
-  if (family === 'economic-support' && /\b(delivery delay|delivery lead time|fulfillment delay|shipping delay)\b/.test(p)) {
+  if (family === 'economic-support' && /\b(delivery delays?|delivery lead times?|fulfillment delays?|shipping delays?)\b/.test(p)) {
     return ['carrier diversification','route optimization','dispatch optimization','inventory positioning','last-mile network redesign','delivery capacity planning'];
   }
-  if (family === 'infrastructure' && /\b(delivery delay|delivery lead time|fulfillment delay|shipping delay)\b/.test(p)) {
+  if (family === 'infrastructure' && /\b(delivery delays?|delivery lead times?|fulfillment delays?|shipping delays?)\b/.test(p)) {
     return ['route optimization','delivery scheduling','fleet optimization','dispatch optimization','warehouse automation','inventory positioning','last-mile network redesign'];
   }
   if (family === 'regulatory' && /\b(data governance|data stewardship|data quality|master data)\b/.test(p)) {
