@@ -74,7 +74,7 @@ jobs:
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
-        if: ${{ inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' }}
+        if: ${{ inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' || github.ref == 'refs/heads/test/shared-crossref-budget-60' }}
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
