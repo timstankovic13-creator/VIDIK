@@ -17,6 +17,7 @@ on:
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
       - integration/mainline-60-strong
+      - integration/discovery-acquisition-relevance-60
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -71,7 +72,7 @@ jobs:
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
       - name: Canonical 60-problem discovery quality baseline
-        if: ${{ inputs.run_canonical_60 == true }}
+        if: ${{ inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' }}
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
