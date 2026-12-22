@@ -305,17 +305,18 @@ test('evidence retrieval does not retry permanent client errors', async () => {
 test('two independent candidate-matched evidence providers remain sufficient when a third provider is unavailable', () => {
   const leads = [
     { id: 'oa-1', sourceId: 'openalex-works', sourceFamily: 'open-literature-index', relevanceStatus: 'candidate-match' },
-    { id: 'cr-1', sourceId: 'crossref-works', sourceFamily: 'bibliographic-metadata-index', relevanceStatus: 'candidate-match' }
+    { id: 'core-1', sourceId: 'core-works', sourceFamily: 'core-research-aggregator', relevanceStatus: 'candidate-match' }
   ];
   const result = EvidenceDriven.assessEvidenceSufficiency({ sourceSearches: [
     { sourceId: 'openalex-works', status: 'searched-with-leads' },
-    { sourceId: 'crossref-works', status: 'searched-with-leads' },
+    { sourceId: 'core-works', status: 'searched-with-leads' },
     { sourceId: 'pubmed-eutils', status: 'search-failed' }
   ], evidenceLeads: leads });
   assert.equal(result.evidenceComplete, true);
   assert.equal(result.failedSourceCount, 1, 'provider outage must remain visible in diagnostics');
   assert.equal(result.independentSourceCount, 2);
-  assert.equal(result.causalSourceCount, 1);
+  assert.equal(result.independentSourceFamilyCount, 2);
+  assert.equal(result.causalSourceCount, 2);
 });
 
 test('arbitrary unmatched problems use broad intervention catalogue fallback and audit it', () => {
@@ -539,7 +540,7 @@ test('OpenAIRE aggregator overlap is not counted as an independent evidence fami
     ],
     evidenceLeads: leads
   });
-  assert.equal(result.independentSourceCount, 2, 'provider provenance remains visible');
+  assert.equal(result.independentSourceCount, 1, 'two aggregators returning the same DOI are one study');
   assert.equal(result.independentSourceFamilyCount, 1, 'aggregator overlap must not inflate independent family coverage');
   assert.equal(result.evidenceComplete, false);
 });
