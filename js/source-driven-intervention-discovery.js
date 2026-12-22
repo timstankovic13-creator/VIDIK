@@ -26,6 +26,55 @@ const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 600;
 const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 10;
 const CROSSREF_QUERY_CACHES = new WeakMap();
 const OPENALEX_BUDGET_COOLDOWNS = new WeakMap();
+const OPENALEX_GUARDED_FETCHES = new WeakMap();
+
+function openAlexBudgetCooldownFor(fetchImpl) {
+  if (typeof fetchImpl !== 'function') return null;
+  const cooldown = OPENALEX_BUDGET_COOLDOWNS.get(fetchImpl);
+  if (cooldown && cooldown.until <= Date.now()) {
+    OPENALEX_BUDGET_COOLDOWNS.delete(fetchImpl);
+    return null;
+  }
+  return cooldown && cooldown.until > Date.now() ? cooldown : null;
+}
+function markOpenAlexBudgetExhausted(fetchImpl, error) {
+  if (typeof fetchImpl !== 'function') return null;
+  const cooldown = {
+    until: Date.now() + Math.max(Number(error?.retryAfterMs) || 0, 60 * 60 * 1000)
+  };
+  OPENALEX_BUDGET_COOLDOWNS.set(fetchImpl, cooldown);
+  return cooldown;
+}
+// Guard at the actual network-dispatch boundary, not only when a discovery
+// case starts. Cases may already be queued on the shared provider slot when
+// the first response proves the account budget is exhausted.
+function guardOpenAlexBudgetFetch(fetchImpl) {
+  const baseFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
+  if (typeof baseFetch !== 'function') return null;
+  const existing = OPENALEX_GUARDED_FETCHES.get(baseFetch);
+  if (existing) return existing;
+  let guardedFetch;
+  guardedFetch = async function(input, init) {
+    const inputUrl = typeof input === 'string' || input instanceof URL ? String(input) : input?.url;
+    if (inputUrl) {
+      let hostname = null;
+      try { hostname = new URL(inputUrl).hostname; } catch (_) {}
+      if (hostname === 'api.openalex.org') {
+        const cooldown = openAlexBudgetCooldownFor(guardedFetch);
+        if (cooldown) {
+          const error = new Error('provider-cooldown-active');
+          error.providerReason = 'Insufficient budget: OpenAlex account budget exhausted; $0 remaining; shared cooldown active';
+          error.retryAfterMs = Math.max(0, cooldown.until - Date.now());
+          throw error;
+        }
+      }
+    }
+    return baseFetch(input, init);
+  };
+  OPENALEX_GUARDED_FETCHES.set(baseFetch, guardedFetch);
+  OPENALEX_GUARDED_FETCHES.set(guardedFetch, guardedFetch);
+  return guardedFetch;
+}
 
 function crossrefQueryCacheKey(source) {
   const url = new URL(source.url);
@@ -2371,6 +2420,7 @@ function sourceQueryPlanFor(source, queryPlan) {
   return selected;
 }
 async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null}={}){
+  fetchImpl = guardOpenAlexBudgetFetch(fetchImpl) || fetchImpl;
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter(source => supplied || source.sourceId !== 'openaire-graph' || process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED === 'true').filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
   const openAlexCooldown = typeof fetchImpl === 'function' ? OPENALEX_BUDGET_COOLDOWNS.get(fetchImpl) : null;
@@ -2635,9 +2685,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
             if (source.sourceId === 'openalex-works' && isOpenAlexBudgetExhaustion(error)) {
               openAlexBudgetExhausted = true;
-              if (typeof fetchImpl === 'function') OPENALEX_BUDGET_COOLDOWNS.set(fetchImpl, {
-                until: Date.now() + Math.max(Number(error?.retryAfterMs) || 0, 60 * 60 * 1000)
-              });
+              if (typeof fetchImpl === 'function') markOpenAlexBudgetExhausted(fetchImpl, error);
             }
             const failure = classifyDiscoveryFailure(error);
             attempts.push({query,queryLayer:classifyDiscoveryQuery(query,problem,workspace),status:'search-failed',candidatesReturned:0,recordsConsidered:0,provenance:null,failureReason:error?.message||'intervention-literature-search-failed',failureStatus:error?.status||null,providerReason:error?.providerReason||null,retryAfterMs:Number.isFinite(error?.retryAfterMs)?error.retryAfterMs:null,failureClass:failure.class,failureStage:failure.stage,terminal:failure.terminal,cumulativeUniqueCandidates:deduplicateInterventionLeads(rawCandidates).length});
@@ -2814,4 +2862,4 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   }, new Map()).values()].map(group => ({ ...group, sourceIds: [...new Set(group.sourceIds)].sort() }));
   return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,providerLoad,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { createDiscoveryAcquisitionBudget, DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, DEFAULT_CROSSREF_CASE_QUERY_BUDGET, crossrefQueryCacheKey, sourceQueryPlanFor, sourceQueryLimitFor, literatureQueryLimitFor, DEFAULT_CATALOGUE_QUERY_LIMIT, DEFAULT_LITERATURE_QUERY_LIMITS, businessProblemProfile, isHealthLiteratureProblem, buildHealthLiteratureFallbackQueries, isOpenAlexBudgetExhaustion, classifyDiscoveryQuery, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, problemRecoverySearchTerms, PROBLEM_RECOVERY_SEARCH_RULES, retrieveCrossrefWithReuse, CROSSREF_QUERY_CACHE_TTL_MS, missingFamilySearchQueries, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, DISCOVERY_MIN_QUERY_ATTEMPTS, DISCOVERY_MIN_QUERY_LAYERS, discoveryBreadthSatisfied, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };
+module.exports = { guardOpenAlexBudgetFetch, markOpenAlexBudgetExhausted, createDiscoveryAcquisitionBudget, DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, DEFAULT_CROSSREF_CASE_QUERY_BUDGET, crossrefQueryCacheKey, sourceQueryPlanFor, sourceQueryLimitFor, literatureQueryLimitFor, DEFAULT_CATALOGUE_QUERY_LIMIT, DEFAULT_LITERATURE_QUERY_LIMITS, businessProblemProfile, isHealthLiteratureProblem, buildHealthLiteratureFallbackQueries, isOpenAlexBudgetExhaustion, classifyDiscoveryQuery, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, problemRecoverySearchTerms, PROBLEM_RECOVERY_SEARCH_RULES, retrieveCrossrefWithReuse, CROSSREF_QUERY_CACHE_TTL_MS, missingFamilySearchQueries, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, DISCOVERY_MIN_QUERY_ATTEMPTS, DISCOVERY_MIN_QUERY_LAYERS, discoveryBreadthSatisfied, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };

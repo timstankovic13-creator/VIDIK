@@ -2660,3 +2660,38 @@ test('Crossref request pacing remains at least one second even when a mailto is 
     else process.env.CROSSREF_MAILTO = previous;
   }
 });
+
+
+test('OpenAlex exhausted-budget cooldown blocks requests already queued before the first quota failure', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  let networkCalls = 0;
+  const baseFetch = async () => {
+    networkCalls += 1;
+    return { ok: true, status: 200 };
+  };
+  const guardedFetch = mod.guardOpenAlexBudgetFetch(baseFetch);
+  assert.equal(mod.guardOpenAlexBudgetFetch(baseFetch), guardedFetch,
+    'all cases using one fetch client must share the same guarded dispatch function');
+
+  let releaseSlot;
+  const slotGate = new Promise(resolve => { releaseSlot = resolve; });
+  const queuedRequest = (async () => {
+    await slotGate;
+    return guardedFetch('https://api.openalex.org/works?search=queued-case');
+  })();
+
+  mod.markOpenAlexBudgetExhausted(guardedFetch, {
+    providerReason: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.',
+    retryAfterMs: 60_000
+  });
+  releaseSlot();
+  await assert.rejects(queuedRequest, error =>
+    error.message === 'provider-cooldown-active' &&
+    /OpenAlex account budget exhausted/.test(error.providerReason) &&
+    error.retryAfterMs > 0
+  );
+  assert.equal(networkCalls, 0, 'queued OpenAlex requests must be stopped before another paid request is sent');
+
+  await guardedFetch('https://api.crossref.org/works?query.bibliographic=unrelated');
+  assert.equal(networkCalls, 1, 'OpenAlex exhaustion must not disable independent providers');
+});
