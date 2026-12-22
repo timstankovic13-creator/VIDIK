@@ -2366,6 +2366,52 @@ test('Crossref repeated exact queries share one in-flight retrieval and cache su
   assert.equal(third.cacheHit, true);
 });
 
+test('shared Crossref acquisition budget enforces per-case and batch caps and deduplicates repeats', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const budget = mod.createDiscoveryAcquisitionBudget({ maxQueriesPerRun: 3, maxQueriesPerCase: 2, retryCooldownMs: 1000, now: () => 100 });
+  const first = budget.reserve({ providerId: 'crossref-works', caseKey: 'case-a', queryKey: 'q1' });
+  assert.equal(first.allowed, true);
+  budget.settle(first.token, { success: true });
+  assert.equal(budget.reserve({ providerId: 'crossref-works', caseKey: 'case-b', queryKey: 'q1' }).reason, 'duplicate-query-already-acquired');
+  assert.equal(budget.reserve({ providerId: 'crossref-works', caseKey: 'case-a', queryKey: 'q2' }).allowed, true);
+  assert.equal(budget.reserve({ providerId: 'crossref-works', caseKey: 'case-a', queryKey: 'q3' }).reason, 'case-provider-query-budget-exhausted');
+  assert.equal(budget.reserve({ providerId: 'crossref-works', caseKey: 'case-b', queryKey: 'q2' }).allowed, true);
+  assert.equal(budget.reserve({ providerId: 'crossref-works', caseKey: 'case-c', queryKey: 'q3' }).reason, 'batch-provider-query-budget-exhausted');
+  const snapshot = budget.snapshot();
+  assert.equal(snapshot.attempts, 3);
+  assert.equal(snapshot.duplicateSuccessSkips, 1);
+  assert.equal(snapshot.caseBudgetSkips, 1);
+  assert.equal(snapshot.runBudgetSkips, 1);
+});
+
+test('Crossref cache hits do not consume the shared batch query budget', async () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works?query.bibliographic=cache+budget&rows=20&mailto=one@example.org' };
+  const budget = mod.createDiscoveryAcquisitionBudget({ maxQueriesPerRun: 1, maxQueriesPerCase: 1 });
+  let fetchCalls = 0;
+  const fetchImpl = async () => { fetchCalls += 1; return mockResponse({ message: { items: [{ DOI: '10.5555/budget-cache', title: ['Cache budget result'] }] } }); };
+  const first = await mod.retrieveCrossrefWithReuse(source, { fetchImpl, acquisitionBudget: budget, caseKey: 'case-a' });
+  const second = await mod.retrieveCrossrefWithReuse({ ...source, url: source.url.replace('one@example.org', 'two@example.org') }, { fetchImpl, acquisitionBudget: budget, caseKey: 'case-b' });
+  assert.equal(first.cacheHit, false);
+  assert.equal(second.cacheHit, true);
+  assert.equal(fetchCalls, 1);
+  assert.equal(budget.snapshot().attempts, 1);
+});
+
+test('Crossref recovery terms can produce a lead only from source-supported actionable evidence', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const source = { sourceId: 'crossref-works', jurisdiction: 'international', domain: 'causal-evidence' };
+  const diagnostics = { recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {} };
+  const leads = mod.extractCrossrefInterventionLeads({ message: { items: [{
+    DOI: '10.5555/water-systems',
+    title: ['Evaluation of small water system upgrades in rural settlements'],
+    abstract: 'The program implemented small water system upgrades and evaluated drinking water reliability in remote settlements.'
+  }] } }, source, 'improve drinking water access in remote settlements', 'municipal', 'small water system upgrades', diagnostics);
+  assert.ok(leads.some(lead => lead.name === 'small water system upgrades'));
+  assert.equal(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false), true);
+  assert.equal(diagnostics.recordsWithCandidates, 1);
+});
+
 test('Crossref bounded cache retains repeated queries across a large independent-case run', async () => {
   const mod = require('../js/source-driven-intervention-discovery');
   const base = { sourceId: 'crossref-works', provider: 'Crossref', jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research', url: 'https://api.crossref.org/v1/works' };

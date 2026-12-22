@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const { createProviderRequestSlot } = require('../js/data-acquisition');
 const {
   discoverSourceDrivenInterventions,
+  createDiscoveryAcquisitionBudget,
   taxonomyTerms,
   isActionableInterventionTitle,
   interventionMatchesProblem,
@@ -186,6 +187,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
     seen.add(key);
   }
 
+  const acquisitionBudget = createDiscoveryAcquisitionBudget({ maxQueriesPerRun: 600, maxQueriesPerCase: 10 });
   const results = await mapWithConcurrency(CASES, 4, async ([workspace,jurisdiction,problem], index) => {
     let result = null;
     await t.test('case ' + String(index + 1).padStart(2,'0') + '/60 — ' + jurisdiction + ' — ' + problem,
@@ -195,7 +197,9 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
         const discovery = await discoverSourceDrivenInterventions({
           problem, jurisdiction, workspace, rows: 5, fetchImpl,
           providerRequestSlot: requestSlot,
-          signal: caseTest.signal
+          signal: caseTest.signal,
+          acquisitionBudget,
+          caseKey: [workspace, jurisdiction, problem].join('|')
         });
         assert.equal(discovery.problem, problem);
         assert.ok(discovery.discoveryHash, 'missing discovery hash');
@@ -321,7 +325,7 @@ test('VIDIK independent 60-problem generalization evaluation (baseline measureme
     casesWithSourceFailures:results.filter(x=>x.sourceFailures>0).length,
     totalSourceFailures:results.reduce((n,x)=>n+x.sourceFailures,0),
     totalCandidateQualityDefects:results.reduce((n,x)=>n+x.candidateQualityDefects,0),
-    crossrefQueryReuse:{queryAttempts:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).length,0),cacheHits:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.cacheHit).length,0),sharedRequests:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.sharedRequest).length,0)},
+    crossrefQueryReuse:{queryAttempts:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).length,0),cacheHits:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.cacheHit).length,0),sharedRequests:sourceSearchDiagnostics.filter(search=>search.sourceId==='crossref-works').reduce((n,search)=>n+(search.attempts||[]).filter(attempt=>attempt.sharedRequest).length,0),batchBudget:acquisitionBudget.snapshot()},
     note:'Exploratory first-look measurement only. No 60/60 STRONG pass threshold is imposed. Preserve this result before any tuning; compare only against this same frozen case set for subsequent change measurement.'
   };
   console.log('VIDIK_INDEPENDENT_60_SUMMARY=' + JSON.stringify(summary));

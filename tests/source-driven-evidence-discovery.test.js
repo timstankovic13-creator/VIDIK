@@ -92,6 +92,19 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
   assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
 });
 
+test('exhausted OpenAlex budget opens a provider cooldown and prevents repeat calls across cases', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'openalex-works' });
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: () => null },
+      text: async () => JSON.stringify({ error: { message: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.' } }) };
+  };
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, { fetchImpl, retryAttempts: 3 }), /upstream-http:429/);
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, { fetchImpl, retryAttempts: 3 }), /provider-cooldown-active/);
+  assert.equal(fetchCalls, 1);
+});
+
 test('evidence retrieval does not retry an exhausted provider budget even when the response is HTTP 429', async () => {
   const source = {
     sourceId: 'openalex-works',
@@ -111,12 +124,12 @@ test('evidence retrieval does not retry an exhausted provider budget even when t
         ok: false,
         status: 429,
         headers: { get: () => null },
-        text: async () => JSON.stringify({ error: { message: 'Daily API budget exhausted' } })
+        text: async () => JSON.stringify({ error: { message: 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.' } })
       };
     }
   }), error => {
     assert.equal(error.status, 429);
-    assert.equal(error.providerReason, 'Daily API budget exhausted');
+    assert.equal(error.providerReason, 'Insufficient budget. This request costs $0.001 but you only have $0 remaining.');
     return true;
   });
   assert.equal(attempts, 1, 'quota exhaustion should consume one request, not the full retry budget');
