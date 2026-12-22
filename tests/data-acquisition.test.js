@@ -189,6 +189,34 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   });
   assert.equal(noHeaderCooldowns.size, 1, 'quota exhaustion without Retry-After must still open a provider cooldown');
 
+  // A transient 429 without quota text or Retry-After must also cool down the
+  // shared host; otherwise discovery retries immediately hammer rate-limited APIs.
+  const transientRateLimitCooldowns = new Map();
+  let transientRateLimitCalls = 0;
+  const transientRateLimitFetch = async () => {
+    transientRateLimitCalls += 1;
+    return {
+      ok: false, status: 429,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ message: 'too many requests' }),
+      arrayBuffer: async () => Buffer.alloc(0)
+    };
+  };
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, {
+    fetchImpl: transientRateLimitFetch,
+    providerCooldowns: transientRateLimitCooldowns
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, Acquisition.PROVIDER_RATE_LIMIT_COOLDOWN_MS);
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(rateLimitedSource, {
+    fetchImpl: transientRateLimitFetch,
+    providerCooldowns: transientRateLimitCooldowns
+  }), error => error.message === 'provider-cooldown-active');
+  assert.equal(transientRateLimitCalls, 1,
+    'headerless transient 429 must suppress immediate repeated provider requests');
+
   let wrappedFetchCalls = 0;
   const wrappedFetch = async () => {
     wrappedFetchCalls += 1;
