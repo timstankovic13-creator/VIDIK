@@ -27,7 +27,11 @@ const DEFAULT_EVIDENCE_RETRY_ATTEMPTS = 2;
 const DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS = 250;
 function isRetryableEvidenceError(error) {
   const message = String(error?.message || '');
-  const status = Number(error?.status || message.match(/^upstream-http:(\d{3})$/)?.[1] || 0);
+  const providerReason = String(error?.providerReason || '');
+  const quotaExhausted = /(?:(?:daily|monthly).{0,40})?(?:quota|budget).{0,40}(?:exhausted|exceeded)|(?:exhausted|exceeded).{0,40}(?:quota|budget)|insufficient budget|\\$0\\s+remaining|only have\\s+\\$0/i.test(providerReason);
+  if (quotaExhausted) return false;
+  if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) return false;
+  const status = Number(error?.status || message.match(/^upstream-http:(\\d{3})$/)?.[1] || 0);
   return [408, 425, 429, 500, 502, 503, 504].includes(status) ||
     message === 'upstream-request-timeout' ||
     ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.cause?.code);
