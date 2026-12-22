@@ -286,10 +286,11 @@ test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-
   }
 });
 
-test('OpenAIRE anonymous fallback is available without credentials and is bounded to one request per case', async () => {
-  const keys = ['OPENAIRE_API_TOKEN', 'OPENAIRE_CLIENT_ID', 'OPENAIRE_CLIENT_SECRET'];
+test('OpenAIRE anonymous fallback is opt-in without credentials and is bounded to one request per case', async () => {
+  const keys = ['OPENAIRE_API_TOKEN', 'OPENAIRE_CLIENT_ID', 'OPENAIRE_CLIENT_SECRET', 'OPENAIRE_ANONYMOUS_FALLBACK_ENABLED'];
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   for (const key of keys) delete process.env[key];
+  process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = 'true';
   try {
     const result = await discoverSourceDrivenInterventions({
       problem: 'reduce delivery delays',
@@ -313,6 +314,30 @@ test('OpenAIRE anonymous fallback is available without credentials and is bounde
       if (previous[key] === undefined) delete process.env[key];
       else process.env[key] = previous[key];
     }
+  }
+});
+
+test('default discovery excludes the one-request-per-minute OpenAIRE provider from batch fallback', async () => {
+  const previous = process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  try {
+    const result = await discoverSourceDrivenInterventions({
+      problem: 'reduce delivery delays',
+      jurisdiction: 'CA',
+      workspace: 'business',
+      fetchImpl: async url => {
+        const value = String(url);
+        if (value.includes('api.openalex.org')) return mockResponse({ results: [] });
+        if (value.includes('api.crossref.org')) return mockResponse({ message: { items: [] } });
+        if (value.includes('api.openaire.eu')) throw new Error('OpenAIRE must not be called by default');
+        return mockResponse({ success: true, result: { count: 0, results: [] } });
+      }
+    });
+    assert.equal(result.sourceSearches.some(search => search.sourceId === 'openaire-graph'), false,
+      'slow anonymous OpenAIRE must require explicit opt-in so a 60-case run cannot serialize behind its 60-second request interval');
+  } finally {
+    if (previous === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+    else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previous;
   }
 });
 
