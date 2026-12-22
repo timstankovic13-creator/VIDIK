@@ -92,6 +92,36 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
   assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
 });
 
+test('evidence retrieval does not retry an exhausted provider budget even when the response is HTTP 429', async () => {
+  const source = {
+    sourceId: 'openalex-works',
+    url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex',
+    jurisdiction: 'international',
+    domain: 'causal-evidence',
+    tier: 'independent_causal_research'
+  };
+  let attempts = 0;
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 3,
+    sleep: async () => assert.fail('an exhausted provider budget must not be retried'),
+    fetchImpl: async () => {
+      attempts += 1;
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: () => null },
+        text: async () => JSON.stringify({ error: { message: 'Daily API budget exhausted' } })
+      };
+    }
+  }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.providerReason, 'Daily API budget exhausted');
+    return true;
+  });
+  assert.equal(attempts, 1, 'quota exhaustion should consume one request, not the full retry budget');
+});
+
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
   const source = {
     sourceId: 'openalex-works',
