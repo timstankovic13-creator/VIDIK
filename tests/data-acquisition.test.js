@@ -436,7 +436,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     circuitFetchCalls += 1;
     return { ok: false, status: 503, headers: { get: () => null }, text: async () => 'temporarily unavailable' };
   };
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 9; attempt += 1) {
     await assert.rejects(Acquisition.retrieve(circuitSource, { fetchImpl: circuitFetch, providerRequestSlot: async () => () => {} }), /upstream-http:503/);
   }
   await assert.rejects(Acquisition.retrieve(circuitSource, { fetchImpl: circuitFetch, providerRequestSlot: async () => () => {} }), error => {
@@ -445,7 +445,7 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     assert.ok(error.retryAfterMs > 0);
     return true;
   });
-  assert.strictEqual(circuitFetchCalls, 3, 'an open provider circuit must stop later cases from repeating the request');
+  assert.strictEqual(circuitFetchCalls, 9, 'an open provider circuit must stop later cases from repeating the request');
 
   const resetCircuitSource = { ...circuitSource, sourceId: 'test-provider-circuit-reset', url: 'https://provider-circuit-reset.example.test/api/search' };
   let resetCircuitCalls = 0;
