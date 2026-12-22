@@ -1121,7 +1121,6 @@ function interventionFamilySearchTermsForProblem(problem, family) {
 
 const DISCOVERY_MIN_QUERY_ATTEMPTS = 6;
 const DISCOVERY_MIN_QUERY_LAYERS = 4;
-let openAlexBudgetExhausted = false;
 function discoveryBreadthSatisfied(attempts = []) {
   const usable = attempts.filter(attempt => attempt.status !== 'search-failed');
   const layers = new Set(usable.map(attempt => attempt.queryLayer).filter(Boolean));
@@ -2463,7 +2462,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                     ? buildEuropePmcInterventionSearchUrl(source, query, { rows: Math.max(20, rows) })
                     : source.sourceId === 'pubmed-eutils'
                       ? buildPubMedInterventionSearchUrl(source, query, { rows: Math.min(30, Math.max(10, rows)) })
-                    : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(rows)); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
+                    : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(Math.min(50, Math.max(20, rows)))); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
             const retrievalOptions = { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
             const retrieval = source.sourceId === 'crossref-works'
               ? await retrieveCrossrefWithReuse({ ...source, url }, { ...retrievalOptions, acquisitionBudget, caseKey: acquisitionCaseKey })
