@@ -650,7 +650,8 @@ test('literature fallback stops after three consecutive retryable failures per p
   for (const search of literature) {
     const expectedAttempts = search.sourceId === 'openaire-graph' ? 1 : 3;
     assert.equal(search.queriesAttempted, expectedAttempts, JSON.stringify({ sourceId: search.sourceId, attempts: search.attempts.map(attempt => ({ status: attempt.status, failureClass: attempt.failureClass, failureReason: attempt.failureReason })) }));
-    assert.equal(search.terminalFailure, true);
+    assert.equal(search.terminalFailure, search.sourceId !== 'openaire-graph',
+      'the one-query anonymous OpenAIRE cap is budget exhaustion, not a provider circuit-breaker failure');
     assert.equal(search.stopReason, search.sourceId === 'openaire-graph' ? 'query-budget-exhausted' : 'retryable-failure-circuit-breaker');
     assert.equal(search.skippedQueries, search.queryBudget - expectedAttempts);
     assert.equal(search.failedQueryCount, expectedAttempts);
