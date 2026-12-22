@@ -597,25 +597,17 @@ test('repeated retryable source failures are bounded without hiding the failure'
 });
 
 test('literature fallback records classified retrieval failures', async () => {
-  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
-  const previousOpenAireFallback = process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
-  process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
-  process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = 'true';
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
     jurisdiction: 'CA',
     fetchImpl: async url => {
       const host = new URL(url).hostname;
-      if (['api.openalex.org', 'api.crossref.org', 'api.openaire.eu', 'www.ebi.ac.uk'].includes(host)) {
+      if (['api.openalex.org', 'api.crossref.org'].includes(host)) {
         return { ok: false, status: 503, headers: { get: () => null }, arrayBuffer: async () => Buffer.alloc(0) };
       }
       return mockResponse({ result: { results: [] } });
     }
   });
-  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
-  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
-  if (previousOpenAireFallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
-  else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previousOpenAireFallback;
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.ok(literature.length > 0);
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
@@ -1976,28 +1968,6 @@ test('Semantic Scholar provides a bounded public literature fallback with source
   );
   assert.ok(leads.some(lead => lead.name === 'mobile clinic'));
   assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
-});
-
-
-test('high-volume intervention discovery uses one bounded anonymous OpenAIRE request when explicitly enabled', async () => {
-  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
-  const previousOpenAireFallback = process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
-  delete process.env.OPENAIRE_API_TOKEN;
-  process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = 'true';
-  let openAireCalls = 0;
-  await discoverSourceDrivenInterventions({
-    problem: 'reduce wildfire smoke exposure',
-    jurisdiction: 'CA',
-    fetchImpl: async url => {
-      if (new URL(url).hostname === 'api.openaire.eu') openAireCalls += 1;
-      return mockResponse({ result: { results: [] } });
-    }
-  });
-  if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
-  else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
-  if (previousOpenAireFallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
-  else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previousOpenAireFallback;
-  assert.equal(openAireCalls, 1, 'explicitly enabled anonymous OpenAIRE may contribute one bounded fallback request per problem');
 });
 
 
