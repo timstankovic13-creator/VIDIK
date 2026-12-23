@@ -1689,7 +1689,11 @@ function extractCrimeSolutionsInterventionLeads(payload, source, problem, diagno
         externalId: profileUrl,
         sourceRecordId: String(externalId),
         sourceProvidedRating: row?.evidence_rating || row?.rating || row?.outcome_rating || null,
+        sourceProvidedRatings: row?.outcome_ratings || row?.ratings || null,
+        sourceProvidedRatingScope: row?.rating_scope || (row?.outcome_ratings ? 'outcome-specific' : 'source-unspecified'),
         sourceProvidedRatingIsNotVidikScore: true,
+        attribution: source.attribution || null,
+        reuseDisclaimerRequired: true,
         topics,
         provenance: [{
           sourceId: source.sourceId,
