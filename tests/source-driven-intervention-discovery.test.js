@@ -2070,11 +2070,11 @@ test('air-pollution relevance rejects marine and water-treatment false positives
   const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
   assert.equal(interventionMatchesProblem('reduce air pollution', {
     name: 'Prevent pollution and reduce harmful emissions at sea',
-    discoveryText: ''
+    discoveryText: 'The report also mentions clean air zone policy'
   }, 'municipal'), false);
   assert.equal(interventionMatchesProblem('reduce air pollution', {
     name: 'water treatment',
-    discoveryText: ''
+    discoveryText: 'The abstract references low emission zones'
   }, 'municipal'), false);
   assert.equal(interventionMatchesProblem('reduce air pollution', {
     name: 'low emission zone',
@@ -2098,7 +2098,7 @@ test('air-pollution relevance rejects marine and water-treatment false positives
 test('employee training completion relevance excludes generic job-placement options', () => {
   assert.equal(interventionMatchesProblem('increase employee training completion', {
     name: 'job placement',
-    discoveryText: ''
+    discoveryText: 'The abstract also mentions learning management systems and training completion incentives'
   }, 'business'), false);
   assert.equal(interventionMatchesProblem('increase employee training completion', {
     name: 'learning management system',
