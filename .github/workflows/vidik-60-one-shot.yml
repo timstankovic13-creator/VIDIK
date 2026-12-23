@@ -13,6 +13,7 @@ on:
     branches:
       - integration/discovery-acquisition-relevance-60
       - integration/vidik-complete-candidate-2026-12-22
+      - integration/decision-intelligence-completion-2026-12-23
   push:
     branches:
       - fix/evidence-retrieval-abort
@@ -25,6 +26,7 @@ on:
       - integration/mainline-60-strong
       - integration/discovery-acquisition-relevance-60
       - integration/vidik-complete-candidate-2026-12-22
+      - integration/decision-intelligence-completion-2026-12-23
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -53,6 +55,22 @@ on:
       - tests/source-snapshot-schema-contract.test.js
       - tests/source-license-policy.test.js
       - tests/source-driven-australian-catalogues.test.js
+      - js/decision-challenge.js
+      - js/decision-challenge-ui.js
+      - js/decision-portfolio-optimizer.js
+      - js/decision-portfolio-ui.js
+      - js/decision-quantification.js
+      - js/production-decision-pipeline.js
+      - styles/decision-portfolio-workbench.css
+      - tests/decision-challenge.test.js
+      - tests/decision-challenge-ui.test.js
+      - tests/decision-portfolio-optimizer.test.js
+      - tests/decision-portfolio-quantification-bridge.test.js
+      - tests/decision-portfolio-ui.test.js
+      - tests/production-decision-pipeline.test.js
+      - tests/production-postgres-integration.test.js
+      - index.html
+      - package.json
 
 permissions:
   contents: read
@@ -109,6 +127,14 @@ jobs:
           else
             echo "::warning::CROSSREF_MAILTO is missing; public-pool throttling will apply."
           fi
+      - name: Decision challenge, portfolio and persistence regression suite
+        timeout-minutes: 8
+        run: |
+          npm run test:decision-challenge
+          npm run test:decision-portfolio
+          npm run test:portfolio-ui
+          node --check js/production-decision-pipeline.js
+          node --check js/decision-quantification.js
       - name: Focused discovery and provider regression suite
         timeout-minutes: 12
         run: |
