@@ -15,3 +15,11 @@
 .portfolio-allocation-list,.portfolio-failures{padding-left:20px;line-height:1.7}
 .portfolio-robustness{font-weight:750;margin-top:16px}
 @media(max-width:650px){.portfolio-input-row{align-items:flex-start;flex-direction:column;gap:8px}.portfolio-workbench .composer-footer{align-items:stretch;flex-direction:column}.portfolio-workbench .composer-footer button{width:100%}}
+
+
+/* Human challenges are explicitly unverified review drafts. */
+.human-challenge-form{margin-top:20px;padding:18px;border:1px solid var(--line,#d9e0e8);border-radius:16px;background:var(--surface-soft,#f7f9fb)}
+.human-challenge-form textarea{width:100%;min-height:88px;resize:vertical}
+.human-challenge-entry{padding:12px 0;border-top:1px solid var(--line,#d9e0e8)}
+.human-challenge-entry p{margin:6px 0}
+.human-challenge-entry small{color:var(--muted,#687386)}
