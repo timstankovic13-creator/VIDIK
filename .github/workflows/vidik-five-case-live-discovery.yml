@@ -14,8 +14,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: vidik-five-case-live-discovery
-  cancel-in-progress: true
+  group: vidik-live-public-provider-diagnostics
+  cancel-in-progress: false
 jobs:
   targeted-live-discovery:
     runs-on: ubuntu-latest
