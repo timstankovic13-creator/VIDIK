@@ -1103,6 +1103,15 @@ test('source diagnostics distinguish empty retrieval from records rejected durin
   assert.equal(search.extractionRejectedRecords, 1);
   assert.equal(search.queriesWithRecordsButNoCandidates, 1);
   assert.equal(search.rejectedByRelevance, 0);
+  const attempt = search.attempts.find(item => item.extractionDiagnostics?.rejectedRecordSamples?.length);
+  assert.ok(attempt, 'rejected catalogue record must be retained for diagnosis');
+  const sample = attempt.extractionDiagnostics.rejectedRecordSamples[0];
+  assert.equal(sample.sourceRecordId, 'food-report-1');
+  assert.equal(sample.title, 'Food insecurity statistics dataset');
+  assert.match(sample.descriptionExcerpt, /Annual measurements and reporting/);
+  assert.equal(sample.rejectionStage, 'catalogue-intervention-extraction');
+  assert.equal(sample.rejectionReason, 'non-intervention-artifact-pattern');
+  assert.equal(sample.adapterVersion, 'vidik.extraction-diagnostics.v2');
 });
 
 test('source-driven discovery is wired into decision execution and remains evidence-gated', async () => {
