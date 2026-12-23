@@ -17,22 +17,47 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
   if (openAireTokenRequest) return openAireTokenRequest;
   openAireTokenRequest = (async () => {
     const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
-    const response = await fetchImpl('https://aai.openaire.eu/oidc/token', {
-      method: 'POST',
-      headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-      body: 'grant_type=client_credentials'
-    });
-    if (!response.ok) throw new Error('openaire-auth-token-http:' + response.status);
-    let payload;
-    if (typeof response.json === 'function') payload = await response.json();
-    else {
-      const bytes = await response.arrayBuffer();
-      payload = JSON.parse(Buffer.from(bytes).toString('utf8'));
+    const requestToken = async endpoint => {
+      const response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: 'grant_type=client_credentials'
+      });
+      if (!response.ok) {
+        const error = new Error('openaire-auth-token-http:' + response.status);
+        error.status = response.status;
+        throw error;
+      }
+      const payload = typeof response.json === 'function'
+        ? await response.json()
+        : JSON.parse(Buffer.from(await response.arrayBuffer()).toString('utf8'));
+      if (!payload?.access_token) throw new Error('openaire-auth-token-missing');
+      const expiresIn = Number(payload.expires_in) || 3600;
+      openAireTokenCache = { token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
+      return openAireTokenCache.token;
+    };
+
+    const legacyEndpoint = 'https://aai.openaire.eu/oidc/token';
+    try {
+      return await requestToken(legacyEndpoint);
+    } catch (legacyError) {
+      // OpenAIRE documents both the legacy MITREid route and the newer
+      // Keycloak route. Discover the active endpoint only when the legacy
+      // route is gone; never send credentials to an untrusted discovery URL.
+      if (![404, 410].includes(Number(legacyError?.status))) throw legacyError;
+      const discoveryUrl = 'https://aai.openaire.eu/auth/realms/openaire/.well-known/openid-configuration';
+      const discovery = await fetchImpl(discoveryUrl, { headers: { accept: 'application/json' } });
+      if (!discovery.ok) throw legacyError;
+      const metadata = typeof discovery.json === 'function'
+        ? await discovery.json()
+        : JSON.parse(Buffer.from(await discovery.arrayBuffer()).toString('utf8'));
+      const tokenEndpoint = new URL(String(metadata?.token_endpoint || ''));
+      if (tokenEndpoint.origin !== 'https://aai.openaire.eu'
+        || tokenEndpoint.pathname !== '/auth/realms/openaire/protocol/openid-connect/token') {
+        throw legacyError;
+      }
+      return requestToken(tokenEndpoint.toString());
     }
-    if (!payload?.access_token) throw new Error('openaire-auth-token-missing');
-    const expiresIn = Number(payload.expires_in) || 3600;
-    openAireTokenCache = { token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
-    return openAireTokenCache.token;
   })();
   try { return await openAireTokenRequest; }
   finally { openAireTokenRequest = null; }
