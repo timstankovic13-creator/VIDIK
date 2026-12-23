@@ -1087,6 +1087,38 @@ test('CKAN discovery creates potential leads with provenance and no imported eff
   assert.equal(result.sourceSearches[0].status, 'candidates-found');
 });
 
+test('CrimeSolutions adapter preserves curated programme leads without promoting ratings into VIDIK scores', () => {
+  const { buildCrimeSolutionsSearchUrl, extractCrimeSolutionsInterventionLeads } = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'crimesolutions-programs',
+    provider: 'US DOJ National Institute of Justice CrimeSolutions',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    url: 'https://data.ojp.usdoj.gov/resource/6h3w-ci9p.json'
+  };
+  const url = new URL(buildCrimeSolutionsSearchUrl(source, 'community violence intervention', { rows: 25 }));
+  assert.equal(url.searchParams.get('$q'), 'community violence intervention');
+  assert.equal(url.searchParams.get('$limit'), '25');
+  const diagnostics = { recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {}, rejectedRecordSamples: [] };
+  const leads = extractCrimeSolutionsInterventionLeads([{
+    id: 'program-123',
+    program_name: 'Community Violence Intervention Program',
+    description: 'A focused community-based violence prevention and interruption model.',
+    topics: ['Violent Crime', 'Community Safety'],
+    outcome_rating: 'Promising',
+    profile_url: 'https://crimesolutions.ojp.gov/example-program'
+  }], source, 'reduce violent crime', diagnostics);
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].name, 'Community Violence Intervention Program');
+  assert.equal(leads[0].evidenceStatus, 'potential');
+  assert.equal(leads[0].discovery.sourceType, 'curated-intervention-registry');
+  assert.equal(leads[0].discovery.sourceProvidedRating, 'Promising');
+  assert.equal(leads[0].discovery.sourceProvidedRatingIsNotVidikScore, true);
+  assert.equal(leads[0].discovery.effectsImported, false);
+  assert.equal(leads[0].discovery.provenance[0].sourceId, source.sourceId);
+  assert.equal(diagnostics.candidatesExtracted, 1);
+});
+
 test('source diagnostics distinguish empty retrieval from records rejected during extraction', async () => {
   const result = await discoverSourceDrivenInterventions({
     problem: 'food insecurity',
