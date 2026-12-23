@@ -459,6 +459,8 @@ test('municipal education taxonomy supplies class terms for attendance and child
   const childcare = taxonomyTerms('improve access to affordable childcare', 'municipal');
   assert.ok(attendance.includes('school attendance'));
   assert.ok(attendance.includes('attendance mentoring'));
+  assert.ok(expectedInterventionFamilies('reduce school absenteeism', 'municipal').includes('education'));
+  assert.equal(interventionMatchesProblem('reduce school absenteeism', { name: 'attendance mentoring', discoveryText: 'A targeted attendance mentoring intervention for chronically absent students.' }, 'municipal'), true);
   assert.ok(childcare.includes('childcare subsidy'));
   assert.ok(childcare.includes('child care assistance'));
 
@@ -475,6 +477,21 @@ test('municipal education taxonomy supplies class terms for attendance and child
   assert.ok(ruralMobility.includes('demand responsive transit'));
   assert.ok(ruralMobility.includes('community transportation'));
   assert.ok(expectedInterventionFamilies('study interventions to improve rural mobility', 'research').includes('mobility-safety'));
+});
+
+test('business workforce profiles and relevance gates cover employee turnover and training completion', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const turnover = mod.legacyClassTerms('reduce employee turnover', 'business');
+  assert.ok(turnover.includes('predictable scheduling'));
+  assert.ok(turnover.includes('supervisor coaching'));
+  assert.ok(turnover.includes('retention incentives'));
+  assert.equal(interventionMatchesProblem('reduce employee turnover', { name: 'predictable scheduling', discoveryText: 'A workforce retention intervention.' }, 'business'), true);
+
+  const training = mod.legacyClassTerms('increase employee training completion', 'business');
+  assert.ok(training.includes('adult learner persistence'));
+  assert.ok(training.includes('training completion incentives'));
+  assert.ok(training.includes('microlearning'));
+  assert.equal(interventionMatchesProblem('increase employee training completion', { name: 'training completion incentives', discoveryText: 'An employer-linked training completion intervention.' }, 'business'), true);
 });
 
 test('youth violence relevance excludes generic school attendance records', () => {
