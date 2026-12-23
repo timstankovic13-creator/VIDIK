@@ -740,3 +740,28 @@ test('identical normalized study titles do not count twice when provider identif
   assert.equal(sufficiency.independentSourceCount, 1);
   assert.equal(sufficiency.evidenceComplete, false);
 });
+
+
+test('Campbell evidence search uses the public review index and extracts attributed review leads', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'campbell-evidence' });
+  assert.ok(source, 'Campbell must be present in the governed source registry');
+  const url = new URL(EvidenceDriven.buildEvidenceSearchUrl(source, 'police stops reduce crime'));
+  assert.equal(url.origin + url.pathname, 'https://www.campbellcollaboration.org/');
+  assert.equal(url.searchParams.get('s'), 'police stops reduce crime');
+  const html = `
+    <html><body>
+      <article><h2><a href="/review/police-stops-to-reduce-crime/">Police stops to reduce crime: A systematic review and meta-analysis</a></h2>
+      <p>This Campbell systematic review synthesizes evidence from studies of police stop interventions and crime outcomes.</p></article>
+    </body></html>`;
+  const leads = EvidenceDriven.extractEvidenceLeads(
+    { format: 'text/html', value: html }, source,
+    { id: 'candidate:campbell', name: 'police stops', interventionFamily: ['public-safety'] },
+    'reduce crime'
+  );
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].sourceFamily, 'systematic-review-repository');
+  assert.equal(leads[0].sourceRole, 'systematic-review-repository');
+  assert.equal(leads[0].evidenceLeadOnly, true);
+  assert.equal(leads[0].causalEffectImported, false);
+  assert.equal(leads[0].provenance.license, source.license);
+});
