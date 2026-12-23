@@ -627,6 +627,7 @@ const NON_INTERVENTION_ARTIFACT_PATTERNS = [
   /^success profiles\b/i,
   /\b(?:success rates?|programme deep dive|assessment findings?|evaluation findings?)\b/i,
   /\b\b(data|dataset|statistical|statistics|indicator|dashboard|records?|catalogue|catalog|database|metadata|timeseries|time series|case study|case-study)\b/i,
+  /\b(?:boundary|boundaries|boundary map|map layer|geospatial layer|gis layer|shapefile|shape file|polygon data|spatial dataset)\b/i,
   /\b(?:letter|memorandum|memo|notice)\s+(?:from|to)\b/i,
   /\b(?:program|programme|service)\s+management\s+(?:committee|board|meeting)\b/i,
   /\bprivacy impact assessment\b/i,
