@@ -2,7 +2,7 @@
 
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
 const { getRuntimeSourceRegistry } = require('./source-registry');
-const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc']);
+const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence']);
 // This is the allow-list of supported evidence providers. Selection below applies
 // credential and commercial-use gates before any provider is scheduled.
 const DEFAULT_EVIDENCE_SOURCE_IDS = new Set(EVIDENCE_SOURCE_IDS);
@@ -12,11 +12,12 @@ const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
   'core-works': 'core-research-aggregator',
   'pubmed-eutils': 'biomedical-index',
   'europe-pmc': 'biomedical-index',
+  'campbell-evidence': 'systematic-review-repository',
   'crossref-works': 'bibliographic-metadata-index'
 });
 // Crossref is useful for DOI/metadata recall but is not an independent research
 // evidence source. It must never satisfy the independent-source threshold.
-const EVIDENCE_INDEPENDENT_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc']);
+const EVIDENCE_INDEPENDENT_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence']);
 const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['core-works', 'openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
 
@@ -133,8 +134,8 @@ function selectDefaultEvidenceSources(candidate, problem) {
   const openAireConfigured = Boolean(process.env.OPENAIRE_API_TOKEN || (process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET));
   const coreApproved = Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true');
   const priority = new Map([
-    ['openaire-graph', 0], ['core-works', 1], ['pubmed-eutils', 2],
-    ['europe-pmc', 3], ['crossref-works', 4], ['openalex-works', 5]
+    ['openaire-graph', 0], ['core-works', 1], ['campbell-evidence', 2], ['pubmed-eutils', 3],
+    ['europe-pmc', 4], ['crossref-works', 5], ['openalex-works', 6]
   ]);
   return getRuntimeSourceRegistry()
     .filter(source => source.enabled !== false && DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
@@ -189,6 +190,8 @@ function buildEvidenceSearchUrl(source, query) {
     url.searchParams.set('q', query);
     url.searchParams.set('limit', '20');
     url.searchParams.set('offset', '0');
+  } else if (source.sourceId === 'campbell-evidence') {
+    url.searchParams.set('s', query);
   } else url.searchParams.set('search', query);
   return url.toString();
 }
@@ -290,7 +293,45 @@ function openAlexAbstractText(row) {
   }
   return terms.sort((a, b) => a[0] - b[0]).map(([, word]) => word).join(' ').trim();
 }
+function decodeEvidenceHtml(value) {
+  return String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ').trim();
+}
+function extractCampbellEvidenceLeads(html, source, candidate, problem) {
+  const text = String(html || '');
+  const rows = [];
+  const seen = new Set();
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/review\/[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of text.matchAll(anchorPattern)) {
+    const href = match[1].replace(/&amp;/g, '&');
+    const title = decodeEvidenceHtml(match[2]);
+    if (!title || title.length < 12 || seen.has(href)) continue;
+    seen.add(href);
+    // Match only the review's own title. Adjacent result cards must never lend
+    // their text to this record and create a false candidate match.
+    const relevanceStatus = evidenceLeadRelevance(title, candidate, problem);
+    if (!relevanceStatus) continue;
+    const url = new URL(href, source.url).toString();
+    rows.push({
+      id: `evidence:${source.sourceId}:${url}`,
+      candidateId: candidate.id, problem, sourceId: source.sourceId,
+      sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId],
+      sourceRole: 'systematic-review-repository',
+      sourceType: 'independent-systematic-review-synthesis',
+      title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
+      relevanceStatus,
+      provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: url, url, contentBasis: 'title-only', license: source.license || null }
+    });
+  }
+  return rows.slice(0, 20);
+}
 function extractEvidenceLeads(payload, source, candidate, problem) {
+  if (source.sourceId === 'campbell-evidence') return extractCampbellEvidenceLeads(payload?.format === 'text/html' ? payload.value : payload, source, candidate, problem);
   if (source.sourceId === 'europe-pmc') {
     const rows = Array.isArray(payload?.resultList?.result) ? payload.resultList.result : [];
     return rows.slice(0, 20).map(row => {
@@ -496,13 +537,16 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   ].map(value => value.replace(/\s+/g, ' ').trim()).filter(value => value.length > 3))].slice(0, maxQueriesPerSource);
   const searches = [], rawLeads = [];
   for (const source of selected) {
-    for (const searchQuery of diversifiedQueries) {
+    const providerQueries = source.sourceId === 'campbell-evidence' ? diversifiedQueries.slice(0, 2) : diversifiedQueries;
+    for (const searchQuery of providerQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
         const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
         const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
-        if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
-        let evidencePayload = payload.value;
+        if (source.sourceId === 'campbell-evidence') {
+          if (payload.format !== 'text/html') throw new Error('campbell-evidence-response-not-html');
+        } else if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
+        let evidencePayload = payload.format === 'text/html' ? { format: 'text/html', value: payload.value } : payload.value;
         if (source.sourceId === 'pubmed-eutils') {
           const ids = Array.isArray(evidencePayload?.esearchresult?.idlist) ? evidencePayload.esearchresult.idlist.slice(0,20) : [];
           if (ids.length) {

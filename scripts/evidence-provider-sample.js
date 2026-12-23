@@ -68,7 +68,7 @@ const samples = [
   }
 ];
 
-const PRIMARY_PROVIDERS = new Set(['openaire-graph', 'core-works']);
+const PRIMARY_PROVIDERS = new Set(['openaire-graph', 'core-works', 'campbell-evidence']);
 
 function increment(target, key, amount = 1) {
   target[key] = (target[key] || 0) + amount;

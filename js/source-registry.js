@@ -192,8 +192,9 @@ const SOURCE_REGISTRY = Object.freeze([
   {
     sourceId: 'campbell-evidence', provider: 'Campbell Collaboration', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'review-index',
-    url: 'https://www.campbellcollaboration.org/reviews/',
-    discoveryTags: ['crime','justice','social-welfare','education','climate','disability','business','violence','health','housing','employment']
+    url: 'https://www.campbellcollaboration.org/', license: 'CC-BY 4.0 for Campbell Systematic Reviews; retain attribution and source link',
+    attribution: 'Campbell Collaboration; individual review authors retain copyright', requestIntervalMs: 1500,
+    discoveryTags: ['crime','justice','social-welfare','education','climate','disability','business','violence','health','housing','employment','public-safety','mobility','environment']
   },
   {
     sourceId: 'campbell-crime-justice', provider: 'Campbell Collaboration Crime and Justice', jurisdiction: 'international',
