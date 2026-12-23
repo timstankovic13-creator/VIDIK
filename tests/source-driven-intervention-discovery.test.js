@@ -2083,4 +2083,8 @@ test('air-pollution relevance rejects marine and water-treatment false positives
     name: 'industrial emissions control',
     discoveryText: ''
   }, 'municipal'), true);
+  assert.ok(inferInterventionFamily('low emission zone').includes('environmental'));
+  const queryPlan = buildDiscoveryQueryPlan('reduce air pollution', 'municipal');
+  assert.ok(queryPlan.some(item => /low emission zone|clean air zone|industrial emissions control/i.test(item.query)),
+    'environmental family expansion must search for air-specific emissions mechanisms');
 });
