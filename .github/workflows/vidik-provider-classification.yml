@@ -6,7 +6,6 @@ on:
     paths:
       - js/source-driven-intervention-discovery.js
       - js/data-acquisition.js
-      - scripts/diagnose-employee-training-discovery.js
       - tests/source-driven-intervention-discovery.test.js
       - tests/data-acquisition.test.js
       - .github/workflows/vidik-provider-classification.yml
@@ -34,6 +33,3 @@ jobs:
         run: |
           node --test tests/source-driven-intervention-discovery.test.js
           node tests/data-acquisition.test.js
-      - name: Run live single-case employee-training diagnostic
-        timeout-minutes: 6
-        run: node scripts/diagnose-employee-training-discovery.js
