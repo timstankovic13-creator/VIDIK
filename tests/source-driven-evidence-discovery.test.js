@@ -765,3 +765,52 @@ test('Campbell evidence search uses the public review index and extracts attribu
   assert.equal(leads[0].causalEffectImported, false);
   assert.equal(leads[0].provenance.license, source.license);
 });
+
+
+test('Experiment Society civic registry contributes structured, attributed discovery leads without counting as independent corroboration', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  assert.ok(source, 'Experiment Society must be present in the governed evidence registry');
+  assert.equal(source.license.includes('CC BY 4.0'), true);
+  const url = new URL(EvidenceDriven.buildEvidenceSearchUrl(source, 'reduce violent crime'));
+  assert.equal(url.toString(), 'https://www.experimentsociety.org/api/registry');
+  const payload = {
+    apiVersion: '1',
+    data: [{
+      id: 'community-violence-interruption',
+      title: 'Community Violence Intervention — City Pilot',
+      institution: 'Example City',
+      location: 'United States',
+      year: 2024,
+      policyArea: 'Public Safety',
+      mechanism: 'Targeting',
+      question: 'Does a community violence interruption program reduce violent crime?',
+      intervention: 'Street outreach workers provide conflict mediation and connect high-risk residents with services.',
+      assignmentMethod: 'Randomized controlled trial',
+      sampleSize: '1,200 residents',
+      primaryOutcome: 'Violent incidents',
+      effectEstimate: 'Reported reduction in violent incidents',
+      result: 'positive',
+      replicationStatus: 'open',
+      summary: 'A city pilot evaluated community violence interruption and measured changes in violent incidents.',
+      reportUrl: 'https://example.org/report'
+    }]
+  };
+  const leads = EvidenceDriven.extractEvidenceLeads(payload, source,
+    { id: 'candidate:cvi', name: 'community violence interruption', interventionFamily: ['public-safety'] },
+    'reduce violent crime');
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].sourceRole, 'curated-civic-experiment-discovery');
+  assert.equal(leads[0].evidenceStatus, 'potential');
+  assert.equal(leads[0].causalEffectImported, false);
+  assert.equal(leads[0].sourceReportedResult, 'positive');
+  assert.equal(leads[0].sourceReportedEffectEstimate, 'Reported reduction in violent incidents');
+  assert.equal(leads[0].provenance.contentBasis, 'structured-registry-record');
+  assert.equal(leads[0].provenance.attribution, source.attribution);
+  const sufficiency = EvidenceDriven.assessEvidenceSufficiency({
+    sourceSearches: [{ sourceId: source.sourceId, status: 'evidence-leads-found' }],
+    evidenceLeads: leads
+  });
+  assert.equal(sufficiency.independentSourceCount, 0,
+    'curated registry appearances must not inflate independent study or source-family counts');
+  assert.equal(sufficiency.evidenceComplete, false);
+});
