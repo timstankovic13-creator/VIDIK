@@ -3,6 +3,7 @@
 const { validateMarginalResourceEvidence } = require('./marginal-resource-evidence');
 const { evaluateResourceOptimization } = require('./vidik-resource-optimization');
 const { buildSensitivityAnalysis } = require('./decision-sensitivity');
+const { evaluatePortfolioAllocation } = require('./decision-portfolio-optimizer');
 
 function finite(value) { return Number.isFinite(Number(value)); }
 function text(value) { return String(value ?? '').trim(); }
@@ -51,7 +52,7 @@ function buildResourceProductionModel(resource, effectUnit) {
   };
 }
 
-function buildDecisionAnalysisInputs({ candidates = [], evidence = {}, marginalResources = {}, budget = null, voiValues = {}, statusQuo = { explicit: true, effect: 0 } } = {}) {
+function buildDecisionAnalysisInputs({ candidates = [], evidence = {}, marginalResources = {}, budget = null, voiValues = {}, statusQuo = { explicit: true, effect: 0 }, portfolioModels = [], portfolioAssumptions = {} } = {}) {
   const rows = [];
   const blocked = [];
   for (const candidate of Array.isArray(candidates) ? candidates : []) {
@@ -77,6 +78,10 @@ function buildDecisionAnalysisInputs({ candidates = [], evidence = {}, marginalR
     rows.map(row => ({ id: row.id, name: row.name, status: 'ADMISSIBLE' })),
     Object.fromEntries(rows.map(row => [row.id, buildResourceProductionModel(row.marginalResourceEvidence, row.effectUnit)]))
   ) : { status: 'NOT_ACTIVATED', candidates: [] };
+
+  const portfolioOptimization = Array.isArray(portfolioModels) && portfolioModels.length
+    ? evaluatePortfolioAllocation({ budget, candidates: portfolioModels, assumptions: portfolioAssumptions })
+    : { schemaVersion: 'vidik.evidence-gated-portfolio.v1', status: 'NOT_ACTIVATED', recommendationEligible: false, effectsImported: false, feedback: 'Provide evidence-backed marginal return schedules before portfolio optimization.' };
 
   const selected = optimization.allocation?.intervention || null;
   const selectedRow = rows.find(row => row.id === selected) || null;
@@ -117,6 +122,7 @@ function buildDecisionAnalysisInputs({ candidates = [], evidence = {}, marginalR
     blocked,
     analysisInputs: analysis,
     optimization,
+    portfolioOptimization,
     sensitivity,
     statusQuo,
     recommendationReady,
