@@ -1439,6 +1439,8 @@ test('business problem profiles use problem-specific classes for energy, hiring 
   assert.ok(energy.includes('energy efficiency retrofits'));
   assert.ok(energy.includes('energy procurement and contract optimization'));
   assert.ok(!energy.includes('customer retention program'));
+  assert.equal(isActionableInterventionTitle('Existing Building Commissioning Pre-Screening Tool', 'Existing building commissioning includes recommissioning and retro-commissioning to improve energy performance.'), true);
+  assert.equal(interventionMatchesProblem('reduce energy costs', { name: 'existing building commissioning', discoveryText: 'A recommissioning intervention that improves energy performance.' }, 'business'), true);
   const hiring = mod.legacyClassTerms('improve hiring success', 'business');
   assert.ok(hiring.includes('skills-based hiring'));
   assert.ok(hiring.includes('structured interviews'));
