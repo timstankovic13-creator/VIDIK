@@ -7,6 +7,8 @@ const {
   interventionMatchesProblem,
   expectedInterventionFamilies
 } = require('../js/source-driven-intervention-discovery');
+const { retrieve, parsePayload } = require('../js/data-acquisition');
+const { SOURCE_REGISTRY } = require('../js/source-registry');
 
 async function main() {
   const problem = 'increase employee training completion';
@@ -38,6 +40,39 @@ async function main() {
       && families.size >= 2
       ? 'STRONG'
       : (candidates.length > 0 && relevant.length > 0 ? 'USEFUL-INCOMPLETE' : 'BLOCKED');
+    let gdeltLive;
+    try {
+      const gdeltSource = SOURCE_REGISTRY.find(source => source.sourceId === 'gdelt-doc-search');
+      const gdeltQuery = '"employee training completion" OR "training incentives" OR "workforce training"';
+      const gdeltUrl = require('../js/source-driven-intervention-discovery')
+        .buildGdeltInterventionSearchUrl(gdeltSource, gdeltQuery, { rows: 25 });
+      const gdeltSnapshot = await retrieve({ ...gdeltSource, url: gdeltUrl }, {
+        requestTimeoutMs: 20000,
+        providerRequestSlot: async () => () => {}
+      });
+      const gdeltPayload = parsePayload(gdeltSnapshot.bytes, gdeltSnapshot.retrieval.contentType);
+      if (gdeltPayload.format !== 'json' || !Array.isArray(gdeltPayload.value?.articles)) {
+        throw new Error('gdelt-live-response-contract-invalid');
+      }
+      const gdeltLeads = require('../js/source-driven-intervention-discovery')
+        .extractGdeltInterventionLeads(gdeltPayload.value, gdeltSource, problem, 'business', gdeltQuery);
+      gdeltLive = {
+        status: 'success',
+        recordsReturned: gdeltPayload.value.articles.length,
+        controlledLeads: gdeltLeads.length,
+        leads: gdeltLeads.slice(0, 10).map(lead => ({
+          name: lead.name,
+          referenceUrl: lead.discovery?.referenceUrls?.[0]?.url || null
+        })),
+        articleSamples: gdeltPayload.value.articles.slice(0, 5).map(article => ({
+          title: article.title,
+          domain: article.domain,
+          url: article.url
+        }))
+      };
+    } catch (error) {
+      gdeltLive = { status: 'failed', reason: error?.message || String(error) };
+    }
     const sources = (result.sourceSearches || []).map(source => ({
       sourceId: source.sourceId,
       status: source.status,
@@ -78,6 +113,7 @@ async function main() {
       })),
       expectedFamilies: result.interventionUniverse?.expectedInterventionFamilies || [],
       missingFamilies: result.interventionUniverse?.missingInterventionFamilies || [],
+      gdeltLive,
       sources
     }, null, 2));
   } finally {
