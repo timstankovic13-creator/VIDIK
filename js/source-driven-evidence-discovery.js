@@ -354,8 +354,27 @@ function extractCivicExperimentRegistryLeads(payload, source, candidate, problem
     const question = String(row.question || '').trim();
     const intervention = String(row.intervention || '').trim();
     const summary = String(row.summary || '').trim();
-    const searchable = [title, question, intervention, summary].filter(Boolean).join(' ');
-    const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
+    const policyArea = String(row.policyArea || '').trim();
+    const mechanism = String(row.mechanism || '').trim();
+    const primaryOutcome = String(row.primaryOutcome || '').trim();
+    const searchable = [title, question, intervention, summary, policyArea, mechanism, primaryOutcome].filter(Boolean).join(' ');
+    // This curated catalogue is broad and its records frequently share generic
+    // policy/problem vocabulary with unrelated candidates. Unlike literature
+    // indexes, it is accepted only when the record directly identifies the
+    // candidate intervention; problem- or family-only matches are not leads.
+    const candidateName = normalizeEvidenceText(candidate?.name);
+    const identityWords = candidateName.split(' ').filter(word =>
+      !['program','programme','initiative','service','model','approach','strategy','project'].includes(word)
+    );
+    const identityPhrase = identityWords.join(' ').trim();
+    const identityTokens = evidenceConceptTokens(candidate?.name).filter(token =>
+      token.length >= 5 && !['additional','support','service','capacity','program'].includes(token)
+    );
+    const identityHits = identityTokens.filter(token => normalizeEvidenceText(searchable).includes(token)).length;
+    const directCandidateMatch = candidateName.length >= 8 && normalizeEvidenceText(searchable).includes(candidateName) ||
+      identityWords.length >= 2 && identityPhrase.length >= 12 && normalizeEvidenceText(searchable).includes(identityPhrase) ||
+      identityHits >= 2;
+    const relevanceStatus = directCandidateMatch ? 'candidate-match' : null;
     if (!relevanceStatus) continue;
     const registryUrl = 'https://www.experimentsociety.org/registry/' + encodeURIComponent(id);
     const reportUrl = typeof row.reportUrl === 'string' && /^https:\/\//i.test(row.reportUrl) ? row.reportUrl : null;
