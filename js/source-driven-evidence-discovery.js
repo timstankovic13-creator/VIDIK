@@ -373,7 +373,7 @@ function extractCivicExperimentRegistryLeads(payload, source, candidate, problem
     const identityTokens = evidenceConceptTokens([candidate?.name, candidate?.discoveryText].filter(Boolean).join(' '))
       .map(token => identityAliases[token] || token)
       .filter(token => token.length >= 7 &&
-        !['additional','support','service','capacity','program','programme','initiative','approach','strategy','project'].includes(token));
+        !['additional','support','service','capacity','program','programme','initiative','approach','strategy','project','community','local','public'].includes(token));
     const identityHits = identityTokens.filter(token => recordTokens.has(token));
     const directCandidateMatch = exactCandidatePhrase ||
       (identityHits.length >= 2 && identityHits.some(token => token.length >= 9));
