@@ -877,3 +877,44 @@ test('Experiment Society civic registry contributes structured, attributed disco
     'curated registry appearances must not inflate independent study or source-family counts');
   assert.equal(sufficiency.evidenceComplete, false);
 });
+
+
+test('civic registry rejects problem-only and cross-domain leads but retains direct intervention matches', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  const payload = {
+    data: [
+      {
+        id: 'permit-processing-phoenix',
+        title: 'Permit Processing Modernization in Phoenix',
+        policyArea: 'Government and Regulation',
+        question: 'Does digital permit processing reduce construction approval delays?',
+        intervention: 'Online construction permit intake and inspection workflow redesign.'
+      },
+      {
+        id: 'snap-enrollment-simplification',
+        title: 'SNAP Enrollment Simplification',
+        policyArea: 'Social Protection',
+        question: 'Does simplified benefit enrollment improve food assistance uptake?',
+        intervention: 'Streamlined application forms and outreach for food benefits.'
+      },
+      {
+        id: 'foreclosure-prevention-simplification',
+        title: 'Foreclosure Prevention Simplification',
+        policyArea: 'Housing',
+        question: 'Does simplified housing assistance prevent foreclosure?',
+        intervention: 'Simplified intake and case management for housing support.'
+      }
+    ]
+  };
+  const candidate = {
+    id: 'candidate:permit-modernization',
+    name: 'permit processing modernization',
+    interventionFamily: ['regulatory'],
+    discoveryText: 'online construction permit intake and inspection workflow redesign'
+  };
+  const leads = EvidenceDriven.extractEvidenceLeads(payload, source, candidate,
+    'reduce construction permitting delays');
+  assert.deepEqual(leads.map(lead => lead.provenance.externalId), ['permit-processing-phoenix'],
+    'generic problem/family overlap must not admit unrelated registry records');
+  assert.equal(leads[0].relevanceStatus, 'candidate-match');
+});
