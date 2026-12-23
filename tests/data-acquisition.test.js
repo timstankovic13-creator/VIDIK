@@ -386,11 +386,25 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   process.env.OPENAIRE_CLIENT_ID = 'test-openaire-client';
   process.env.OPENAIRE_CLIENT_SECRET = 'test-openaire-secret';
   delete process.env.OPENAIRE_API_TOKEN;
-  let tokenEndpointCalls = 0;
+  let legacyTokenEndpointCalls = 0;
+  let discoveryCalls = 0;
+  let keycloakTokenEndpointCalls = 0;
   let oauthResourceHeaders;
   const openAireOAuthFetch = async (url, options) => {
-    if (String(url).includes('/oidc/token')) {
-      tokenEndpointCalls += 1;
+    const requestedUrl = String(url);
+    if (requestedUrl === 'https://aai.openaire.eu/oidc/token') {
+      legacyTokenEndpointCalls += 1;
+      return { ok: false, status: 410, json: async () => ({}) };
+    }
+    if (requestedUrl === 'https://aai.openaire.eu/auth/realms/openaire/.well-known/openid-configuration') {
+      discoveryCalls += 1;
+      return {
+        ok: true, status: 200,
+        json: async () => ({ token_endpoint: 'https://aai.openaire.eu/auth/realms/openaire/protocol/openid-connect/token' })
+      };
+    }
+    if (requestedUrl === 'https://aai.openaire.eu/auth/realms/openaire/protocol/openid-connect/token') {
+      keycloakTokenEndpointCalls += 1;
       assert.strictEqual(options.method, 'POST');
       assert.strictEqual(options.body, 'grant_type=client_credentials');
       assert.match(options.headers.authorization, /^Basic /);
@@ -413,7 +427,9 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     fetchImpl: openAireOAuthFetch,
     providerRequestSlot: async () => () => {}
   });
-  assert.strictEqual(tokenEndpointCalls, 1, 'OpenAIRE service credentials must acquire and cache a reusable access token');
+  assert.strictEqual(legacyTokenEndpointCalls, 1, 'the retired legacy endpoint should be tried once');
+  assert.strictEqual(discoveryCalls, 1, 'a retired endpoint should trigger OIDC endpoint discovery');
+  assert.strictEqual(keycloakTokenEndpointCalls, 1, 'the discovered Keycloak token endpoint should acquire the token once');
   assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
   if (previousOpenAireClientIdForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientIdForOAuth;
   if (previousOpenAireClientSecretForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecretForOAuth;
