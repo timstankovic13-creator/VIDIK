@@ -59,7 +59,7 @@ permissions:
 
 concurrency:
   group: vidik-one-shot-60-certification-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   focused-then-60:
