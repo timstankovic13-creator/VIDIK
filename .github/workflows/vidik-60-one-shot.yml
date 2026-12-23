@@ -58,8 +58,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: vidik-one-shot-60-certification
-  cancel-in-progress: true
+  group: vidik-one-shot-60-certification-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   focused-then-60:
