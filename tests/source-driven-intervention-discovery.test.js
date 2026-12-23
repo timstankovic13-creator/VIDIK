@@ -339,8 +339,17 @@ test('OpenAIRE anonymous fallback is opt-in without credentials and is bounded t
 });
 
 test('default discovery excludes the one-request-per-minute OpenAIRE provider from batch fallback', async () => {
-  const previous = process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  const previous = {
+    fallback: process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED,
+    token: process.env.OPENAIRE_API_TOKEN,
+    clientId: process.env.OPENAIRE_CLIENT_ID,
+    clientSecret: process.env.OPENAIRE_CLIENT_SECRET
+  };
+  // This assertion covers the anonymous default policy, not authenticated service mode.
   delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  delete process.env.OPENAIRE_API_TOKEN;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   try {
     const result = await discoverSourceDrivenInterventions({
       problem: 'reduce delivery delays',
@@ -357,8 +366,14 @@ test('default discovery excludes the one-request-per-minute OpenAIRE provider fr
     assert.equal(result.sourceSearches.some(search => search.sourceId === 'openaire-graph'), false,
       'slow anonymous OpenAIRE must require explicit opt-in so a 60-case run cannot serialize behind its 60-second request interval');
   } finally {
-    if (previous === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
-    else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previous;
+    if (previous.fallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+    else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previous.fallback;
+    if (previous.token === undefined) delete process.env.OPENAIRE_API_TOKEN;
+    else process.env.OPENAIRE_API_TOKEN = previous.token;
+    if (previous.clientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+    else process.env.OPENAIRE_CLIENT_ID = previous.clientId;
+    if (previous.clientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+    else process.env.OPENAIRE_CLIENT_SECRET = previous.clientSecret;
   }
 });
 
@@ -618,6 +633,18 @@ test('repeated retryable source failures are bounded without hiding the failure'
 });
 
 test('literature fallback records classified retrieval failures', async () => {
+  const previousAuth = {
+    token: process.env.OPENAIRE_API_TOKEN,
+    clientId: process.env.OPENAIRE_CLIENT_ID,
+    clientSecret: process.env.OPENAIRE_CLIENT_SECRET,
+    fallback: process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED
+  };
+  // Mocked 503 responses must exercise provider retrieval, not an OAuth token endpoint.
+  delete process.env.OPENAIRE_API_TOKEN;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
+  delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  try {
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
     jurisdiction: 'CA',
@@ -637,6 +664,16 @@ test('literature fallback records classified retrieval failures', async () => {
   assert.ok(failedAttempts.every(attempt => attempt.failureStatus === 503));
   assert.ok(failedAttempts.every(attempt => attempt.failureStage === 'retrieval'));
   assert.ok(failedAttempts.every(attempt => attempt.terminal === false));
+  } finally {
+    if (previousAuth.token === undefined) delete process.env.OPENAIRE_API_TOKEN;
+    else process.env.OPENAIRE_API_TOKEN = previousAuth.token;
+    if (previousAuth.clientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+    else process.env.OPENAIRE_CLIENT_ID = previousAuth.clientId;
+    if (previousAuth.clientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+    else process.env.OPENAIRE_CLIENT_SECRET = previousAuth.clientSecret;
+    if (previousAuth.fallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+    else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previousAuth.fallback;
+  }
 });
 
 
@@ -671,7 +708,12 @@ test('literature fallback forwards the case abort signal into provider retrieval
 
 test('literature fallback stops after three consecutive retryable failures per provider and records skipped queries', async () => {
   const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
   const previousOpenAireFallback = process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
+  // The static bearer-token test must not inherit CI OAuth credentials.
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = 'true';
   const callsByHost = {};
@@ -691,6 +733,10 @@ test('literature fallback stops after three consecutive retryable failures per p
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
   if (previousOpenAireFallback === undefined) delete process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED;
   else process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED = previousOpenAireFallback;
+  if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
+  if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
   for (const search of literature) {
