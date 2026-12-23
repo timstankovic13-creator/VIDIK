@@ -294,19 +294,19 @@ function openAlexAbstractText(row) {
   return terms.sort((a, b) => a[0] - b[0]).map(([, word]) => word).join(' ').trim();
 }
 function decodeEvidenceHtml(value) {
-  return String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')
+  return String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
     .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/\\s+/g, ' ').trim();
+    .replace(/\s+/g, ' ').trim();
 }
 function extractCampbellEvidenceLeads(html, source, candidate, problem) {
   const text = String(html || '');
   const rows = [];
   const seen = new Set();
-  const anchorPattern = /<a\\b[^>]*href=["']([^"']*\\/review\\/[^"']*)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/review\/[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of text.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, '&');
     const title = decodeEvidenceHtml(match[2]);
