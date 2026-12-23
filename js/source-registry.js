@@ -172,7 +172,7 @@ const SOURCE_REGISTRY = Object.freeze([
   {
     sourceId: 'gdelt-doc-search', provider: 'GDELT DOC 2.0', jurisdiction: 'international',
     domain: 'intervention-universe', tier: 'secondary_discovery', accessMethod: 'public-news-search-api',
-    url: 'https://api.gdeltproject.org/api/v2/doc/doc', requestIntervalMs: 5000,
+    url: 'https://api.gdeltproject.org/api/v2/doc/doc', queryLimit: 1, requestIntervalMs: 5000,
     license: 'Article metadata only; attribute GDELT; article content remains subject to publisher terms; no full text retained',
     discoveryTags: ['research','interventions','implementation','crime','violence','housing','health','environment','employment','education','business','mobility','climate','accessibility','procurement','public-service','digital-access']
   },
