@@ -47,7 +47,7 @@ async function main() {
       const gdeltUrl = require('../js/source-driven-intervention-discovery')
         .buildGdeltInterventionSearchUrl(gdeltSource, gdeltQuery, { rows: 25 });
       const gdeltSnapshot = await retrieve({ ...gdeltSource, url: gdeltUrl }, {
-        requestTimeoutMs: 20000,
+        requestTimeoutMs: 45000,
         providerRequestSlot: async () => () => {}
       });
       const gdeltPayload = parsePayload(gdeltSnapshot.bytes, gdeltSnapshot.retrieval.contentType);
@@ -71,7 +71,7 @@ async function main() {
         }))
       };
     } catch (error) {
-      gdeltLive = { status: 'failed', reason: error?.message || String(error) };
+      gdeltLive = { status: 'failed', reason: error?.message || String(error), causeCode: error?.cause?.code || error?.cause?.name || null, causeMessage: error?.cause?.message || null };
     }
     const sources = (result.sourceSearches || []).map(source => ({
       sourceId: source.sourceId,
