@@ -12,6 +12,7 @@ on:
   pull_request:
     branches:
       - integration/discovery-acquisition-relevance-60
+      - integration/vidik-complete-candidate-2026-12-22
   push:
     branches:
       - fix/evidence-retrieval-abort
@@ -23,6 +24,7 @@ on:
       - quality/relevance-evidence-depth-2026-12-22
       - integration/mainline-60-strong
       - integration/discovery-acquisition-relevance-60
+      - integration/vidik-complete-candidate-2026-12-22
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -33,6 +35,7 @@ on:
       - js/austender-ocds.js
       - infra/postgres/004_semantic_scholar_source.sql
       - infra/postgres/005_research_provider_licensing.sql
+      - tests/provider-rate-limit-fallback.test.js
       - tests/data-acquisition.test.js
       - tests/source-driven-intervention-discovery.test.js
       - tests/source-driven-evidence-discovery.test.js
@@ -55,8 +58,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: vidik-one-shot-60-certification
-  cancel-in-progress: true
+  group: vidik-one-shot-60-certification-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   focused-then-60:
@@ -114,6 +117,7 @@ jobs:
           node tests/source-registry.test.js
           node tests/source-snapshot-schema-contract.test.js
           node --test tests/provider-request-slot-lifecycle.test.js
+          node --test tests/provider-rate-limit-fallback.test.js
           node --test tests/source-driven-evidence-discovery.test.js
           node --test tests/evidence-provider-scope.test.js
           node --test tests/runtime-source-catalogue.test.js
@@ -128,7 +132,7 @@ jobs:
         timeout-minutes: 20
         run: node scripts/evidence-provider-sample.js
       - name: Canonical 60-problem discovery quality baseline
-        if: ${{ (inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60') && env.CROSSREF_MAILTO != '' }}
+        if: ${{ inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' || github.ref == 'refs/heads/integration/vidik-complete-candidate-2026-12-22' }}
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics

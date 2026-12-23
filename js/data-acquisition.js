@@ -17,18 +17,31 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
   if (openAireTokenRequest) return openAireTokenRequest;
   openAireTokenRequest = (async () => {
     const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
-    const response = await fetchImpl('https://aai.openaire.eu/oidc/token', {
-      method: 'POST',
-      headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-      body: 'grant_type=client_credentials'
-    });
-    if (!response.ok) throw new Error('openaire-auth-token-http:' + response.status);
-    let payload;
-    if (typeof response.json === 'function') payload = await response.json();
-    else {
-      const bytes = await response.arrayBuffer();
-      payload = JSON.parse(Buffer.from(bytes).toString('utf8'));
+    const tokenEndpoints = [
+      'https://aai.openaire.eu/oidc/token',
+      'https://aai.openaire.eu/auth/realms/openaire/protocol/openid-connect/token'
+    ];
+    let payload = null;
+    let lastStatus = null;
+    for (const endpoint of tokenEndpoints) {
+      const response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: 'grant_type=client_credentials'
+      });
+      if (!response.ok) {
+        lastStatus = response.status;
+        if ((response.status === 404 || response.status === 410) && endpoint === tokenEndpoints[0]) continue;
+        throw new Error('openaire-auth-token-http:' + response.status);
+      }
+      if (typeof response.json === 'function') payload = await response.json();
+      else {
+        const bytes = await response.arrayBuffer();
+        payload = JSON.parse(Buffer.from(bytes).toString('utf8'));
+      }
+      break;
     }
+    if (!payload) throw new Error('openaire-auth-token-http:' + lastStatus);
     if (!payload?.access_token) throw new Error('openaire-auth-token-missing');
     const expiresIn = Number(payload.expires_in) || 3600;
     openAireTokenCache = { token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
