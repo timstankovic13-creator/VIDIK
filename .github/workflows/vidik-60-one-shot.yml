@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vidik-one-shot-60-certification
+  group: vidik-one-shot-60-certification-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
