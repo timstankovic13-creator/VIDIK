@@ -170,6 +170,13 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['research','literature','bibliographic','causal','implementation','systematic-review','crime','violence','housing','health','environment','employment','education','business']
   },
   {
+    sourceId: 'gdelt-doc-search', provider: 'GDELT DOC 2.0', jurisdiction: 'international',
+    domain: 'intervention-universe', tier: 'secondary_discovery', accessMethod: 'public-news-search-api',
+    url: 'https://api.gdeltproject.org/api/v2/doc/doc', requestIntervalMs: 5000,
+    license: 'Article metadata only; attribute GDELT; article content remains subject to publisher terms; no full text retained',
+    discoveryTags: ['research','interventions','implementation','crime','violence','housing','health','environment','employment','education','business','mobility','climate','accessibility','procurement','public-service','digital-access']
+  },
+  {
     sourceId: 'openaire-graph', provider: 'OpenAIRE Graph', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'graph-v4-search-api',
     url: 'https://api.openaire.eu/graph/v4/research-products',
