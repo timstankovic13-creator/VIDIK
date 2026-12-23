@@ -93,11 +93,28 @@ jobs:
       OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
       CORE_API_KEY: ${{ secrets.CORE_API_KEY }}
       CORE_COMMERCIAL_USE_APPROVED: ${{ secrets.CORE_COMMERCIAL_USE_APPROVED }}
+      VIDIK_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vidik_test
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vidik_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d vidik_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Install runtime and test dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Verify evidence provider configuration without exposing credentials
         run: |
           if [ -n "${OPENAIRE_API_TOKEN:-}" ]; then
@@ -133,6 +150,7 @@ jobs:
           npm run test:decision-challenge
           npm run test:decision-portfolio
           npm run test:portfolio-ui
+          node --test tests/production-postgres-integration.test.js
           node --check js/production-decision-pipeline.js
           node --check js/decision-quantification.js
       - name: Focused discovery and provider regression suite
