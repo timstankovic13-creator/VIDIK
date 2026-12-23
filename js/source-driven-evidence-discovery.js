@@ -312,11 +312,9 @@ function extractCampbellEvidenceLeads(html, source, candidate, problem) {
     const title = decodeEvidenceHtml(match[2]);
     if (!title || title.length < 12 || seen.has(href)) continue;
     seen.add(href);
-    const start = Math.max(0, match.index - 350);
-    const end = Math.min(text.length, match.index + match[0].length + 700);
-    const context = decodeEvidenceHtml(text.slice(start, end));
-    const searchable = (title + ' ' + context).slice(0, 1800);
-    const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
+    // Match only the review's own title. Adjacent result cards must never lend
+    // their text to this record and create a false candidate match.
+    const relevanceStatus = evidenceLeadRelevance(title, candidate, problem);
     if (!relevanceStatus) continue;
     const url = new URL(href, source.url).toString();
     rows.push({
@@ -327,7 +325,7 @@ function extractCampbellEvidenceLeads(html, source, candidate, problem) {
       sourceType: 'independent-systematic-review-synthesis',
       title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
       relevanceStatus,
-      provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: url, url, contentBasis: context.length > title.length ? 'title-and-page-summary' : 'title-only', license: source.license || null }
+      provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: url, url, contentBasis: 'title-only', license: source.license || null }
     });
   }
   return rows.slice(0, 20);
