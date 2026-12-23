@@ -5,7 +5,7 @@ const compatibleResourceUnits = typeof module !== 'undefined' && module.exports
   : (expected, actual) => {
       if (!expected || !actual) return false;
       if (String(expected).trim() === String(actual).trim()) return true;
-      const currency = unit => { const match = String(unit || '').toUpperCase().match(/\\b(CAD|USD|AUD|EUR|GBP)\\b/); return match ? match[1] : null; };
+      const currency = unit => { const match = String(unit || '').toUpperCase().match(/\b(CAD|USD|AUD|EUR|GBP)\b/); return match ? match[1] : null; };
       const left = currency(expected), right = currency(actual);
       return Boolean(left && right && left === right);
     };
