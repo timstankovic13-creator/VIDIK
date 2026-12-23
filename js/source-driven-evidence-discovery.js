@@ -2,7 +2,7 @@
 
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
 const { getRuntimeSourceRegistry } = require('./source-registry');
-const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence']);
+const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence', 'civic-experiment-registry']);
 // This is the allow-list of supported evidence providers. Selection below applies
 // credential and commercial-use gates before any provider is scheduled.
 const DEFAULT_EVIDENCE_SOURCE_IDS = new Set(EVIDENCE_SOURCE_IDS);
@@ -13,6 +13,9 @@ const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
   'pubmed-eutils': 'biomedical-index',
   'europe-pmc': 'biomedical-index',
   'campbell-evidence': 'systematic-review-repository',
+  // Curated civic registry entries can overlap primary studies in other indexes.
+  // They are useful discovery leads but do not count as an independent source family.
+  'civic-experiment-registry': 'curated-civic-experiment-registry',
   'crossref-works': 'bibliographic-metadata-index'
 });
 // Crossref is useful for DOI/metadata recall but is not an independent research
@@ -135,7 +138,7 @@ function selectDefaultEvidenceSources(candidate, problem) {
   const coreApproved = Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true');
   const priority = new Map([
     ['openaire-graph', 0], ['core-works', 1], ['campbell-evidence', 2], ['pubmed-eutils', 3],
-    ['europe-pmc', 4], ['crossref-works', 5], ['openalex-works', 6]
+    ['europe-pmc', 4], ['civic-experiment-registry', 5], ['crossref-works', 6], ['openalex-works', 7]
   ]);
   return getRuntimeSourceRegistry()
     .filter(source => source.enabled !== false && DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
@@ -192,6 +195,8 @@ function buildEvidenceSearchUrl(source, query) {
     url.searchParams.set('offset', '0');
   } else if (source.sourceId === 'campbell-evidence') {
     url.searchParams.set('s', query);
+  } else if (source.sourceId === 'civic-experiment-registry') {
+    // Static, versioned JSON catalogue; filter its structured records locally.
   } else url.searchParams.set('search', query);
   return url.toString();
 }
@@ -330,8 +335,57 @@ function extractCampbellEvidenceLeads(html, source, candidate, problem) {
   }
   return rows.slice(0, 20);
 }
+function extractCivicExperimentRegistryLeads(payload, source, candidate, problem) {
+  const rows = Array.isArray(payload?.data) ? payload.data
+    : Array.isArray(payload?.data?.experiments) ? payload.data.experiments
+    : Array.isArray(payload?.data?.records) ? payload.data.records
+    : Array.isArray(payload?.experiments) ? payload.experiments
+    : Array.isArray(payload?.records) ? payload.records
+    : Array.isArray(payload?.results) ? payload.results : [];
+  const leads = [];
+  const seen = new Set();
+  for (const row of rows.slice(0, 1000)) {
+    const title = String(row?.title || '').trim();
+    const id = String(row?.id || '').trim();
+    if (!title || !id || seen.has(id)) continue;
+    seen.add(id);
+    const question = String(row.question || '').trim();
+    const intervention = String(row.intervention || '').trim();
+    const summary = String(row.summary || '').trim();
+    const searchable = [title, question, intervention, summary].filter(Boolean).join(' ');
+    const relevanceStatus = evidenceLeadRelevance(searchable, candidate, problem);
+    if (!relevanceStatus) continue;
+    const registryUrl = 'https://www.experimentsociety.org/registry/' + encodeURIComponent(id);
+    const reportUrl = typeof row.reportUrl === 'string' && /^https:\/\//i.test(row.reportUrl) ? row.reportUrl : null;
+    leads.push({
+      id: 'evidence:civic-experiment-registry:' + id,
+      candidateId: candidate.id, problem, sourceId: source.sourceId,
+      sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId],
+      sourceRole: 'curated-civic-experiment-discovery',
+      sourceType: 'civic-policy-experiment-registry',
+      title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
+      relevanceStatus,
+      sourceReportedResult: String(row.result || '').trim() || null,
+      sourceReportedEffectEstimate: String(row.effectEstimate || '').trim() || null,
+      sourceReportedAssignmentMethod: String(row.assignmentMethod || '').trim() || null,
+      interventionDescription: intervention || null,
+      primaryOutcome: String(row.primaryOutcome || '').trim() || null,
+      institution: String(row.institution || '').trim() || null,
+      location: String(row.location || '').trim() || null,
+      year: Number.isInteger(row.year) ? row.year : null,
+      replicationStatus: String(row.replicationStatus || '').trim() || null,
+      provenance: {
+        sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: id,
+        url: registryUrl, reportUrl, contentBasis: 'structured-registry-record',
+        license: source.license || null, attribution: source.attribution || null
+      }
+    });
+  }
+  return leads.slice(0, 20);
+}
 function extractEvidenceLeads(payload, source, candidate, problem) {
   if (source.sourceId === 'campbell-evidence') return extractCampbellEvidenceLeads(payload?.format === 'text/html' ? payload.value : payload, source, candidate, problem);
+  if (source.sourceId === 'civic-experiment-registry') return extractCivicExperimentRegistryLeads(payload, source, candidate, problem);
   if (source.sourceId === 'europe-pmc') {
     const rows = Array.isArray(payload?.resultList?.result) ? payload.resultList.result : [];
     return rows.slice(0, 20).map(row => {
@@ -537,7 +591,8 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   ].map(value => value.replace(/\s+/g, ' ').trim()).filter(value => value.length > 3))].slice(0, maxQueriesPerSource);
   const searches = [], rawLeads = [];
   for (const source of selected) {
-    const providerQueries = source.sourceId === 'campbell-evidence' ? diversifiedQueries.slice(0, 2) : diversifiedQueries;
+    const providerQueries = source.sourceId === 'campbell-evidence' ? diversifiedQueries.slice(0, 2)
+      : source.sourceId === 'civic-experiment-registry' ? diversifiedQueries.slice(0, 1) : diversifiedQueries;
     for (const searchQuery of providerQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
