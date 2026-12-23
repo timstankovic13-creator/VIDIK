@@ -37,11 +37,13 @@ A source's role is not an evidence-strength rating. A project record proves that
 **CrimeSolutions (US justice, crime prevention, juvenile justice, victim services).**
 - Why: program and practice profiles, standardized review process, evaluation methods, outcome-specific ratings, links to related studies.
 - Best first use: flagship violent-crime intervention recall and comparison.
-- Limitations: US/justice-specific, not exhaustive; its about page carries a notice that the page is no longer updated. Verify the current program/practice listing and underlying records before building a live adapter.
-- Source: https://crimesolutions.ojp.gov/ and https://crimesolutions.ojp.gov/about
+- Acquisition verification: DOJ's Developer Resources page explicitly lists a CrimeSolutions Programs API and states that program/practice data can be returned as JSON or CSV. The linked dataset is `https://data.ojp.usdoj.gov/dataset/CrimeSolutions-gov-Programs/6h3w-ci9p`. This is a concrete API candidate, but endpoint access, pagination, update timestamps, schema, and current record freshness still need to be tested from CI before runtime registration.
+- Reuse: CrimeSolutions says its information is public domain subject to attribution and a disclaimer; preserve the exact profile URL and attribution.
+- Limitations: US/justice-specific, not exhaustive; its homepage and rated-programs page carry notices that those pages are no longer being updated. Do not assume the API is current merely because it remains listed in DOJ developer documentation.
+- Sources: https://www.justice.gov/developer ; https://crimesolutions.ojp.gov/ ; https://crimesolutions.ojp.gov/about
 
 **Results First Clearinghouse (cross-sector social policy).**
-- Why: more than 4,000 programs across behavioral health, criminal justice, education, and public health; a downloadable database; normalized descriptions, outcomes, settings, target populations, and links to source clearinghouses.
+- Why: more than 4,000 programs across behavioral health, criminal justice, education, and public health; a downloadable database; normalized descriptions, outcomes, settings, target populations, and links to source clearinghouses. The current Penn State page says Pew transferred the database to Penn State and ended its own work on the resource in 2021; therefore, verify the actual downloadable file's update date and source-level freshness before treating it as a live acquisition feed.
 - Best first use: cross-sector intervention-name and program-lead acquisition; especially valuable for education, health, justice and social policy cases.
 - Limitations: not an internet-wide search; its own page says cost and citation details are not collected in the searchable database. It aggregates source clearinghouses, so its records must retain original source provenance and must not be counted as independent evidence families. Some included collections are stale: NREPP stopped updating in 2018 and Blueprints became dormant in June 2025.
 - Source: https://evidence2impact.psu.edu/results-first-resources/clearing-house-database/
