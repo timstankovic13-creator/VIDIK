@@ -1951,3 +1951,56 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
   assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'), JSON.stringify({ rawCandidateCount: result.rawCandidateCount, sourcesSelected: result.sourcesSelected, sourceSearches: result.sourceSearches }));
   assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
 });
+
+
+test('GDELT public-web search builds bounded metadata-only queries and emits attributable lead-only candidates', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'gdelt-doc-search');
+  assert.ok(source, 'GDELT must be registered as a global public-web discovery source');
+  assert.equal(source.jurisdiction, 'international');
+  assert.equal(source.tier, 'secondary_discovery');
+  assert.match(source.license, /metadata only/i);
+
+  const url = new URL(mod.buildGdeltInterventionSearchUrl(source, '"employee training completion" OR "training incentives"', { rows: 25 }));
+  assert.equal(url.origin + url.pathname, 'https://api.gdeltproject.org/api/v2/doc/doc');
+  assert.equal(url.searchParams.get('mode'), 'ArtList');
+  assert.equal(url.searchParams.get('format'), 'json');
+  assert.equal(url.searchParams.get('maxrecords'), '25');
+  assert.equal(url.searchParams.get('timespan'), '3m');
+  assert.equal(url.searchParams.get('sort'), 'HybridRel');
+  assert.throws(() => mod.buildGdeltInterventionSearchUrl(source, 'training', { rows: 250 }), /page-size-invalid/);
+  assert.throws(() => mod.buildGdeltInterventionSearchUrl(source, 'training', { timespan: '12y' }), /timespan-invalid/);
+
+  const payload = {
+    articles: [
+      {
+        title: 'New employee training incentives improve completion rates at regional firms',
+        url: 'https://example.org/news/employee-training-incentives',
+        domain: 'example.org',
+        language: 'English',
+        sourcecountry: 'United States',
+        seendate: '20261223T120000Z'
+      },
+      {
+        title: 'New employee training incentives improve completion rates at regional firms',
+        url: 'http://example.org/insecure',
+        domain: 'example.org',
+        language: 'English',
+        sourcecountry: 'United States'
+      }
+    ]
+  };
+  const normalized = mod.normalizeGdeltNewsPayload(payload);
+  assert.equal(normalized.results.length, 2);
+  assert.equal(normalized.results[0].abstract_text, '', 'GDELT adapter must not invent or retain article full text');
+  const leads = mod.extractGdeltInterventionLeads(payload, source, 'increase employee training completion', 'business', '"employee training completion" OR "training incentives"');
+  assert.ok(leads.some(lead => lead.name === 'training incentives'));
+  assert.ok(leads.every(lead => lead.discovery.leadOnly === true && lead.discovery.effectsImported === false));
+  assert.ok(leads.every(lead => lead.discovery.sourceType === 'public-web-news-discovery'));
+  const secureLead = leads.find(lead => lead.discovery.externalId === 'https://example.org/news/employee-training-incentives');
+  assert.ok(secureLead.discovery.referenceUrls.some(reference => reference.url === 'https://example.org/news/employee-training-incentives'));
+  assert.equal(secureLead.discovery.articleMetadata.domain, 'example.org');
+  const insecureLead = leads.find(lead => lead.discovery.externalId === 'http://example.org/insecure');
+  assert.deepEqual(insecureLead.discovery.referenceUrls, [], 'non-HTTPS article links must not be retained as references');
+});
