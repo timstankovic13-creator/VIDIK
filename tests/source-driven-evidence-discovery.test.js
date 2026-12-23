@@ -624,7 +624,7 @@ test('authenticated OpenAIRE and approved CORE are primary; Crossref and OpenAle
     const selected = EvidenceDriven.selectDefaultEvidenceSources(
       { interventionFamily: ['employment'] }, 'improve apprentice completion'
     ).map(source => source.sourceId);
-    assert.deepEqual(selected, ['openaire-graph','core-works','crossref-works','openalex-works']);
+    assert.deepEqual(selected, ['openaire-graph','core-works','campbell-evidence','crossref-works','openalex-works']);
   } finally {
     for (const key of keys) {
       if (prior[key] === undefined) delete process.env[key];
