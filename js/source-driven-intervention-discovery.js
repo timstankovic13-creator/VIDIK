@@ -2183,7 +2183,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           : source.sourceId === 'openaire-graph' ? literatureQueries.slice(0, 8)
           : source.sourceId === 'europe-pmc' ? literatureQueries.slice(0, 6)
           : source.sourceId === 'pubmed-eutils' ? literatureQueries.slice(0, 4)
-          : source.sourceId === 'gdelt-doc-search' ? literatureQueries.slice(0, 2)
+          : source.sourceId === 'gdelt-doc-search' ? literatureQueries.slice(0, Number.isInteger(source.queryLimit) ? source.queryLimit : 1)
           : literatureQueries;
         const attempts = [];
         const sourceCandidateStart = rawCandidates.length;
