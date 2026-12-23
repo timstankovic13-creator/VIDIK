@@ -60,6 +60,7 @@ const FEDERATED_SOURCE_CANDIDATES = Object.freeze([
     evidenceRole: 'contextual-and-outcome-data', candidateDiscovery: false, causalEffectEvidence: false,
     accessState: 'catalogue-discovery', accessMethod: 'lode-dataset-discovery',
     discoveryUrl: 'https://www.statcan.gc.ca/en/developers/wds',
+    license: 'Open Government Licence - Canada (LODE collection; verify dataset notice)',
     integrationState: 'api-and-reuse-review', ingestionAllowed: false,
     gate: 'Confirm current LODE distribution/API access and dataset-specific licence before implementation.'
   },
