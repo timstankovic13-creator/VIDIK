@@ -7,6 +7,7 @@ on:
       - js/source-driven-intervention-discovery.js
       - js/data-acquisition.js
       - js/source-registry.js
+      - js/federated-source-catalogue.js
       - infra/postgres/007_gdelt_public_web_discovery_source.sql
       - tests/source-driven-intervention-discovery.test.js
       - tests/data-acquisition.test.js
