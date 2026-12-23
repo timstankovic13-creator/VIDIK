@@ -7,6 +7,8 @@ const EvidenceDiscovery = require('./source-driven-evidence-discovery');
 const Promotion = require('./evidence-promotion-gate');
 const Orchestrator = require('./decision-discovery-orchestrator');
 const ArtifactStore = require('./decision-artifact-store');
+const DecisionChallenge = require('./decision-challenge');
+const Quantification = require('./decision-quantification');
 
 const stable = value => Array.isArray(value)
   ? `[${value.map(stable).join(',')}]`
@@ -113,7 +115,7 @@ function buildProductionReadiness({ discoveryComplete = false, evidenceVerified 
   };
 }
 
-function assembleDecision({ run, promotion, transfer, operational, readiness, overrides = {} } = {}) {
+function assembleDecision({ run, promotion, transfer, operational, readiness, challenge = null, quantitative = null, overrides = {} } = {}) {
   const artifact = Orchestrator.buildDecisionArtifact(run, {
     ...overrides,
     decision: {
@@ -121,9 +123,11 @@ function assembleDecision({ run, promotion, transfer, operational, readiness, ov
       enginePromotion: promotion,
       comparableCityTransfer: transfer,
       operationalGate: operational,
-      readiness
+      readiness,
+      decisionChallenge: challenge,
+      quantitativeAnalysis: quantitative
     },
-    governance: { ...(run.governance || {}), operationalGate: operational, productionReadiness: readiness },
+    governance: { ...(run.governance || {}), operationalGate: operational, productionReadiness: readiness, decisionChallenge: challenge, quantitativeAnalysis: quantitative },
     learning: { ...(run.learning || {}), appendOnly: true, automaticParameterMutation: false }
   });
   if (!ArtifactStore.verifyArtifact(artifact).ok) throw new Error('decision-artifact-integrity-failed');
@@ -144,8 +148,19 @@ function runEngine({ problem, acquisitionSources = [], researchLeads = [], local
     outcomeLearningReady: true,
     operationalGate: operational
   });
-  const artifact = assembleDecision({ run, promotion, transfer, operational, readiness });
-  return { schemaVersion: 'vidik.production-decision.v1', run, promotion, transfer, operational, readiness, artifact, pipelineHash: sha256({ runHash: run.runHash, promotion, transfer, operational, readiness, artifactHash: artifact.integrity.contentHash }) };
+  const quantitative = Quantification.buildDecisionAnalysisInputs({
+    candidates: run.candidates,
+    evidence: decisionContext.verifiedQuantitativeEvidence || {},
+    marginalResources: decisionContext.verifiedMarginalResources || {},
+    budget: decisionContext.resourceBudget || null,
+    voiValues: decisionContext.voiValues || {},
+    statusQuo: statusQuo || { explicit: false },
+    portfolioModels: decisionContext.portfolioModels || [],
+    portfolioAssumptions: decisionContext.portfolioAssumptions || {}
+  });
+  const challenge = DecisionChallenge.buildDecisionChallenge({ run, promotion, transfer, operational, readiness });
+  const artifact = assembleDecision({ run, promotion, transfer, operational, readiness, challenge, quantitative });
+  return { schemaVersion: 'vidik.production-decision.v1', run, promotion, transfer, operational, readiness, challenge, quantitative, artifact, pipelineHash: sha256({ runHash: run.runHash, promotion, transfer, operational, readiness, challengeHash: challenge.challengeHash, quantitative, artifactHash: artifact.integrity.contentHash }) };
 }
 
 async function discoverInterventionUniverse({ problem, jurisdiction, sources, fetchImpl, now = new Date(), rows = 25 } = {}) {

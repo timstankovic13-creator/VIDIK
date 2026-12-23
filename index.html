@@ -7,6 +7,7 @@
 <title>VIDIK — Decision Intelligence</title>
 <link rel="stylesheet" href="styles.css?v=20260924-interface-v3">
 <link rel="stylesheet" href="styles/decision-experience-v2.css?v=20260925-decision-v3"><link rel="stylesheet" href="styles/decision-experience-v3.css?v=20260925-editorial-v1">
+<link rel="stylesheet" href="styles/decision-portfolio-workbench.css?v=20261220-portfolio-v1">
 </head>
 <body>
 <div class="app-shell">
@@ -93,7 +94,21 @@
 
   <section id="evidence" class="panel wide-panel"><div class="panel-head"><div><span>Evidence</span><h3>What supports each option?</h3></div><span class="tiny">PROVENANCE</span></div><div class="table-wrap"><table><tbody id="evidenceTable"></tbody></table></div></section>
 
-  <section id="challengeSection" class="panel wide-panel challenge"><div class="challenge-copy"><span class="eyebrow">HUMAN CONTROL</span><h3>Don't just accept the answer.</h3><p>VIDIK is designed to be interrogated. Change an assumption, add an option, alter the budget or question the evidence.</p></div><div class="challenge-grid"><button type="button"><b>Challenge an assumption</b><span>Inspect uncertainty and transferability.</span></button><button type="button"><b>Add an option</b><span>Introduce an alternative VIDIK should consider.</span></button><button type="button"><b>Change the budget</b><span>Test whether the decision moves.</span></button></div></section>
+  <section id="portfolioWorkbench" class="panel wide-panel portfolio-workbench">
+    <div class="panel-head"><div><span>PORTFOLIO ALLOCATION</span><h3>How should the budget be divided?</h3></div><span class="tiny">EVIDENCE-GATED</span></div>
+    <p class="muted">Evaluate a multi-intervention allocation using independently verified marginal spending tranches. VIDIK will not invent return curves or treat discovery candidates as proven interventions.</p>
+    <div class="portfolio-input-row"><label>Budget currency<select id="portfolioCurrency"><option value="CAD">CAD</option><option value="AUD">AUD</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option></select></label><span>Amount is read from the Resource pool above.</span></div>
+    <label for="portfolioModelInput">Verified portfolio model (JSON)</label>
+    <textarea id="portfolioModelInput" rows="9" spellcheck="false" placeholder='{"candidates":[...],"assumptions":{"effectsAdditive":true,"interactionEvidenceIds":["...","..."],"interactionIndependenceGroups":["...","..."]}}'></textarea>
+    <details class="portfolio-schema"><summary>Required tranche and evidence fields</summary>
+      <p>Each candidate needs an id, name, ADMISSIBLE status, a common effectUnit, compatible resourceUnit and ordered marginalReturns. Each tranche needs positive resource, non-negative effect, uncertainty bounds containing the point estimate, verified=true, three evidence IDs, two source IDs and two independent source groups. The additive-effects assumption also requires two interaction evidence IDs and two independent interaction groups.</p>
+    </details>
+    <div class="composer-footer"><span>Fail-closed: missing evidence means no allocation.</span><button id="runPortfolioAllocation" class="primary" type="button">Calculate allocation</button></div>
+    <div id="portfolioStatus" role="status" aria-live="polite" class="status hold">Waiting for an evidence-backed portfolio model.</div>
+    <div id="portfolioResults" aria-live="polite"></div>
+  </section>
+
+  <section id="challengeSection" class="panel wide-panel challenge"><div class="challenge-copy"><span class="eyebrow">HUMAN CONTROL</span><h3>Don't just accept the answer.</h3><p>VIDIK is designed to be interrogated. Change an assumption, add an option, alter the budget or question the evidence.</p></div><div class="challenge-grid"><button id="challengeAssumption" type="button"><b>Challenge an assumption</b><span>Record an assumption VIDIK must test.</span></button><button id="challengeAddOption" type="button"><b>Add an option</b><span>Record an alternative for evidence review.</span></button><button id="challengeEvidence" type="button"><b>Question the evidence</b><span>Record a missing source or conflicting finding.</span></button><button id="challengeBudget" type="button"><b>Change the budget</b><span>Adjust the resource pool and rerun the decision.</span></button></div><div id="humanChallengeForm" class="human-challenge-form"><div class="composer-controls"><label>Challenge type<select id="humanChallengeType"><option value="assumption">Assumption</option><option value="alternative">Alternative option</option><option value="evidence">Evidence concern</option></select></label></div><label for="humanChallengeText">What should VIDIK challenge?</label><textarea id="humanChallengeText" rows="3" maxlength="2000" placeholder="Describe an assumption, overlooked alternative or evidence concern…"></textarea><div class="composer-footer"><small>Drafts are saved in this browser and are not silently promoted into recommendations or the official audit record.</small><button id="recordHumanChallenge" class="primary" type="button">Record challenge</button></div><div id="humanChallengeStatus" role="status" aria-live="polite"></div><div id="humanChallengeLog" aria-live="polite"></div><div class="challenge-actions"><button id="exportHumanChallenges" class="secondary" type="button">Export challenge review bundle</button><button id="clearHumanChallenges" class="secondary" type="button">Clear local challenge drafts</button></div></div></section>
 
   <section id="auditSection" class="panel wide-panel"><div class="panel-head"><div><span>Audit</span><h3>Decision record</h3></div><span class="tiny">IMMUTABLE TRACE</span></div><div id="audit" class="audit-readable">Run a decision to create an audit view.</div></section>
 </section>
@@ -115,7 +130,7 @@
 
 <script src="js/config.js?v=20260923-cockpit-v2"></script>
 <script src="js/domain-workspaces.js"></script><script src="js/data-registry.js"></script><script src="js/evidence.js"></script><script src="js/candidates.js"></script><script src="js/historical-parameter-reconstruction.js"></script><script src="js/engine.js"></script><script src="js/learning.js"></script><script src="js/geography-reconciliation.js"></script><script src="js/city-source-adapters.js"></script><script src="js/municipal-decision-context.js"></script><script src="js/municipal-lifecycle-10.js"></script><script src="js/municipal-operational-lifecycle-11.js"></script><script src="js/adapters.js"></script><script src="js/input-guard.js"></script><script src="js/decision-intelligence-9.2.js"></script><script src="js/decision-intelligence-9.2.1-hardening.js"></script><script src="js/municipal-decision-mapping.js"></script><script src="js/decision-intelligence-9.2-integration.js"></script><script src="js/decision-integrity-9.4.js"></script><script src="js/decision-lifecycle-9.5.js"></script><script src="js/decision-lifecycle-9.6.js"></script><script src="js/bootstrap.js?v=20260924-interface-v3"></script>
-<script src="js/live-decision-experience.js?v=20260924-interface-v3"></script><script src="js/interface-variants.js?v=20260924-interface-v3"></script>
+<script src="js/live-decision-experience.js?v=20260924-interface-v3"></script><script src="js/decision-challenge-ui.js?v=20261220-human-challenge-v1" defer></script><script src="js/interface-variants.js?v=20260924-interface-v3"></script>
 <script src="js/decision-experience-v2.js?v=20260925-decision-v3" defer></script>
 <script>
 (function(){
@@ -154,5 +169,6 @@
   input.addEventListener('keydown',e=>{if(e.key==='Enter' && !e.shiftKey){e.preventDefault();document.getElementById('runDecision').click();}});
 })();
 </script>
+<script src="js/decision-portfolio-optimizer.js?v=20261220-portfolio-v1"></script><script src="js/decision-portfolio-ui.js?v=20261220-portfolio-ui-v1" defer></script>
 </body>
 </html>

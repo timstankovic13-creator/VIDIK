@@ -1,0 +1,25 @@
+
+/* Evidence-gated portfolio allocation workbench */
+.portfolio-workbench{margin-top:24px}
+.portfolio-workbench>label{display:block;margin:16px 0 7px;font-weight:700;font-size:.84rem}
+.portfolio-input-row{display:flex;align-items:center;gap:18px;margin:14px 0;font-size:.82rem;opacity:.8}
+.portfolio-input-row label{display:flex;align-items:center;gap:9px;font-weight:700}
+.portfolio-input-row select{padding:9px 12px;border:1px solid var(--vx-line,rgba(90,110,100,.2));border-radius:10px;background:#fff}
+#portfolioModelInput{width:100%;min-height:170px;padding:14px;border:1px solid var(--vx-line,rgba(90,110,100,.2));border-radius:14px;background:#fff;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
+.portfolio-schema{margin:12px 0;font-size:.82rem}
+.portfolio-schema summary{cursor:pointer;font-weight:700}
+.portfolio-schema p{line-height:1.6;opacity:.78}
+.portfolio-scenario,.portfolio-opportunity-costs{margin-top:14px;padding:16px;border:1px solid var(--vx-line,rgba(90,110,100,.18));border-radius:14px;background:rgba(245,248,245,.58)}
+.portfolio-scenario h4,.portfolio-opportunity-costs h4{margin:0 0 8px}
+.portfolio-total{font-size:1.4rem;font-weight:750;margin:6px 0}
+.portfolio-allocation-list,.portfolio-failures{padding-left:20px;line-height:1.7}
+.portfolio-robustness{font-weight:750;margin-top:16px}
+@media(max-width:650px){.portfolio-input-row{align-items:flex-start;flex-direction:column;gap:8px}.portfolio-workbench .composer-footer{align-items:stretch;flex-direction:column}.portfolio-workbench .composer-footer button{width:100%}}
+
+
+/* Human challenges are explicitly unverified review drafts. */
+.human-challenge-form{margin-top:20px;padding:18px;border:1px solid var(--line,#d9e0e8);border-radius:16px;background:var(--surface-soft,#f7f9fb)}
+.human-challenge-form textarea{width:100%;min-height:88px;resize:vertical}
+.human-challenge-entry{padding:12px 0;border-top:1px solid var(--line,#d9e0e8)}
+.human-challenge-entry p{margin:6px 0}
+.human-challenge-entry small{color:var(--muted,#687386)}

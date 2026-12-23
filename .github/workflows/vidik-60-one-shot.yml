@@ -53,13 +53,29 @@ on:
       - tests/source-snapshot-schema-contract.test.js
       - tests/source-license-policy.test.js
       - tests/source-driven-australian-catalogues.test.js
+      - js/decision-challenge.js
+      - js/decision-challenge-ui.js
+      - js/decision-portfolio-optimizer.js
+      - js/decision-portfolio-ui.js
+      - js/decision-quantification.js
+      - js/production-decision-pipeline.js
+      - styles/decision-portfolio-workbench.css
+      - tests/decision-challenge.test.js
+      - tests/decision-challenge-ui.test.js
+      - tests/decision-portfolio-optimizer.test.js
+      - tests/decision-portfolio-quantification-bridge.test.js
+      - tests/decision-portfolio-ui.test.js
+      - tests/production-decision-pipeline.test.js
+      - tests/production-postgres-integration.test.js
+      - index.html
+      - package.json
 
 permissions:
   contents: read
 
 concurrency:
   group: vidik-one-shot-60-certification-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   focused-then-60:
@@ -75,11 +91,28 @@ jobs:
       OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
       CORE_API_KEY: ${{ secrets.CORE_API_KEY }}
       CORE_COMMERCIAL_USE_APPROVED: ${{ secrets.CORE_COMMERCIAL_USE_APPROVED }}
+      VIDIK_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vidik_test
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vidik_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d vidik_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Install runtime and test dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Verify evidence provider configuration without exposing credentials
         run: |
           if [ -n "${OPENAIRE_API_TOKEN:-}" ]; then
@@ -109,6 +142,16 @@ jobs:
           else
             echo "::warning::CROSSREF_MAILTO is missing; public-pool throttling will apply."
           fi
+      - name: Decision challenge, portfolio and persistence regression suite
+        timeout-minutes: 8
+        run: |
+          npm run test:decision-challenge
+          npm run test:decision-portfolio
+          npx playwright install --with-deps chromium
+          npm run test:portfolio-ui
+          node --test tests/production-postgres-integration.test.js
+          node --check js/production-decision-pipeline.js
+          node --check js/decision-quantification.js
       - name: Focused discovery and provider regression suite
         timeout-minutes: 12
         run: |
@@ -128,11 +171,12 @@ jobs:
           node --check scripts/evidence-provider-sample.js
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
-      - name: Live 12-problem evidence provider sample
+      - name: Live 12-problem evidence provider sample (non-blocking diagnostic)
+        continue-on-error: true
         timeout-minutes: 20
         run: node scripts/evidence-provider-sample.js
       - name: Canonical 60-problem discovery quality baseline
-        if: ${{ inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' || github.ref == 'refs/heads/integration/vidik-complete-candidate-2026-12-22' }}
+        if: ${{ inputs.run_canonical_60 == true || github.ref == 'refs/heads/integration/discovery-acquisition-relevance-60' || github.ref == 'refs/heads/integration/vidik-complete-candidate-2026-12-22' || github.ref == 'refs/heads/integration/decision-intelligence-completion-2026-12-23' || github.event.pull_request.head.ref == 'integration/decision-intelligence-completion-2026-12-23' }}
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
