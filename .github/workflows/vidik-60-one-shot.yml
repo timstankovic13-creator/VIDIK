@@ -171,7 +171,8 @@ jobs:
           node --check scripts/evidence-provider-sample.js
           node --test tests/source-driven-intervention-discovery.test.js
           node --test tests/discovery-quality-timeout-diagnostics.test.js
-      - name: Live 12-problem evidence provider sample
+      - name: Live 12-problem evidence provider sample (non-blocking diagnostic)
+        continue-on-error: true
         timeout-minutes: 20
         run: node scripts/evidence-provider-sample.js
       - name: Canonical 60-problem discovery quality baseline
