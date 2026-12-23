@@ -2004,3 +2004,63 @@ test('GDELT public-web search builds bounded metadata-only queries and emits att
   const insecureLead = leads.find(lead => lead.discovery.externalId === 'http://example.org/insecure');
   assert.deepEqual(insecureLead.discovery.referenceUrls, [], 'non-HTTPS article links must not be retained as references');
 });
+
+
+test('GDELT is used as a bounded public-web fallback after literature providers fail', async () => {
+  const { SOURCE_REGISTRY } = require('../js/source-registry');
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'gdelt-doc-search');
+  const previousCoreKey = process.env.CORE_API_KEY;
+  const previousCoreApproval = process.env.CORE_COMMERCIAL_USE_APPROVED;
+  const previousOpenAireId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  delete process.env.CORE_API_KEY;
+  delete process.env.CORE_COMMERCIAL_USE_APPROVED;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
+  delete process.env.OPENAIRE_API_TOKEN;
+  const requests = [];
+  try {
+    const result = await discoverSourceDrivenInterventions({
+      problem: 'increase employee training completion',
+      jurisdiction: 'US',
+      workspace: 'business',
+      sources: [source],
+      fetchImpl: async url => {
+        const parsed = new URL(url);
+        requests.push(parsed.hostname);
+        if (parsed.hostname === 'api.openalex.org' || parsed.hostname === 'api.crossref.org') {
+          return { ok: false, status: 410, headers: { get: () => null } };
+        }
+        if (parsed.hostname === 'api.gdeltproject.org') {
+          return mockResponse({ articles: [{
+            title: 'Employers expand employee training incentives to improve completion rates',
+            url: 'https://example.org/news/employee-training-incentives',
+            domain: 'example.org',
+            language: 'English',
+            sourcecountry: 'United States',
+            seendate: '20261223T120000Z'
+          }] });
+        }
+        throw new Error('unexpected-test-host:' + parsed.hostname);
+      }
+    });
+    const gdelt = result.sourceSearches.find(item => item.sourceId === 'gdelt-doc-search');
+    assert.ok(gdelt, 'GDELT must be included in the runtime fallback chain');
+    assert.equal(gdelt.sourceType, 'public-web-news-discovery');
+    assert.ok(gdelt.queriesAttempted > 0 && gdelt.queriesAttempted <= 2, 'GDELT must stay within its two-query budget');
+    assert.ok(requests.includes('api.gdeltproject.org'));
+    assert.ok(result.candidates.some(candidate =>
+      candidate.discovery?.source === 'gdelt-doc-search' &&
+      candidate.discovery?.sourceType === 'public-web-news-discovery' &&
+      candidate.discovery?.leadOnly === true &&
+      candidate.discovery?.effectsImported === false
+    ), 'a relevant news result may add an attributable discovery lead, never an imported effect');
+  } finally {
+    if (previousCoreKey === undefined) delete process.env.CORE_API_KEY; else process.env.CORE_API_KEY = previousCoreKey;
+    if (previousCoreApproval === undefined) delete process.env.CORE_COMMERCIAL_USE_APPROVED; else process.env.CORE_COMMERCIAL_USE_APPROVED = previousCoreApproval;
+    if (previousOpenAireId === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireId;
+    if (previousOpenAireSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireSecret;
+    if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  }
+});
