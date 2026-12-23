@@ -2476,11 +2476,11 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     const sourceQueryPlan=sourceQueryPlanFor(source,queryPlan);for(const plannedQuery of sourceQueryPlan){
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
+      let queryStartedAt = Date.now();
       try{
-        const queryStartedAt = Date.now();
-        onDiagnosticEvent?.({ type: 'query-start', sourceId: source.sourceId, query, queryIndex: attempts.length + 1, at: queryStartedAt });
+        onDiagnosticEvent?.({ type: 'query-start', phase: 'initial-plan', sourceId: source.sourceId, query, queryIndex: attempts.length + 1, at: queryStartedAt });
         const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DEWR_SOURCE_IDS.has(source.sourceId) ? await retrieve(source, { fetchImpl, now, ...retrievalOptions }) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : (FEMA_SOURCE_IDS.has(source.sourceId) ? await retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot, signal }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions }))); const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
-        onDiagnosticEvent?.({ type: 'query-success', sourceId: source.sourceId, query, elapsedMs: Date.now() - queryStartedAt, status: snapshot.retrieval?.status ?? null });
+        onDiagnosticEvent?.({ type: 'query-success', phase: 'initial-plan', sourceId: source.sourceId, query, elapsedMs: Date.now() - queryStartedAt, status: snapshot.retrieval?.status ?? null });
         if (DEWR_SOURCE_IDS.has(source.sourceId)) {
           if (!['text/html', 'text/plain'].includes(payload.format)) throw new Error('dewr-programme-response-not-html');
           const extractionDiagnostics = createExtractionDiagnostics();
@@ -2515,7 +2515,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         consecutiveFailures = 0;
         if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE)&&discoveryBreadthSatisfied(attempts))break;
       }catch(error){
-        onDiagnosticEvent?.({ type: 'query-failure', sourceId: source.sourceId, query, elapsedMs: typeof queryStartedAt === 'number' ? Date.now() - queryStartedAt : null, message: String(error?.message || error), status: error?.status ?? null });
+        onDiagnosticEvent?.({ type: 'query-failure', phase: 'initial-plan', sourceId: source.sourceId, query, elapsedMs: Date.now() - queryStartedAt, message: String(error?.message || error), status: error?.status ?? null });
         if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
         const failure = classifyDiscoveryFailure(error);
         consecutiveFailures += 1;
@@ -2550,9 +2550,12 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       const sourceQueryLimit = sourceQueryLimitFor(source); const remainingQueryBudget = Math.max(0, sourceQueryLimit - sourceSearch.queriesAttempted); const sourceTargetQueries = targetedQueries.filter(query => !existingQueries.has(query)).slice(0, Math.min(remainingQueryBudget, 5));
       for (const query of sourceTargetQueries) {
         existingQueries.add(query);
+        const queryStartedAt = Date.now();
+        onDiagnosticEvent?.({ type: 'query-start', phase: 'missing-family-expansion', sourceId: source.sourceId, query, at: queryStartedAt });
         try {
           const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions });
            const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+          onDiagnosticEvent?.({ type: 'query-success', phase: 'missing-family-expansion', sourceId: source.sourceId, query, elapsedMs: Date.now() - queryStartedAt, status: snapshot.retrieval?.status ?? null });
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
           const licensed = filterCataloguePackagesByLicense(payload.value, source);
@@ -2596,6 +2599,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           sourceSearch.expectedFamilies = coverage.expectedFamilies;
           if (coverage.missingFamilies.length === 0 && candidates.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES) break;
         } catch (error) {
+          onDiagnosticEvent?.({ type: 'query-failure', phase: 'missing-family-expansion', sourceId: source.sourceId, query, elapsedMs: Date.now() - queryStartedAt, message: String(error?.message || error), status: error?.status ?? null });
           if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
           const failure = classifyDiscoveryFailure(error);
           sourceSearch.attempts.push({
