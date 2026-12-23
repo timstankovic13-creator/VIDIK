@@ -25,7 +25,6 @@ on:
       - integration/mainline-60-strong
       - integration/discovery-acquisition-relevance-60
       - integration/vidik-complete-candidate-2026-12-22
-      - feat/experiment-society-civic-evidence-2026-12-23
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -59,7 +58,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vidik-one-shot-60-certification-${{ github.ref }}
+  group: vidik-one-shot-60-certification-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: false
 
 jobs:
