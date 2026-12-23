@@ -221,7 +221,7 @@ test('Crossref skips direct 429 retries but recovers once after the shared coold
       await new Promise(resolve => setTimeout(resolve, ms + 25));
     }
   });
-  assert.equal(recovered.status, 200);
+  assert.equal(recovered.retrieval.status, 200);
   assert.equal(fetchCalls, 2, 'one shared-cooldown recovery must dispatch only after the cooldown expires');
   assert.equal(delays.length, 1);
   assert.ok(delays[0] >= 900 && delays[0] <= 1000);
