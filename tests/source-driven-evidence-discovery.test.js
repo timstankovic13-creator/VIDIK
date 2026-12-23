@@ -767,6 +767,38 @@ test('Campbell evidence search uses the public review index and extracts attribu
 });
 
 
+test('static civic experiment registry is fetched once and reused across candidate evaluations', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => Buffer.from(JSON.stringify({ data: [{
+        id: 'community-violence-interruption',
+        title: 'Community Violence Intervention — City Pilot',
+        question: 'Does a community violence interruption program reduce violent crime?',
+        intervention: 'Street outreach workers provide conflict mediation and connect high-risk residents with services.',
+        summary: 'A city pilot evaluated community violence interruption and measured changes in violent incidents.'
+      }] }))
+    };
+  };
+  const options = { problem: 'reduce violent crime', sources: [source], fetchImpl };
+  const first = await EvidenceDriven.discoverCandidateEvidence({
+    ...options,
+    candidate: { id: 'candidate:cache-a', name: 'community violence interruption', interventionFamily: ['public-safety'] }
+  });
+  const second = await EvidenceDriven.discoverCandidateEvidence({
+    ...options,
+    candidate: { id: 'candidate:cache-b', name: 'community violence interruption', interventionFamily: ['public-safety'] }
+  });
+  assert.equal(first.evidenceLeads.length, 1);
+  assert.equal(second.evidenceLeads.length, 1);
+  assert.equal(fetchCalls, 1, 'the static one-hour-CDN registry must not be downloaded once per candidate');
+});
+
 test('civic registry report URLs deduplicate against literature records without creating independent corroboration', () => {
   const merged = EvidenceDriven.deduplicateEvidenceLeads([
     {
