@@ -368,12 +368,25 @@ function extractCivicExperimentRegistryLeads(payload, source, candidate, problem
     const candidateName = normalizeEvidenceText(candidate?.name);
     const identityRecordText = normalizeEvidenceText([title, intervention].filter(Boolean).join(' '));
     const exactCandidatePhrase = candidateName.length >= 8 && identityRecordText.includes(candidateName);
-    const identityAliases = { interruption: 'intervention', interventions: 'intervention', programmes: 'program' };
-    const recordTokens = new Set(evidenceConceptTokens(identityRecordText));
-    const identityTokens = evidenceConceptTokens([candidate?.name, candidate?.discoveryText].filter(Boolean).join(' '))
+    // Use a dedicated identity tokenizer here: the general literature tokenizer
+    // intentionally removes words such as "intervention", but that word is part of
+    // the named identity in records like "Community Violence Intervention". Removing
+    // it made the exact registry candidate impossible to match after the precision fix.
+    const identityAliases = {
+      interruption: 'intervention', interruptions: 'intervention',
+      interventions: 'intervention', programmes: 'program', programs: 'program'
+    };
+    const genericIdentityTokens = new Set([
+      'additional','support','service','capacity','program','initiative','approach',
+      'strategy','project','community','local','public','city','pilot','model'
+    ]);
+    const identityTokensFor = value => normalizeEvidenceText(value)
+      .split(/[^a-z0-9]+/)
+      .filter(token => token.length >= 5)
       .map(token => identityAliases[token] || token)
-      .filter(token => token.length >= 7 &&
-        !['additional','support','service','capacity','program','programme','initiative','approach','strategy','project','community','local','public'].includes(token));
+      .filter(token => !genericIdentityTokens.has(token));
+    const recordTokens = new Set(identityTokensFor(identityRecordText));
+    const identityTokens = identityTokensFor([candidate?.name, candidate?.discoveryText].filter(Boolean).join(' '));
     const identityHits = identityTokens.filter(token => recordTokens.has(token));
     const directCandidateMatch = exactCandidatePhrase ||
       (identityHits.length >= 2 && identityHits.some(token => token.length >= 9));
