@@ -22,8 +22,8 @@ const CROSSREF_QUERY_CACHE_TTL_MS = 60 * 60 * 1000;
 const CROSSREF_QUERY_CACHE_MAX_ENTRIES = 1024;
 const CROSSREF_QUERY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
-const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 600;
-const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 10;
+const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 120;
+const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 1;
 const CROSSREF_QUERY_CACHES = new WeakMap();
 const OPENALEX_BUDGET_COOLDOWNS = new WeakMap();
 const OPENALEX_GUARDED_FETCHES = new WeakMap();
@@ -2395,7 +2395,8 @@ function buildTaxonomyExplorationLeads(problem, workspace, candidates = []) {
 const DEFAULT_CATALOGUE_QUERY_LIMIT = 7;
 const DEFAULT_LITERATURE_QUERY_LIMITS = Object.freeze({
   'openalex-works': 8,
-  'crossref-works': 8,
+  // Crossref is metadata-only and serialized; one targeted fallback query per case.
+  'crossref-works': 1,
   'core-works': 6,
   // OpenAIRE permits anonymous CC-BY metadata queries; keep this to one
   // request per case because the unauthenticated allowance is 60/hour.
@@ -2675,7 +2676,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
                     : source.sourceId === 'pubmed-eutils'
                       ? buildPubMedInterventionSearchUrl(source, query, { rows: Math.min(30, Math.max(10, rows)) })
                     : (() => { const u = new URL(source.url); u.searchParams.set('query.bibliographic', query); u.searchParams.set('rows', String(Math.min(50, Math.max(20, rows)))); if (process.env.CROSSREF_MAILTO) u.searchParams.set('mailto', process.env.CROSSREF_MAILTO); return u.toString(); })();
-            const retrievalOptions = { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}), ...(source.sourceId === 'openaire-graph' ? { retryAttempts: 0 } : {}) };
+            const retrievalOptions = { fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}), ...(['openaire-graph','crossref-works'].includes(source.sourceId) ? { retryAttempts: 0 } : {}) };
             const retrieval = source.sourceId === 'crossref-works'
               ? await retrieveCrossrefWithReuse({ ...source, url }, { ...retrievalOptions, acquisitionBudget: effectiveAcquisitionBudget, caseKey: acquisitionCaseKey })
               : { snapshot: await retrieveEvidenceWithRetry({ ...source, url }, retrievalOptions), cacheHit: false, sharedRequest: false };
