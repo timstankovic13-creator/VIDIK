@@ -40,6 +40,27 @@ test('Engine 3: the existing artifact store remains the persistence and integrit
   assert.equal(result.artifact.governance.decisionChallenge.recommendationEligibilityChanged, false);
 });
 
+test('Engine 3b: evidence-gated portfolio analysis is attached to the immutable production decision record', () => {
+  const schedule = (id, resource, effect) => ({
+    id, name: id, status: 'ADMISSIBLE', effectUnit: 'incidents avoided', resourceUnit: 'CAD',
+    marginalReturns: [{ resource, effect, uncertainty: { low: effect * 0.8, high: effect * 1.2 }, verified: true, evidenceIds: [id+'-causal',id+'-capacity',id+'-activity'], sourceIds: ['study-a','study-b'], independenceGroups: ['research-group-a','government-group-b'] }]
+  });
+  const result = P.runEngine({
+    problem: 'reduce violent crime',
+    statusQuo,
+    decisionContext: {
+      jurisdiction: 'Ottawa',
+      resourceBudget: { amount: 100000, unit: 'CAD' },
+      portfolioModels: [schedule('prevention',40000,8),schedule('outreach',50000,15)],
+      portfolioAssumptions: { effectsAdditive: true, interactionEvidenceIds: ['interaction-a','interaction-b'], interactionIndependenceGroups: ['research-group-a','government-group-b'] }
+    }
+  });
+  assert.equal(result.quantitative.portfolioOptimization.status, 'OPTIMIZED');
+  assert.equal(result.quantitative.portfolioOptimization.recommendationEligible, false);
+  assert.equal(result.artifact.decision.quantitativeAnalysis.portfolioOptimization.status, 'OPTIMIZED');
+  assert.equal(result.artifact.governance.quantitativeAnalysis.portfolioOptimization.recommendationEligible, false);
+});
+
 test('Engine 4: outcome review anchors to the immutable decision hash and cannot rewrite history', () => {
   const artifact = P.runEngine({ problem: 'pedestrian injuries', acquisitionSources: [{ sourceId: 'local', sourceType: 'local-program', status: 'searched', candidatesReturned: 1 }], localCandidates: [{ id: 'traffic-calming', name: 'Traffic calming', problemTags: ['traffic-injury'], domains: ['transport'], requiredEvidence: ['causal'] }], evidenceIndex: { 'traffic-calming': { causal: { status: 'verified' } } }, statusQuo, decisionContext: { jurisdiction: 'Ottawa' } }).artifact;
   const review = P.recordOutcomeReview({ decisionArtifact: artifact, checkpoint: '1-year', predicted: 10, observed: 13 });
