@@ -12,8 +12,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: vidik-openaire-live-diagnostic
-  cancel-in-progress: true
+  group: vidik-live-public-provider-diagnostics
+  cancel-in-progress: false
 jobs:
   live-diagnostic:
     runs-on: ubuntu-latest
