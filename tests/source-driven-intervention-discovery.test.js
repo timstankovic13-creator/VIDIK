@@ -1961,6 +1961,7 @@ test('GDELT public-web search builds bounded metadata-only queries and emits att
   assert.equal(source.jurisdiction, 'international');
   assert.equal(source.tier, 'secondary_discovery');
   assert.match(source.license, /metadata only/i);
+  assert.equal(source.queryLimit, 1, 'GDELT must remain at one query per case');
 
   const url = new URL(mod.buildGdeltInterventionSearchUrl(source, '"employee training completion" OR "training incentives"', { rows: 25 }));
   assert.equal(url.origin + url.pathname, 'https://api.gdeltproject.org/api/v2/doc/doc');
@@ -2048,7 +2049,7 @@ test('GDELT is used as a bounded public-web fallback after literature providers 
     const gdelt = result.sourceSearches.find(item => item.sourceId === 'gdelt-doc-search');
     assert.ok(gdelt, 'GDELT must be included in the runtime fallback chain');
     assert.equal(gdelt.sourceType, 'public-web-news-discovery');
-    assert.ok(gdelt.queriesAttempted > 0 && gdelt.queriesAttempted <= 2, 'GDELT must stay within its two-query budget');
+    assert.ok(gdelt.queriesAttempted > 0 && gdelt.queriesAttempted <= 1, 'GDELT must stay within its two-query budget');
     assert.ok(requests.includes('api.gdeltproject.org'));
     assert.ok(result.candidates.some(candidate =>
       candidate.discovery?.source === 'gdelt-doc-search' &&
