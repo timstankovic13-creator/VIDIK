@@ -491,6 +491,13 @@ function evidenceLeadIdentityKeys(lead) {
   const doi = doiValue.match(/10\.\d{4,9}\/.+/i)?.[0] || doiValue.match(/doi\.org\/(10\.\d{4,9}\/.+)/i)?.[1] || null;
   const keys = [];
   if (doi) keys.push('doi:' + doi.toLowerCase().replace(/[.,;]+$/, ''));
+  const reportUrl = String(provenance.reportUrl || '').trim();
+  if (reportUrl) {
+    try {
+      const parsed = new URL(reportUrl);
+      if (parsed.protocol === 'https:') keys.push('url:' + parsed.origin.toLowerCase() + parsed.pathname.replace(/\\/$/, '').toLowerCase());
+    } catch { /* Invalid report links remain provenance text, never identity keys. */ }
+  }
   const pmid = provenance.pmid || (lead?.sourceId === 'pubmed-eutils' ? externalId : null);
   if (pmid) keys.push('pmid:' + String(pmid).toLowerCase());
   const normalizedTitle = normalizeEvidenceText(lead?.title).replace(/[^a-z0-9]/g, '');
