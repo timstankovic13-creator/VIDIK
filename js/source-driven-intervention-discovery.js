@@ -1778,6 +1778,31 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     return youthViolenceMechanisms.some(term => name.includes(term));
   }
 
+  // These domains need title-gated mechanism matching. A long abstract mentioning
+  // an air-quality term or employee training must not turn an unrelated lead into an option.
+  if (/air pollution|air quality/i.test(p)) {
+    const airMechanisms = [
+      'low emission zone','low-emission zone','clean air zone','clean-air zone',
+      'vehicle emission standard','vehicle emissions standard','vehicle emissions control',
+      'road transport emissions reduction','traffic emissions reduction',
+      'industrial emission control','industrial emissions control','industrial emissions reduction',
+      'industrial stack emissions control','diesel particulate filter retrofit',
+      'electric bus transition','zero-emission bus fleet','bus fleet electrification',
+      'clean heating retrofit','household clean heating','solid fuel replacement',
+      'building electrification','emissions abatement'
+    ];
+    return airMechanisms.some(term => name.includes(term));
+  }
+  if (/employee training completion|training completion|training participation/i.test(p)) {
+    const trainingMechanisms = [
+      'learning management system','mandatory training program','manager coaching',
+      'microlearning','skills training','training incentives','training completion incentives',
+      'learner coaching','flexible learning delivery','employer linked training',
+      'recognition of prior learning','structured on-the-job training'
+    ];
+    return trainingMechanisms.some(term => name.includes(term));
+  }
+
   const recallPack = DISCOVERY_RECALL_PACKS.find(pack => pack.workspace === workspace && pack.match.test(p));
   if (recallPack) {
     const recallHit = recallPack.terms.some(term => name.includes(String(term).toLowerCase()) || text.includes(String(term).toLowerCase()));
@@ -1785,28 +1810,6 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   }
 
   const rules = [
-    {
-      // Air pollution is medium-specific: marine pollution and water treatment
-      // are not evidence of interventions that reduce ambient air pollution.
-      // Require a mechanism that directly controls or replaces emitting sources.
-      match: /air pollution|air quality/,
-      terms: [
-        'low emission zone','low-emission zone','clean air zone','clean-air zone',
-        'vehicle emission standard','vehicle emissions standard','vehicle emissions control',
-        'road transport emissions reduction','traffic emissions reduction',
-        'industrial emission control','industrial emissions control','industrial emissions reduction',
-        'industrial stack emissions control','diesel particulate filter retrofit',
-        'electric bus transition','zero-emission bus fleet','bus fleet electrification',
-        'clean heating retrofit','household clean heating','solid fuel replacement',
-        'building electrification','emissions abatement'
-      ]
-    },
-    {
-      // Employee training completion is distinct from hiring or job placement.
-      // Require a training-delivery, coaching, or completion-support mechanism.
-      match: /employee training completion|training completion|training participation/,
-      terms: ['learning management system','mandatory training program','manager coaching','microlearning','skills training','training incentives','training completion incentives','learner coaching','flexible learning delivery','employer linked training','recognition of prior learning','structured on-the-job training']
-    },
     {
       match: /hiring success|improve hiring|recruitment outcomes|recruitment success|hiring effectiveness/,
       terms: ['structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','unconscious bias in cv screening','work sample assessment','job-related assessment','inclusive recruitment','recruitment process redesign','standardized interviews','structured interviews','validated selection methods']
