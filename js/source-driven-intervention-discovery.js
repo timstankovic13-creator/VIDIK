@@ -430,12 +430,12 @@ const WORKSPACE_TAXONOMIES = Object.freeze({
     employment: ['job placement','career pathway','job training','skills training','apprenticeship','reskilling','redeployment','worker transition','displacement support','wage subsidy'],
     governance: ['permit modernization','one stop permitting','one-stop permitting','one-stop shop permitting','digital permitting','online permitting','permit streamlining','permit reform','permit process redesign','permit review modernization','construction permit streamlining','inspection reform','zoning reform','development standards reform','infrastructure sequencing','development incentives','development fees deferral','public land strategy','public land disposition','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
     publicService: ['library service redesign','extended library hours','mobile library','self service library','queue management','appointment scheduling','service capacity expansion','digital inclusion program','broadband subsidy','internet subsidy','device lending','device grant','public wi-fi','public wifi','community technology centre','digital literacy training','computer access'],
-    environment: ['noise mitigation','noise barrier','quiet pavement','water treatment','water quality monitoring','source water protection','air pollution control','waste reduction'],
+    environment: ['low emission zone','low-emission zone','clean air zone','clean-air zone','vehicle emissions control','industrial emissions control','road transport emissions reduction','traffic emissions reduction','diesel particulate filter retrofit','bus fleet electrification','clean heating retrofit','solid fuel replacement','emissions abatement','noise mitigation','noise barrier','quiet pavement','water treatment','water quality monitoring','source water protection','air pollution control','waste reduction'],
     emergencyResponse: ['emergency response coordination','incident command','business continuity response','disaster response planning'],
     digitalAccess: ['digital inclusion','digital inclusion program','digital inclusion programme','broadband subsidy','broadband voucher','broadband voucher scheme','internet access support','digital lifeline fund','device lending','device grant','public wi-fi','public wifi','digital literacy training','community technology centre','computer access program']
   },
   business: {
-    employment: ['retention program','career pathway','manager training','flexible scheduling','employee assistance','skills training','internal mobility','frontline employee retention','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','adult skills completion','skills programme completion','adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
+    employment: ['learning management system','mandatory training program','manager coaching','microlearning','skills training','training incentives','training completion incentives','learner coaching','flexible learning delivery','employer linked training','recognition of prior learning','retention program','career pathway','manager training','flexible scheduling','employee assistance','internal mobility','frontline employee retention','predictable scheduling','retention incentives','employee voice program','workforce wellbeing','adult skills completion','skills programme completion','adult learner persistence','modular skills training'],
     economic: ['customer retention program','loyalty program','pricing intervention','price stabilization support','working capital support','supplier diversification','inventory buffer','small business grant','small business loan','small business financing','business continuity support','business retention program','business advisory service','low emission delivery fleet','electric delivery vehicles','route consolidation','load optimization','last mile delivery redesign','freight modal shift','carrier emissions procurement','delivery emissions','transport emissions','logistics emissions','freight emissions'],
     infrastructure: ['preventive maintenance','asset management','capacity expansion','redundancy','route optimization','warehouse automation','emergency response coordination','incident command','business continuity response','cold chain monitoring','temperature controlled storage','first in first out inventory','demand forecasting perishables','dynamic replenishment','food redistribution','shelf life tracking','warehouse process redesign','food distribution','food spoilage','perishable goods'],
     safety: ['safety training','engineering control','near miss program','ergonomic assessment','safety incentive'],
@@ -532,6 +532,10 @@ function businessProblemProfile(problem) {
     { match: /frontline.*(retention|turnover)|retention.*frontline|retain.*frontline|employee retention|staff retention|retention.*employees/,
       searchTerms: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing'],
       classes: ['frontline employee retention','career pathways','predictable scheduling','supervisor coaching','retention incentives','employee voice program','workforce wellbeing','internal mobility']
+    },
+    { match: /employee training completion|training completion|training participation/,
+      searchTerms: ['learning management system','mandatory training program','manager coaching','microlearning','skills training','training incentives','training completion incentives','learner coaching','flexible learning delivery','employer linked training','recognition of prior learning'],
+      classes: ['learning management system','mandatory training program','manager coaching','microlearning','skills training','training incentives','training completion incentives','learner coaching','flexible learning delivery','employer linked training','recognition of prior learning']
     },
     { match: /adult skills.*completion|completion.*adult skills|adult.*training completion|skills programme completion|skills program completion|completion rates.*skills/,
       searchTerms: ['adult learner persistence','modular skills training','learner coaching','flexible learning delivery','training completion incentives','employer linked training','recognition of prior learning'],
@@ -1796,6 +1800,12 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
         'clean heating retrofit','household clean heating','solid fuel replacement',
         'building electrification','emissions abatement'
       ]
+    },
+    {
+      // Employee training completion is distinct from hiring or job placement.
+      // Require a training-delivery, coaching, or completion-support mechanism.
+      match: /employee training completion|training completion|training participation/,
+      terms: ['learning management system','mandatory training program','manager coaching','microlearning','skills training','training incentives','training completion incentives','learner coaching','flexible learning delivery','employer linked training','recognition of prior learning','structured on-the-job training']
     },
     {
       match: /hiring success|improve hiring|recruitment outcomes|recruitment success|hiring effectiveness/,
