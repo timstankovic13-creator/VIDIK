@@ -53,6 +53,7 @@ function isRetryableEvidenceError(error) {
 async function retrieveEvidenceWithRetry(source, {
   retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS,
   retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS,
+  retryOnRateLimit = true,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   ...retrieveOptions
 } = {}) {
@@ -88,7 +89,7 @@ async function retrieveEvidenceWithRetry(source, {
       attemptErrors.push({ reason: String(error?.message || 'unknown-error'), status: Number.isFinite(error?.status) ? error.status : null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
       if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
       const cooldownActive = String(error?.message || '') === 'provider-cooldown-active';
-      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (cooldownActive && providerCooldownRetries >= 1)) {
+      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (!retryOnRateLimit && Number(error?.status || String(error?.message || '').match(/^upstream-http:(\\d{3})$/)?.[1] || 0) === 429) || (cooldownActive && providerCooldownRetries >= 1)) {
         error.providerRetryCount = attempt;
         error.providerAttemptDurationsMs = [...attemptDurationsMs];
         error.providerAttemptErrors = [...attemptErrors];
@@ -661,7 +662,7 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
         const retrievalSource = { ...source, url };
-        const retrievalOptions = { fetchImpl, now, retryAttempts: source.sourceId === 'crossref-works' ? 0 : retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
+        const retrievalOptions = { fetchImpl, now, retryAttempts, retryOnRateLimit: source.sourceId !== 'crossref-works', retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
         const snapshot = source.sourceId === 'civic-experiment-registry'
           ? await retrieveCivicExperimentRegistrySnapshot(retrievalSource, retrievalOptions)
           : await retrieveEvidenceWithRetry(retrievalSource, retrievalOptions);
