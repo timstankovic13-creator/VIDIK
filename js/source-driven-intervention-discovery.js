@@ -26,6 +26,10 @@ const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 120;
 // Reserve enough of the 120-query run budget for two queries in each of the 50-case battery.
 // Optional third queries previously let early cases consume the shared budget before later cases ran.
 const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 2;
+// Interactive single-decision discovery has no batch fairness constraint; retain the
+// provider's three-query retry/recovery lane. The 60-case battery injects a shared
+// two-per-case budget so early cases cannot consume later cases' reserved capacity.
+const DEFAULT_CROSSREF_SINGLE_CASE_QUERY_BUDGET = 3;
 const CROSSREF_QUERY_CACHES = new WeakMap();
 const OPENALEX_BUDGET_COOLDOWNS = new WeakMap();
 const OPENALEX_GUARDED_FETCHES = new WeakMap();
@@ -1491,10 +1495,12 @@ function extractConcreteInterventionFromDescription(problem, workspace, descript
   return [...new Set(extracted)].slice(0, 4);
 }
 function classifyCkanRecord(row) { const title = normalizeText(row?.title || row?.name); if (NON_INTERVENTION_ARTIFACT_PATTERNS.some(pattern => pattern.test(title))) return { accepted: false, reason: 'non-intervention-artifact-pattern', positiveSignals: [], negativeSignals: [], families: [] }; const notes = normalizeText([row?.notes, row?.description].filter(Boolean).join(' ')); const tags = Array.isArray(row?.tags) ? row.tags.map(tag => normalizeText(tag?.display_name || tag?.name)).filter(Boolean).slice(0, 12) : []; const text = `${title} ${notes} ${tags.join(' ')}`.toLowerCase(); const negative = NON_INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); const positive = INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); const strongPositive = STRONG_INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); if (!title) return { accepted: false, reason: 'missing-title', positiveSignals: [], negativeSignals: [], families: [] }; if (negative.length > 0 && strongPositive.length === 0) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: [], negativeSignals: negative, families: [] }; if (negative.length > 0 && /\b(report|dataset|census|budget|statistics|indicator|dashboard|survey|profile|information|records?)\b/i.test(title)) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: positive, negativeSignals: negative, families: [] }; if (/\b(data|statistics|report|dashboard|information|records?)\b/i.test(title) && !/\b(program|programme|service|initiative|intervention|project|pilot)\b/i.test(title)) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: positive, negativeSignals: negative, families: [] }; const actionablePositive = strongPositive.filter(term => !GENERIC_ACTION_TERMS.has(term)); if (positive.length === 0 || actionablePositive.length === 0 || !isActionableInterventionTitle(title)) return { accepted: false, reason: 'insufficient-intervention-signal', positiveSignals: [], negativeSignals: negative, families: [] }; return { accepted: true, reason: 'intervention-signal', positiveSignals: positive, negativeSignals: negative, families: inferInterventionFamily(text) }; }
+const EXTRACTION_DIAGNOSTICS_SCHEMA_VERSION = 'vidik.extraction-diagnostics.v2';
+const MAX_REJECTED_RECORD_SAMPLES_PER_QUERY = 8;
 function createExtractionDiagnostics() {
-  return { recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {} };
+  return { schemaVersion: EXTRACTION_DIAGNOSTICS_SCHEMA_VERSION, recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {}, rejectedRecordSamples: [] };
 }
-function recordExtractionDiagnostics(diagnostics, extracted, reason) {
+function recordExtractionDiagnostics(diagnostics, extracted, reason, rejectedRecord = null) {
   if (!diagnostics) return;
   diagnostics.recordsSeen += 1;
   diagnostics.candidatesExtracted += extracted.length;
@@ -1502,6 +1508,16 @@ function recordExtractionDiagnostics(diagnostics, extracted, reason) {
   else {
     const key = reason || 'no-actionable-intervention-extracted';
     diagnostics.rejectionReasons[key] = (diagnostics.rejectionReasons[key] || 0) + 1;
+    if (rejectedRecord && diagnostics.rejectedRecordSamples.length < MAX_REJECTED_RECORD_SAMPLES_PER_QUERY) {
+      diagnostics.rejectedRecordSamples.push({
+        sourceRecordId: rejectedRecord.id == null ? null : String(rejectedRecord.id).slice(0, 180),
+        title: normalizeText(rejectedRecord.title || rejectedRecord.name).slice(0, 240),
+        descriptionExcerpt: normalizeText([rejectedRecord.notes, rejectedRecord.description].filter(Boolean).join(' ')).slice(0, 700),
+        rejectionStage: 'catalogue-intervention-extraction',
+        rejectionReason: key,
+        adapterVersion: EXTRACTION_DIAGNOSTICS_SCHEMA_VERSION
+      });
+    }
   }
 }
 
@@ -1601,7 +1617,7 @@ function extractGovUkInterventionLeads(payload, source, problem, workspace = 'mu
   return results.flatMap((row, index) => {
     const title = normalizeText(row?.title), description = normalizeText(row?.description);
     if (workspace !== 'research' && /\bresearch (grant|grants|funding|project|study)\b/i.test(title)) {
-      recordExtractionDiagnostics(diagnostics, [], 'research-grant-excluded');
+      recordExtractionDiagnostics(diagnostics, [], 'research-grant-excluded', row);
       return [];
     }
     if (!title) {
@@ -1621,6 +1637,71 @@ function extractGovUkInterventionLeads(payload, source, problem, workspace = 'mu
       return { id: `source:${source.sourceId}:${row?.link || index + 1}:${extractedIndex}`, name, canonicalName, interventionFamily: inferInterventionFamily(name + ' ' + description), problemTags: [String(problem).toLowerCase()], domains: [source.domain], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `${title} ${description}`.trim(), evidenceStatus: 'potential', discovery: { source: source.sourceId, sourceType: 'government-program-search', jurisdiction: source.jurisdiction, leadOnly: true, effectsImported: false, discoveryOnly: true, externalId: row?.link || null, classification: { basis: titleActionable ? 'official-government-search-result' : 'description-extracted-intervention', format: row?.format || null }, provenance: [{ sourceId: source.sourceId, sourceType: 'government-program-search', jurisdiction: source.jurisdiction, evidenceStatus: 'potential', externalId: row?.link || null }] } };
     }).filter(Boolean);
     recordExtractionDiagnostics(diagnostics, extracted, recordLike ? 'record-like-title-without-executable-intervention' : 'no-actionable-title-or-description-signal');
+    return extracted;
+  });
+}
+function buildCrimeSolutionsSearchUrl(source, query, { rows = 100 } = {}) {
+  if (!source || source.sourceId !== 'crimesolutions-programs') throw new Error('unsupported-crimesolutions-source');
+  if (!String(query || '').trim()) throw new Error('source-driven-query-required');
+  if (!Number.isInteger(rows) || rows < 1 || rows > 1000) throw new Error('source-driven-page-size-invalid');
+  const url = new URL(source.url);
+  url.searchParams.set('$q', String(query).trim());
+  url.searchParams.set('$limit', String(rows));
+  return url.toString();
+}
+function extractCrimeSolutionsInterventionLeads(payload, source, problem, diagnostics = null) {
+  const rows = Array.isArray(payload) ? payload : (Array.isArray(payload?.results) ? payload.results : []);
+  return rows.flatMap((row, index) => {
+    const name = normalizeText(row?.title || row?.program_name || row?.practice_name || row?.name || row?.program || row?.practice);
+    const description = normalizeText(row?.summary || row?.description || row?.program_description || row?.practice_description || row?.abstract);
+    if (!name) {
+      recordExtractionDiagnostics(diagnostics, [], 'missing-title', {
+        id: row?.id || row?.program_id || row?.practice_id,
+        title: '',
+        description: JSON.stringify(row).slice(0, 700)
+      });
+      return [];
+    }
+    const topics = [row?.topics, row?.topic, row?.outcomes, row?.target_population, row?.setting]
+      .flatMap(value => Array.isArray(value) ? value : (value == null ? [] : [value]))
+      .map(value => normalizeText(typeof value === 'object' ? (value.name || value.label || value.value || '') : value))
+      .filter(Boolean).slice(0, 20);
+    const profileUrl = row?.profile_url || row?.program_url || row?.practice_url || row?.url || row?.link || null;
+    const externalId = row?.id || row?.program_id || row?.practice_id || profileUrl || name;
+    const lead = {
+      id: `source:${source.sourceId}:${String(externalId)}`,
+      name,
+      canonicalName: normalizeInterventionName(name),
+      interventionFamily: inferInterventionFamily(name + ' ' + description + ' ' + topics.join(' ')),
+      problemTags: [String(problem || '').toLowerCase(), ...topics].filter(Boolean).slice(0, 21),
+      domains: [source.domain || 'intervention-universe'],
+      requiredEvidence: ['causal', 'implementation', 'cost', 'equity'],
+      discoveryText: [name, description, topics.join(' ')].filter(Boolean).join(' ').slice(0, 4000),
+      evidenceStatus: 'potential',
+      discovery: {
+        source: source.sourceId,
+        sourceType: 'curated-intervention-registry',
+        sourceRole: 'intervention-programme-lead',
+        jurisdiction: source.jurisdiction || 'US',
+        leadOnly: true,
+        effectsImported: false,
+        discoveryOnly: true,
+        externalId: profileUrl,
+        sourceRecordId: String(externalId),
+        sourceProvidedRating: row?.evidence_rating || row?.rating || row?.outcome_rating || null,
+        sourceProvidedRatingIsNotVidikScore: true,
+        topics,
+        provenance: [{
+          sourceId: source.sourceId,
+          sourceType: 'curated-intervention-registry',
+          jurisdiction: source.jurisdiction || 'US',
+          evidenceStatus: 'potential',
+          externalId: profileUrl
+        }]
+      }
+    };
+    const extracted = lead.canonicalName ? [lead] : [];
+    recordExtractionDiagnostics(diagnostics, extracted, 'invalid-programme-name', row);
     return extracted;
   });
 }
@@ -1649,7 +1730,7 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
       return { id: `source:${source.sourceId}:${id}:${extractedIndex}`, name: item.name, canonicalName, interventionFamily: item.family, problemTags: [String(problem).toLowerCase(), ...tags].filter(Boolean).slice(0, 13), domains: [source.domain], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `${title} ${notes} ${tags.join(' ')}`.trim(), evidenceStatus: 'potential', discovery: { source: source.sourceId, sourceType: 'intervention-library', jurisdiction: source.jurisdiction, leadOnly: true, effectsImported: false, discoveryOnly: true, datasetId: row.id || row.name || null, externalId: row.url || row.link || null, classification: { basis: item.basis, positiveSignals: classification.positiveSignals, negativeSignals: classification.negativeSignals, families: item.family }, provenance: [{ sourceId: source.sourceId, sourceType: 'intervention-library', jurisdiction: source.jurisdiction, evidenceStatus: 'potential' }] } };
     }).filter(Boolean);
     const reason = !title ? 'missing-title' : (!classification.accepted ? classification.reason : (recordLike ? 'record-like-title-without-executable-intervention' : 'no-actionable-title-or-description-signal'));
-    recordExtractionDiagnostics(diagnostics, extracted, reason);
+    recordExtractionDiagnostics(diagnostics, extracted, reason, row);
     return extracted;
   });
 }
@@ -2471,11 +2552,11 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   if (openAlexCooldown && openAlexCooldown.until <= Date.now()) OPENALEX_BUDGET_COOLDOWNS.delete(fetchImpl);
   let openAlexBudgetExhausted = Boolean(openAlexCooldown && openAlexCooldown.until > Date.now());
   const acquisitionCaseKey = caseKey || [workspace, jurisdiction || 'unspecified', problem].join('|');
-  // Single-decision production calls still receive a hard Crossref cap. Batch
-  // evaluators may inject one shared budget to enforce a run-wide ceiling.
+  // Single-decision calls retain the three-query provider recovery contract.
+  // Batch evaluators inject a shared two-per-case budget plus a run-wide ceiling.
   const effectiveAcquisitionBudget = acquisitionBudget || createDiscoveryAcquisitionBudget({
-    maxQueriesPerRun: DEFAULT_CROSSREF_CASE_QUERY_BUDGET,
-    maxQueriesPerCase: DEFAULT_CROSSREF_CASE_QUERY_BUDGET
+    maxQueriesPerRun: DEFAULT_CROSSREF_SINGLE_CASE_QUERY_BUDGET,
+    maxQueriesPerCase: DEFAULT_CROSSREF_SINGLE_CASE_QUERY_BUDGET
   });
   // Acquire independent sources concurrently; each source keeps its own sequential query order and provider slot pacing.
   await Promise.all(selected.map(async source => {
@@ -2916,4 +2997,4 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   }, new Map()).values()].map(group => ({ ...group, sourceIds: [...new Set(group.sourceIds)].sort() }));
   return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,providerLoad,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { guardOpenAlexBudgetFetch, markOpenAlexBudgetExhausted, createDiscoveryAcquisitionBudget, DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, DEFAULT_CROSSREF_CASE_QUERY_BUDGET, crossrefQueryCacheKey, sourceQueryPlanFor, sourceQueryLimitFor, literatureQueryLimitFor, DEFAULT_CATALOGUE_QUERY_LIMIT, DEFAULT_LITERATURE_QUERY_LIMITS, businessProblemProfile, isHealthLiteratureProblem, buildHealthLiteratureFallbackQueries, isOpenAlexBudgetExhaustion, classifyDiscoveryQuery, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, problemRecoverySearchTerms, PROBLEM_RECOVERY_SEARCH_RULES, retrieveCrossrefWithReuse, CROSSREF_QUERY_CACHE_TTL_MS, missingFamilySearchQueries, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, DISCOVERY_MIN_QUERY_ATTEMPTS, DISCOVERY_MIN_QUERY_LAYERS, discoveryBreadthSatisfied, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, selectLiteratureFallbackSources, shouldRunLiteratureFallback, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };
+module.exports = { buildCrimeSolutionsSearchUrl, extractCrimeSolutionsInterventionLeads, guardOpenAlexBudgetFetch, markOpenAlexBudgetExhausted, createDiscoveryAcquisitionBudget, DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, DEFAULT_CROSSREF_CASE_QUERY_BUDGET, DEFAULT_CROSSREF_SINGLE_CASE_QUERY_BUDGET, crossrefQueryCacheKey, sourceQueryPlanFor, sourceQueryLimitFor, literatureQueryLimitFor, DEFAULT_CATALOGUE_QUERY_LIMIT, DEFAULT_LITERATURE_QUERY_LIMITS, businessProblemProfile, isHealthLiteratureProblem, buildHealthLiteratureFallbackQueries, isOpenAlexBudgetExhaustion, classifyDiscoveryQuery, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, problemRecoverySearchTerms, PROBLEM_RECOVERY_SEARCH_RULES, retrieveCrossrefWithReuse, CROSSREF_QUERY_CACHE_TTL_MS, missingFamilySearchQueries, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, DISCOVERY_MIN_QUERY_ATTEMPTS, DISCOVERY_MIN_QUERY_LAYERS, discoveryBreadthSatisfied, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, selectLiteratureFallbackSources, shouldRunLiteratureFallback, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };

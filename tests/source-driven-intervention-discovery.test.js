@@ -196,6 +196,8 @@ test('provider query budgets preserve discovery-lane breadth without exhausting 
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 3,
     'serialized metadata-only Crossref is restricted to one final fallback query per case');
   assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 2);
+  assert.equal(mod.DEFAULT_CROSSREF_SINGLE_CASE_QUERY_BUDGET, 3,
+    'single-decision discovery must preserve the three-query provider recovery contract');
   assert.equal(mod.DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, 120);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'pubmed-eutils' }), 4);
 });
@@ -1085,6 +1087,38 @@ test('CKAN discovery creates potential leads with provenance and no imported eff
   assert.equal(result.sourceSearches[0].status, 'candidates-found');
 });
 
+test('CrimeSolutions adapter preserves curated programme leads without promoting ratings into VIDIK scores', () => {
+  const { buildCrimeSolutionsSearchUrl, extractCrimeSolutionsInterventionLeads } = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'crimesolutions-programs',
+    provider: 'US DOJ National Institute of Justice CrimeSolutions',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    url: 'https://data.ojp.usdoj.gov/resource/6h3w-ci9p.json'
+  };
+  const url = new URL(buildCrimeSolutionsSearchUrl(source, 'community violence intervention', { rows: 25 }));
+  assert.equal(url.searchParams.get('$q'), 'community violence intervention');
+  assert.equal(url.searchParams.get('$limit'), '25');
+  const diagnostics = { recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {}, rejectedRecordSamples: [] };
+  const leads = extractCrimeSolutionsInterventionLeads([{
+    id: 'program-123',
+    program_name: 'Community Violence Intervention Program',
+    description: 'A focused community-based violence prevention and interruption model.',
+    topics: ['Violent Crime', 'Community Safety'],
+    outcome_rating: 'Promising',
+    profile_url: 'https://crimesolutions.ojp.gov/example-program'
+  }], source, 'reduce violent crime', diagnostics);
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].name, 'Community Violence Intervention Program');
+  assert.equal(leads[0].evidenceStatus, 'potential');
+  assert.equal(leads[0].discovery.sourceType, 'curated-intervention-registry');
+  assert.equal(leads[0].discovery.sourceProvidedRating, 'Promising');
+  assert.equal(leads[0].discovery.sourceProvidedRatingIsNotVidikScore, true);
+  assert.equal(leads[0].discovery.effectsImported, false);
+  assert.equal(leads[0].discovery.provenance[0].sourceId, source.sourceId);
+  assert.equal(diagnostics.candidatesExtracted, 1);
+});
+
 test('source diagnostics distinguish empty retrieval from records rejected during extraction', async () => {
   const result = await discoverSourceDrivenInterventions({
     problem: 'food insecurity',
@@ -1101,6 +1135,15 @@ test('source diagnostics distinguish empty retrieval from records rejected durin
   assert.equal(search.extractionRejectedRecords, 1);
   assert.equal(search.queriesWithRecordsButNoCandidates, 1);
   assert.equal(search.rejectedByRelevance, 0);
+  const attempt = search.attempts.find(item => item.extractionDiagnostics?.rejectedRecordSamples?.length);
+  assert.ok(attempt, 'rejected catalogue record must be retained for diagnosis');
+  const sample = attempt.extractionDiagnostics.rejectedRecordSamples[0];
+  assert.equal(sample.sourceRecordId, 'food-report-1');
+  assert.equal(sample.title, 'Food insecurity statistics dataset');
+  assert.match(sample.descriptionExcerpt, /Annual measurements and reporting/);
+  assert.equal(sample.rejectionStage, 'catalogue-intervention-extraction');
+  assert.equal(sample.rejectionReason, 'non-intervention-artifact-pattern');
+  assert.equal(sample.adapterVersion, 'vidik.extraction-diagnostics.v2');
 });
 
 test('source-driven discovery is wired into decision execution and remains evidence-gated', async () => {
