@@ -2092,6 +2092,8 @@ test('air-pollution relevance rejects marine and water-treatment false positives
   assert.equal(isActionableInterventionTitle('Drive in a clean air zone'), false,
     'informational driving guidance is not an intervention');
   assert.equal(isActionableInterventionTitle('Clean Air Zones'), true);
+  assert.equal(isActionableInterventionTitle('Clean Air Zone Boundary'), false,
+    'geospatial boundary layers are data artifacts, not interventions');
 });
 
 
