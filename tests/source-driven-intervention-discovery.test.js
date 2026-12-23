@@ -195,6 +195,10 @@ test('provider query budgets preserve discovery-lane breadth without exhausting 
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'openalex-works' }), 8);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 8);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'pubmed-eutils' }), 4);
+  assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 4,
+    'single-flight Crossref must be bounded to four requests per problem case');
+  assert.equal(mod.DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, 240,
+    'the 60-case batch must have a hard Crossref request ceiling of 240');
 });
 
 test('source discovery does not stop at five candidates until it has sampled multiple query lanes', () => {
