@@ -128,6 +128,11 @@ async function main() {
     if (result.evidenceComplete) totals.evidenceCompleteCases += 1;
     totals.independentStudyRecords += result.evidenceSufficiency.independentSourceCount;
 
+    const civicRegistrySearches = result.sourceSearches.filter(search => search.sourceId === 'civic-experiment-registry');
+    const civicRegistryLeads = result.evidenceLeads.filter(lead => lead.sourceId === 'civic-experiment-registry');
+    const civicRegistryMatchedLeads = civicRegistryLeads.filter(lead =>
+      ['candidate-match', 'verified'].includes(lead.relevanceStatus)
+    );
     console.log('VIDIK_EVIDENCE_SAMPLE_CASE ' + JSON.stringify({
       id: sample.id,
       problem: sample.problem,
@@ -139,6 +144,16 @@ async function main() {
         failureReason: search.failureReason || null,
         providerReason: search.providerReason || null
       })),
+      civicExperimentRegistry: {
+        searches: civicRegistrySearches.map(search => ({
+          status: search.status,
+          candidatesReturned: search.candidatesReturned || 0,
+          failureReason: search.failureReason || null
+        })),
+        matchedLeadCount: civicRegistryMatchedLeads.length,
+        leadIds: civicRegistryMatchedLeads.map(lead => lead.provenance?.externalId).filter(Boolean),
+        independentFamilyCredit: false
+      },
       evidenceLeadCount: result.evidenceLeads.length,
       primaryCandidateMatchedLeadCount: primaryLeads.length,
       independentStudyCount: result.evidenceSufficiency.independentSourceCount,
