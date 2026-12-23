@@ -355,6 +355,10 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   else process.env.SEMANTIC_SCHOLAR_API_KEY = previousSemanticScholarKey;
 
   const previousOpenAireAuthToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireAuthClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireAuthClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   let openAireHeaders;
   await Acquisition.retrieve({
@@ -371,6 +375,10 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(openAireHeaders.authorization, 'Bearer test-openaire-service-token');
   if (previousOpenAireAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireAuthToken;
+  if (previousOpenAireAuthClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousOpenAireAuthClientId;
+  if (previousOpenAireAuthClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireAuthClientSecret;
 
   const previousOpenAireClientIdForOAuth = process.env.OPENAIRE_CLIENT_ID;
   const previousOpenAireClientSecretForOAuth = process.env.OPENAIRE_CLIENT_SECRET;
