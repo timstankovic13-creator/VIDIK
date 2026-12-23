@@ -1317,6 +1317,61 @@ function buildOpenAireInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
   return url.toString();
 }
+function buildGdeltInterventionSearchUrl(source, query, { rows = 25, timespan = '3m' } = {}) {
+  if (!source || source.sourceId !== 'gdelt-doc-search') throw new Error('unsupported-gdelt-intervention-source');
+  if (!String(query || '').trim()) throw new Error('source-driven-query-required');
+  if (!Number.isInteger(rows) || rows < 1 || rows > 75) throw new Error('source-driven-page-size-invalid');
+  if (!/^(?:\d+)(?:h|d|w|m)$/.test(String(timespan))) throw new Error('gdelt-timespan-invalid');
+  const url = new URL(source.url);
+  url.searchParams.set('query', String(query).trim());
+  url.searchParams.set('mode', 'ArtList');
+  url.searchParams.set('format', 'json');
+  url.searchParams.set('maxrecords', String(rows));
+  url.searchParams.set('timespan', timespan);
+  url.searchParams.set('sort', 'HybridRel');
+  return url.toString();
+}
+function normalizeGdeltNewsPayload(payload) {
+  const rows = Array.isArray(payload?.articles) ? payload.articles : [];
+  return { results: rows.map(row => ({
+    id: row?.url || null,
+    display_name: row?.title || '',
+    abstract_text: '',
+    source_url: row?.url || null,
+    source_domain: row?.domain || null,
+    source_language: row?.language || null,
+    source_country: row?.sourcecountry || null,
+    seen_date: row?.seendate || null
+  })).filter(row => row.display_name) };
+}
+function extractGdeltInterventionLeads(payload, source, problem, workspace = 'municipal', query = '') {
+  if (!source || source.sourceId !== 'gdelt-doc-search') throw new Error('unsupported-gdelt-intervention-source');
+  const normalized = normalizeGdeltNewsPayload(payload);
+  const leads = extractOpenAlexInterventionLeads(normalized, source, problem, workspace, query);
+  return leads.map(lead => {
+    const row = normalized.results.find(item => item.id && item.id === lead.discovery?.externalId);
+    let articleUrl = null;
+    try {
+      const parsed = new URL(String(row?.source_url || ''));
+      if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) articleUrl = parsed.toString();
+    } catch (_) {}
+    const referenceUrls = articleUrl ? [{ label: 'GDELT-indexed news article', url: articleUrl }] : [];
+    lead.discovery.sourceType = 'public-web-news-discovery';
+    lead.discovery.referenceUrls = referenceUrls;
+    lead.discovery.articleMetadata = row ? {
+      domain: row.source_domain,
+      language: row.source_language,
+      sourceCountry: row.source_country,
+      seenDate: row.seen_date
+    } : null;
+    lead.discovery.extraction = 'controlled-intervention-term-from-news-title';
+    for (const provenance of lead.discovery.provenance || []) {
+      provenance.sourceType = 'public-web-news-discovery';
+      if (articleUrl) provenance.referenceUrl = articleUrl;
+    }
+    return lead;
+  });
+}
 function buildEuropePmcInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'europe-pmc') throw new Error('unsupported-europe-pmc-intervention-source');
   const url = new URL(source.url);
