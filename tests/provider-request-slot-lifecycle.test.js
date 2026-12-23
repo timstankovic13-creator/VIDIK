@@ -53,6 +53,25 @@ test('aborted queued provider request is traced and does not block the next requ
   assert.equal(events.filter(e => e.type === 'released').length, 2);
 });
 
+test('provider cooldown drains queued requests immediately without blocking other hosts', async () => {
+  const events = [];
+  const slot = createProviderRequestSlot({ intervalMs: 0, onEvent: event => events.push(event) });
+  const url = 'https://rate-limited.example/items';
+  const releaseActive = await slot({ sourceId: 'crossref-active' }, url);
+  const queuedController = new AbortController();
+  const queued = slot({ sourceId: 'crossref-queued' }, url, queuedController.signal);
+  const otherHost = slot({ sourceId: 'independent-provider' }, 'https://independent.example/items');
+  const cooldownError = Object.assign(new Error('upstream-http:429'), { status: 429, retryAfterMs: 60000 });
+  assert.equal(slot.cancelQueued('rate-limited.example', cooldownError), 1);
+  await assert.rejects(queued, /upstream-http:429/);
+  releaseActive();
+  const releaseOther = await otherHost;
+  releaseOther();
+  assert.equal(events.filter(event => event.type === 'aborted' && event.providerCooldown).length, 1);
+  assert.equal(events.filter(event => event.type === 'acquired' && event.host === 'rate-limited.example').length, 1);
+  assert.equal(events.filter(event => event.type === 'acquired' && event.host === 'independent.example').length, 1);
+});
+
 test('provider queues are isolated by host and overlap policy is explicit', async () => {
   const events = [];
   const slot = createProviderRequestSlot({
