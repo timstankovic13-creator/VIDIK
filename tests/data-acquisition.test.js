@@ -489,12 +489,20 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   delete process.env.OPENAIRE_API_TOKEN;
   let tokenEndpointCalls = 0;
   let oauthResourceHeaders;
+  const tokenEndpointUrls = [];
   const openAireOAuthFetch = async (url, options) => {
-    if (String(url).includes('/oidc/token')) {
+    const endpoint = String(url);
+    if (endpoint.includes('/token')) {
       tokenEndpointCalls += 1;
+      tokenEndpointUrls.push(endpoint);
       assert.strictEqual(options.method, 'POST');
       assert.strictEqual(options.body, 'grant_type=client_credentials');
       assert.match(options.headers.authorization, /^Basic /);
+      if (endpoint.includes('/oidc/token')) {
+        return { ok: false, status: 410, json: async () => ({ error: 'legacy endpoint retired' }) };
+      }
+      assert.ok(endpoint.includes('/auth/realms/openaire/protocol/openid-connect/token'),
+        '410 from legacy AAI must fall back to the Keycloak token endpoint');
       return { ok: true, status: 200, json: async () => ({ access_token: 'renewed-openaire-token', expires_in: 3600 }) };
     }
     oauthResourceHeaders = options.headers;
@@ -514,7 +522,11 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     fetchImpl: openAireOAuthFetch,
     providerRequestSlot: async () => () => {}
   });
-  assert.strictEqual(tokenEndpointCalls, 1, 'OpenAIRE service credentials must acquire and cache a reusable access token');
+  assert.strictEqual(tokenEndpointCalls, 2, 'OpenAIRE must retry the Keycloak token endpoint only after the legacy endpoint returns 410');
+  assert.deepStrictEqual(tokenEndpointUrls, [
+    'https://aai.openaire.eu/oidc/token',
+    'https://aai.openaire.eu/auth/realms/openaire/protocol/openid-connect/token'
+  ]);
   assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
   if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
   if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
