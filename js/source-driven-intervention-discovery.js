@@ -23,7 +23,9 @@ const CROSSREF_QUERY_CACHE_MAX_ENTRIES = 1024;
 const CROSSREF_QUERY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
 const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 120;
-const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 3;
+// Reserve enough of the 120-query run budget for two queries in each of the 50-case battery.
+// Optional third queries previously let early cases consume the shared budget before later cases ran.
+const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 2;
 const CROSSREF_QUERY_CACHES = new WeakMap();
 const OPENALEX_BUDGET_COOLDOWNS = new WeakMap();
 const OPENALEX_GUARDED_FETCHES = new WeakMap();
