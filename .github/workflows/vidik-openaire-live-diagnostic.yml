@@ -1,0 +1,34 @@
+name: VIDIK Live OpenAIRE Discovery Diagnostic
+on:
+  push:
+    branches:
+      - experiment/openaire-terminal-auth-failure-2026-12-23
+    paths:
+      - js/data-acquisition.js
+      - js/source-driven-intervention-discovery.js
+      - scripts/diagnose-employee-training-discovery.js
+      - .github/workflows/vidik-openaire-live-diagnostic.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vidik-openaire-live-diagnostic
+  cancel-in-progress: true
+jobs:
+  live-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run one live employee-training discovery diagnostic
+        timeout-minutes: 6
+        run: node scripts/diagnose-employee-training-discovery.js
