@@ -287,6 +287,10 @@ test('slow jurisdiction catalogues receive bounded provider-specific request tim
 
 test('source failure classification distinguishes terminal API failures from retryable transport failures', () => {
   const mod = require('../js/source-driven-intervention-discovery');
+  assert.deepEqual(mod.classifyDiscoveryFailure(new Error('openaire-auth-token-http:410')), { class: 'endpoint-gone', stage: 'authentication', terminal: true });
+  assert.deepEqual(mod.classifyDiscoveryFailure(new Error('openaire-auth-token-http:401')), { class: 'authentication', stage: 'authentication', terminal: true });
+  assert.deepEqual(mod.classifyDiscoveryFailure(new Error('openaire-auth-token-http:503')), { class: 'upstream-5xx', stage: 'authentication', terminal: false });
+  assert.deepEqual(mod.classifyDiscoveryFailure(new Error('openaire-auth-token-http:429')), { class: 'rate-limited', stage: 'authentication', terminal: false });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-http:404')), { class: 'upstream-4xx', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-http:503')), { class: 'upstream-5xx', stage: 'retrieval', terminal: false });
   const cooldown = new Error('upstream-http:429'); cooldown.status = 429; cooldown.retryAfterMs = 60000;
