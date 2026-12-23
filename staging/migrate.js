@@ -11,7 +11,8 @@ const MIGRATION_FILES = Object.freeze([
   '004_semantic_scholar_source.sql',
   '005_research_provider_licensing.sql',
   '006_au_dewr_apprenticeship_source.sql',
-  '007_campbell_review_source_runtime.sql'
+  '007_campbell_review_source_runtime.sql',
+  '008_experiment_society_civic_registry.sql'
 ]);
 
 function databaseConfigured() {
