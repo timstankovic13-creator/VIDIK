@@ -67,7 +67,7 @@ test('evidence search stops after first provider match and does not count Crossr
 });
 
 
-test('Crossref metadata discovery is capped at three targeted queries per candidate', async () => {
+test('Crossref metadata discovery is capped at one targeted query per candidate', async () => {
   const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' });
   const requested = [];
   const run = await EvidenceDriven.discoverCandidateEvidence({
@@ -84,8 +84,8 @@ test('Crossref metadata discovery is capped at three targeted queries per candid
       return response({ message: { items: [] } });
     }
   });
-  assert.equal(requested.length, 3, 'Crossref must not consume the general ten-query provider budget');
-  assert.equal(run.sourceSearches.length, 3);
+  assert.equal(requested.length, 1, 'Crossref metadata must not fan out or consume the general ten-query provider budget');
+  assert.equal(run.sourceSearches.length, 1);
   assert.equal(run.sourceSearches.every(item => item.sourceId === 'crossref-works'), true);
 });
 
