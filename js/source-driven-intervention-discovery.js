@@ -2451,7 +2451,7 @@ function sourceQueryPlanFor(source, queryPlan) {
   }
   return selected;
 }
-async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null}={}){
+async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null,onDiagnosticEvent=null}={}){
   fetchImpl = guardOpenAlexBudgetFetch(fetchImpl) || fetchImpl;
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter(source => supplied || source.sourceId !== 'openaire-graph' || process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED === 'true').filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
@@ -2467,6 +2467,8 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   });
   // Acquire independent sources concurrently; each source keeps its own sequential query order and provider slot pacing.
   await Promise.all(selected.map(async source => {
+    const sourceStartedAt = Date.now();
+    onDiagnosticEvent?.({ type: 'source-start', sourceId: source.sourceId, at: sourceStartedAt });
     const attempts=[],sourceCandidates=[];
     let consecutiveFailures = 0;
     let terminalFailure = false;
@@ -2475,7 +2477,10 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
       try{
+        const queryStartedAt = Date.now();
+        onDiagnosticEvent?.({ type: 'query-start', sourceId: source.sourceId, query, queryIndex: attempts.length + 1, at: queryStartedAt });
         const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DEWR_SOURCE_IDS.has(source.sourceId) ? await retrieve(source, { fetchImpl, now, ...retrievalOptions }) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : (FEMA_SOURCE_IDS.has(source.sourceId) ? await retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot, signal }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions }))); const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+        onDiagnosticEvent?.({ type: 'query-success', sourceId: source.sourceId, query, elapsedMs: Date.now() - queryStartedAt, status: snapshot.retrieval?.status ?? null });
         if (DEWR_SOURCE_IDS.has(source.sourceId)) {
           if (!['text/html', 'text/plain'].includes(payload.format)) throw new Error('dewr-programme-response-not-html');
           const extractionDiagnostics = createExtractionDiagnostics();
@@ -2510,6 +2515,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         consecutiveFailures = 0;
         if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE)&&discoveryBreadthSatisfied(attempts))break;
       }catch(error){
+        onDiagnosticEvent?.({ type: 'query-failure', sourceId: source.sourceId, query, elapsedMs: typeof queryStartedAt === 'number' ? Date.now() - queryStartedAt : null, message: String(error?.message || error), status: error?.status ?? null });
         if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
         const failure = classifyDiscoveryFailure(error);
         consecutiveFailures += 1;
@@ -2526,6 +2532,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
     const extractionRejectedRecords = attempts.reduce((sum, attempt) => sum + Object.values(attempt.extractionDiagnostics?.rejectionReasons || {}).reduce((count, value) => count + value, 0), 0);
     const rejectedByRelevance = attempts.reduce((sum, attempt) => sum + (attempt.rejectedByRelevance || 0), 0);
     const queriesWithRecordsButNoCandidates = attempts.filter(attempt => (attempt.recordsConsidered || 0) > 0 && (attempt.candidatesReturned || 0) === 0).length;
+    onDiagnosticEvent?.({ type: 'source-complete', sourceId: source.sourceId, elapsedMs: Date.now() - sourceStartedAt, queryCount: attempts.length, candidateCount: finalCandidates.length, failedQueryCount: failedAttempts });
     sourceSearches.push({sourceId:source.sourceId,sourceType:DEWR_SOURCE_IDS.has(source.sourceId)?'official-government-programme-page':'intervention-library',jurisdiction:source.jurisdiction,originalProblem:problem,recordsConsidered,extractedCandidates,extractionRejectedRecords,rejectedByRelevance,queriesWithRecordsButNoCandidates,queriesAttempted:attempts.length,queryBudget:sourceQueryPlan.length,availableQueryCount:queryPlan.length,failedQueryCount:failedAttempts,usableQueryCount:usableAttempts,skippedQueries:Math.max(skippedQueries,queryPlan.length-attempts.length),terminalFailure,failureRatio,routeExpansion,failureClasses,failureStages:Object.fromEntries([...new Set(attempts.filter(a=>a.status==='search-failed').map(a=>a.failureStage||'retrieval'))].map(stage=>[stage,attempts.filter(a=>a.status==='search-failed'&&a.failureStage===stage).length])),status:finalCandidates.length?(coverage.missingFamilies.length?'candidate-universe-expanded-incomplete':'candidates-found'):(attempts.length&&failedAttempts===attempts.length?'search-failed':'searched-empty'),candidatesReturned:attempts.reduce((sum,a)=>sum+a.candidatesReturned,0),licenseRejectedRecords:attempts.reduce((sum,a)=>sum+(a.licenseRejectedRecords||0),0),attempts,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies,failureReason:finalCandidates.length?null:(failedAttempts===attempts.length?attempts[attempts.length-1]?.failureReason||null:null)});
   }));
   sourceSearches.sort((a, b) => selected.findIndex(source => source.sourceId === a.sourceId) - selected.findIndex(source => source.sourceId === b.sourceId));
