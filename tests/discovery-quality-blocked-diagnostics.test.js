@@ -8,17 +8,16 @@ const {
   expectedInterventionFamilies
 } = require('../js/source-driven-intervention-discovery');
 
-const BLOCKED_CASES = [
-  ['business', 'US', 'reduce customer churn'],
-  ['business', 'UK', 'improve hiring success'],
-  ['business', 'CA', 'improve accessibility for customers with disabilities'],
-  ['research', 'UK', 'evaluate ways to reduce hospital waiting times'],
-  ['research', 'CA', 'study energy poverty interventions']
+const BASELINE_CONTROL_FAILURES = [
+  ['municipal', 'CA', 'reduce homelessness'],
+  ['municipal', 'CA', 'reduce residential energy burden'],
+  ['municipal', 'UK', 'reduce air pollution'],
+  ['enterprise', 'US', 'reduce cybersecurity incident risk']
 ];
 
-test('diagnose provider failures and coverage gaps for the five blocked baseline problems', async () => {
+test('diagnose provider failures and coverage gaps for the four exact baseline-control failures', async () => {
   const diagnostics = [];
-  for (const [workspace, jurisdiction, problem] of BLOCKED_CASES) {
+  for (const [workspace, jurisdiction, problem] of BASELINE_CONTROL_FAILURES) {
     const discovery = await discoverSourceDrivenInterventions({
       problem, jurisdiction, workspace, rows: 5
     });
