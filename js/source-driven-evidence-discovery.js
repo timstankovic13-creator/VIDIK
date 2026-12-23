@@ -23,6 +23,8 @@ const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
 const EVIDENCE_INDEPENDENT_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence']);
 const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['core-works', 'openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
+const CIVIC_EXPERIMENT_REGISTRY_CACHE_TTL_MS = 55 * 60 * 1000;
+const civicExperimentRegistrySnapshotCache = new WeakMap();
 
 // One candidate-matched lead is enough from each provider. Evidence sufficiency
 // depends on independent provider families, not multiple near-duplicate leads from
@@ -548,6 +550,20 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   const complete = usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
   return { sourceCount: sourceSearches.length, usableSourceCount: usable.length, failedSourceCount: failed.length, independentSourceCount, independentSourceFamilyCount, causalSourceCount, leadCount: uniqueLeads.length, requiredEvidence, evidenceComplete: complete, recommendationEligible: false, effectsImported: false, stoppingReason: sourceSearches.length === 0 ? 'no-evidence-searches' : failed.length === sourceSearches.length ? 'all-evidence-sources-failed' : uniqueLeads.length === 0 ? 'no-evidence-leads' : failed.length ? 'partial-evidence-source-failure' : independentSourceCount < 2 ? 'insufficient-independent-sources' : 'evidence-leads-acquired-not-validated' };
 }
+async function retrieveCivicExperimentRegistrySnapshot(source, options) {
+  const fetcher = options.fetchImpl || globalThis.fetch;
+  if (typeof fetcher !== 'function') throw new Error('fetch-unavailable');
+  const cached = civicExperimentRegistrySnapshotCache.get(fetcher);
+  if (cached && Date.now() - cached.cachedAt < CIVIC_EXPERIMENT_REGISTRY_CACHE_TTL_MS) {
+    return cached.snapshot;
+  }
+  const snapshot = await retrieveEvidenceWithRetry(source, options);
+  // The endpoint is a static, one-hour-CDN-cached registry. Reuse the exact
+  // retrieved bytes/provenance across candidate evaluations in this process;
+  // candidate relevance is still evaluated independently for every candidate.
+  civicExperimentRegistrySnapshotCache.set(fetcher, { cachedAt: Date.now(), snapshot });
+  return snapshot;
+}
 async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep, providerRequestSlot, signal, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE } = {}) {
   if (!candidate?.id) throw new Error('candidate-required');
   if (!Number.isInteger(maxQueriesPerSource) || maxQueriesPerSource < 1 || maxQueriesPerSource > EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE) throw new Error('evidence-query-limit-invalid');
@@ -603,7 +619,11 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
     for (const searchQuery of providerQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
-        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
+        const retrievalSource = { ...source, url };
+        const retrievalOptions = { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
+        const snapshot = source.sourceId === 'civic-experiment-registry'
+          ? await retrieveCivicExperimentRegistrySnapshot(retrievalSource, retrievalOptions)
+          : await retrieveEvidenceWithRetry(retrievalSource, retrievalOptions);
         const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if (source.sourceId === 'campbell-evidence') {
           if (payload.format !== 'text/html') throw new Error('campbell-evidence-response-not-html');
