@@ -31,7 +31,7 @@ const providerQueueDiagnostics = {
 };
 
 function createAbortableProviderRequestSlot(signal, caseContext) {
-  return async (source, url) => {
+  const slot = async (source, url) => {
     const host = new URL(url).hostname;
     const startedAt = Date.now();
     providerQueueDiagnostics.requests += 1;
@@ -86,6 +86,11 @@ function createAbortableProviderRequestSlot(signal, caseContext) {
       signal.removeEventListener('abort', onAbort);
     }
   };
+  // Preserve the provider queue's host-level cooldown drain through this
+  // per-case signal/diagnostic wrapper. Without this forwarding, a 429 would
+  // leave every already-queued case waiting to discover the shared cooldown.
+  slot.cancelQueued = (...args) => sharedProviderRequestSlot.cancelQueued?.(...args) || 0;
+  return slot;
 }
 
 // Keep one fetch function identity across all 60 cases so provider cooldowns
@@ -180,6 +185,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
       const fetchImpl = globalThis.fetch;
       const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal, { index, workspace, jurisdiction, problem });
+      assert.equal(typeof providerRequestSlot.cancelQueued, 'function', 'case-scoped provider wrapper must forward host cooldown queue draining');
       result = await (async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal, acquisitionBudget: sharedDiscoveryAcquisitionBudget, caseKey: `${workspace}|${jurisdiction}|${problem}`, onDiagnosticEvent: event => console.log('VIDIK_PROVIDER_TRACE=' + JSON.stringify({ case: index + 1, workspace, jurisdiction, problem, ...event })) });
     assert.equal(discovery.problem, problem);
