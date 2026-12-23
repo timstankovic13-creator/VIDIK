@@ -149,6 +149,7 @@ jobs:
         run: |
           npm run test:decision-challenge
           npm run test:decision-portfolio
+          npx playwright install --with-deps chromium
           npm run test:portfolio-ui
           node --test tests/production-postgres-integration.test.js
           node --check js/production-decision-pipeline.js
