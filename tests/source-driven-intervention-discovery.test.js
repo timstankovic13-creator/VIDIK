@@ -2088,4 +2088,8 @@ test('air-pollution relevance rejects marine and water-treatment false positives
   const queryPlan = buildDiscoveryQueryPlan('reduce air pollution', 'municipal');
   assert.ok(queryPlan.some(item => /low emission zone|clean air zone|industrial emissions control/i.test(item.query)),
     'environmental family expansion must search for air-specific emissions mechanisms');
+  assert.ok(taxonomyTerms('reduce air pollution', 'municipal').includes('clean air zone'));
+  assert.equal(isActionableInterventionTitle('Drive in a clean air zone'), false,
+    'informational driving guidance is not an intervention');
+  assert.equal(isActionableInterventionTitle('Clean Air Zones'), true);
 });
