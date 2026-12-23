@@ -1495,10 +1495,12 @@ function extractConcreteInterventionFromDescription(problem, workspace, descript
   return [...new Set(extracted)].slice(0, 4);
 }
 function classifyCkanRecord(row) { const title = normalizeText(row?.title || row?.name); if (NON_INTERVENTION_ARTIFACT_PATTERNS.some(pattern => pattern.test(title))) return { accepted: false, reason: 'non-intervention-artifact-pattern', positiveSignals: [], negativeSignals: [], families: [] }; const notes = normalizeText([row?.notes, row?.description].filter(Boolean).join(' ')); const tags = Array.isArray(row?.tags) ? row.tags.map(tag => normalizeText(tag?.display_name || tag?.name)).filter(Boolean).slice(0, 12) : []; const text = `${title} ${notes} ${tags.join(' ')}`.toLowerCase(); const negative = NON_INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); const positive = INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); const strongPositive = STRONG_INTERVENTION_TERMS.filter(term => title.toLowerCase().includes(term)); if (!title) return { accepted: false, reason: 'missing-title', positiveSignals: [], negativeSignals: [], families: [] }; if (negative.length > 0 && strongPositive.length === 0) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: [], negativeSignals: negative, families: [] }; if (negative.length > 0 && /\b(report|dataset|census|budget|statistics|indicator|dashboard|survey|profile|information|records?)\b/i.test(title)) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: positive, negativeSignals: negative, families: [] }; if (/\b(data|statistics|report|dashboard|information|records?)\b/i.test(title) && !/\b(program|programme|service|initiative|intervention|project|pilot)\b/i.test(title)) return { accepted: false, reason: 'non-intervention-resource', positiveSignals: positive, negativeSignals: negative, families: [] }; const actionablePositive = strongPositive.filter(term => !GENERIC_ACTION_TERMS.has(term)); if (positive.length === 0 || actionablePositive.length === 0 || !isActionableInterventionTitle(title)) return { accepted: false, reason: 'insufficient-intervention-signal', positiveSignals: [], negativeSignals: negative, families: [] }; return { accepted: true, reason: 'intervention-signal', positiveSignals: positive, negativeSignals: negative, families: inferInterventionFamily(text) }; }
+const EXTRACTION_DIAGNOSTICS_SCHEMA_VERSION = 'vidik.extraction-diagnostics.v2';
+const MAX_REJECTED_RECORD_SAMPLES_PER_QUERY = 8;
 function createExtractionDiagnostics() {
-  return { recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {} };
+  return { schemaVersion: EXTRACTION_DIAGNOSTICS_SCHEMA_VERSION, recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {}, rejectedRecordSamples: [] };
 }
-function recordExtractionDiagnostics(diagnostics, extracted, reason) {
+function recordExtractionDiagnostics(diagnostics, extracted, reason, rejectedRecord = null) {
   if (!diagnostics) return;
   diagnostics.recordsSeen += 1;
   diagnostics.candidatesExtracted += extracted.length;
@@ -1506,6 +1508,16 @@ function recordExtractionDiagnostics(diagnostics, extracted, reason) {
   else {
     const key = reason || 'no-actionable-intervention-extracted';
     diagnostics.rejectionReasons[key] = (diagnostics.rejectionReasons[key] || 0) + 1;
+    if (rejectedRecord && diagnostics.rejectedRecordSamples.length < MAX_REJECTED_RECORD_SAMPLES_PER_QUERY) {
+      diagnostics.rejectedRecordSamples.push({
+        sourceRecordId: rejectedRecord.id == null ? null : String(rejectedRecord.id).slice(0, 180),
+        title: normalizeText(rejectedRecord.title || rejectedRecord.name).slice(0, 240),
+        descriptionExcerpt: normalizeText([rejectedRecord.notes, rejectedRecord.description].filter(Boolean).join(' ')).slice(0, 700),
+        rejectionStage: 'catalogue-intervention-extraction',
+        rejectionReason: key,
+        adapterVersion: EXTRACTION_DIAGNOSTICS_SCHEMA_VERSION
+      });
+    }
   }
 }
 
@@ -1605,7 +1617,7 @@ function extractGovUkInterventionLeads(payload, source, problem, workspace = 'mu
   return results.flatMap((row, index) => {
     const title = normalizeText(row?.title), description = normalizeText(row?.description);
     if (workspace !== 'research' && /\bresearch (grant|grants|funding|project|study)\b/i.test(title)) {
-      recordExtractionDiagnostics(diagnostics, [], 'research-grant-excluded');
+      recordExtractionDiagnostics(diagnostics, [], 'research-grant-excluded', row);
       return [];
     }
     if (!title) {
@@ -1653,7 +1665,7 @@ function extractCkanInterventionLeads(payload, source, problem, workspace = 'mun
       return { id: `source:${source.sourceId}:${id}:${extractedIndex}`, name: item.name, canonicalName, interventionFamily: item.family, problemTags: [String(problem).toLowerCase(), ...tags].filter(Boolean).slice(0, 13), domains: [source.domain], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `${title} ${notes} ${tags.join(' ')}`.trim(), evidenceStatus: 'potential', discovery: { source: source.sourceId, sourceType: 'intervention-library', jurisdiction: source.jurisdiction, leadOnly: true, effectsImported: false, discoveryOnly: true, datasetId: row.id || row.name || null, externalId: row.url || row.link || null, classification: { basis: item.basis, positiveSignals: classification.positiveSignals, negativeSignals: classification.negativeSignals, families: item.family }, provenance: [{ sourceId: source.sourceId, sourceType: 'intervention-library', jurisdiction: source.jurisdiction, evidenceStatus: 'potential' }] } };
     }).filter(Boolean);
     const reason = !title ? 'missing-title' : (!classification.accepted ? classification.reason : (recordLike ? 'record-like-title-without-executable-intervention' : 'no-actionable-title-or-description-signal'));
-    recordExtractionDiagnostics(diagnostics, extracted, reason);
+    recordExtractionDiagnostics(diagnostics, extracted, reason, row);
     return extracted;
   });
 }
