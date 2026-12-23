@@ -2858,3 +2858,15 @@ test('anonymous OpenAIRE literature fallback stays opt-in and retains its 60-sec
     }
   }
 });
+test('literature fallback does not fan out after adequate catalogue coverage merely because one provider failed', () => {
+  const { shouldRunLiteratureFallback } = require('../js/source-driven-intervention-discovery');
+  const adequateCoverage = { expectedFamilies: ['public-safety','health-service','built-environment','economic-support'], coverageRatio: 0.75 };
+  assert.equal(shouldRunLiteratureFallback(6, adequateCoverage), false,
+    'one failed provider must not trigger literature fan-out after the candidate and family thresholds are met');
+  assert.equal(shouldRunLiteratureFallback(6, { ...adequateCoverage, coverageRatio: 0.74 }), true,
+    'literature fallback must still run when family coverage is below target');
+  assert.equal(shouldRunLiteratureFallback(4, { ...adequateCoverage, coverageRatio: 1 }), true,
+    'literature fallback must still run when too few candidates were discovered');
+  assert.equal(shouldRunLiteratureFallback(6, { expectedFamilies: [], coverageRatio: 0 }), false,
+    'problems without an expected-family taxonomy must not trigger fallback on a meaningless ratio');
+});
