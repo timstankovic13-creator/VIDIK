@@ -649,8 +649,13 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   ].map(value => value.replace(/\s+/g, ' ').trim()).filter(value => value.length > 3))].slice(0, maxQueriesPerSource);
   const searches = [], rawLeads = [];
   for (const source of selected) {
+    // Crossref is a DOI/metadata discovery index, not an independent evidence
+    // family. Keep its fallback fan-out deliberately small so slow serialized
+    // metadata lookups cannot dominate a multi-case decision/evidence run.
     const providerQueries = source.sourceId === 'campbell-evidence' ? diversifiedQueries.slice(0, 2)
-      : source.sourceId === 'civic-experiment-registry' ? diversifiedQueries.slice(0, 1) : diversifiedQueries;
+      : source.sourceId === 'civic-experiment-registry' ? diversifiedQueries.slice(0, 1)
+      : source.sourceId === 'crossref-works' ? diversifiedQueries.slice(0, Math.min(3, maxQueriesPerSource))
+      : diversifiedQueries;
     for (const searchQuery of providerQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
