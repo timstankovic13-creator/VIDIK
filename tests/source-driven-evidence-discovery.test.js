@@ -918,3 +918,50 @@ test('civic registry rejects problem-only and cross-domain leads but retains dir
     'generic problem/family overlap must not admit unrelated registry records');
   assert.equal(leads[0].relevanceStatus, 'candidate-match');
 });
+
+
+test('civic registry candidate matching rejects cross-domain records surfaced by broad discovery text', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  const cases = [
+    {
+      candidate: { id: 'small-business', name: 'small business grant', interventionFamily: ['economic-support'], discoveryText: 'small business grants and business advisory support' },
+      rows: [
+        { id: 'village-savings-lending', title: 'Village Savings and Lending', intervention: 'Community savings groups and microfinance for rural households.' },
+        { id: 'south-africa-child-support-grant', title: 'South Africa Child Support Grant', intervention: 'Cash transfers for eligible families.' },
+        { id: 'finland-basic-income-experiment', title: 'Finland Basic Income Experiment', intervention: 'Unconditional income support for unemployed residents.' }
+      ]
+    },
+    {
+      candidate: { id: 'hiring', name: 'structured hiring assessment', interventionFamily: ['employment'], discoveryText: 'structured hiring assessments and evidence-based recruitment' },
+      rows: [
+        { id: 'seattle-preschool-program', title: 'Seattle Preschool Program', intervention: 'Early childhood education and family support.' },
+        { id: 'allington-summer-books-rct', title: 'Allington Summer Books RCT', intervention: 'Summer reading materials for children.' },
+        { id: 'nypl-teen-learning-labs', title: 'NYPL Teen Learning Labs', intervention: 'Library learning activities for teenagers.' }
+      ]
+    },
+    {
+      candidate: { id: 'disaster', name: 'community emergency preparedness training', interventionFamily: ['infrastructure'], discoveryText: 'community disaster preparedness, emergency training and response coordination' },
+      rows: [
+        { id: 'la-park-advisory-boards', title: 'Los Angeles Park Advisory Boards', intervention: 'Community participation in local park planning.' },
+        { id: 'camden-coalition-hotspotting', title: 'Camden Coalition Hotspotting', intervention: 'Care coordination for high-need patients.' },
+        { id: 'lead-seattle', title: 'LEAD Seattle', intervention: 'Diversion and case management for people experiencing homelessness.' }
+      ]
+    },
+    {
+      candidate: { id: 'hospital', name: 'hospital queue management', interventionFamily: ['public-service'], discoveryText: 'hospital patient flow, queue management and appointment scheduling' },
+      rows: [
+        { id: 'camden-hotspotting-hospital', title: 'Camden Coalition Hotspotting', intervention: 'Community-based care coordination for high-need patients.' }
+      ]
+    }
+  ];
+  for (const entry of cases) {
+    const leads = EvidenceDriven.extractEvidenceLeads({ data: entry.rows }, source, entry.candidate, 'improve public outcomes');
+    assert.deepEqual(leads, [], entry.candidate.id + ' must not inherit generic discovery/problem vocabulary');
+  }
+  const positive = EvidenceDriven.extractEvidenceLeads({ data: [{
+    id: 'small-business-grant-direct',
+    title: 'Small Business Grant and Advisory Support Evaluation',
+    intervention: 'Small business grants paired with business advisory services.'
+  }] }, source, cases[0].candidate, 'improve small business survival');
+  assert.equal(positive.length, 1, 'direct intervention identity remains discoverable');
+});
