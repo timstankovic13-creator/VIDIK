@@ -455,6 +455,11 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   else process.env.SEMANTIC_SCHOLAR_API_KEY = previousSemanticScholarKey;
 
   const previousOpenAireAuthToken = process.env.OPENAIRE_API_TOKEN;
+  const previousServiceOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousServiceOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  // Exercise the static bearer-token path without CI OAuth credentials taking precedence.
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   let openAireHeaders;
   await Acquisition.retrieve({
@@ -471,6 +476,10 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(openAireHeaders.authorization, 'Bearer test-openaire-service-token');
   if (previousOpenAireAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireAuthToken;
+  if (previousServiceOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousServiceOpenAireClientId;
+  if (previousServiceOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousServiceOpenAireClientSecret;
 
   const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
   const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
