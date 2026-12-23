@@ -6,8 +6,11 @@ on:
     paths:
       - js/source-driven-intervention-discovery.js
       - js/data-acquisition.js
+      - js/source-registry.js
+      - infra/postgres/007_gdelt_public_web_discovery_source.sql
       - tests/source-driven-intervention-discovery.test.js
       - tests/data-acquisition.test.js
+      - tests/source-catalogue-consistency.test.js
       - .github/workflows/vidik-provider-classification.yml
 permissions:
   contents: read
@@ -33,3 +36,4 @@ jobs:
         run: |
           node --test tests/source-driven-intervention-discovery.test.js
           node tests/data-acquisition.test.js
+          node tests/source-catalogue-consistency.test.js
