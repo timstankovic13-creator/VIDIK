@@ -23,6 +23,7 @@ const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
 const EVIDENCE_INDEPENDENT_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence']);
 const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['core-works', 'openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
+const EVIDENCE_CROSSREF_MAX_QUERIES_PER_SOURCE = 1;
 const CIVIC_EXPERIMENT_REGISTRY_CACHE_TTL_MS = 55 * 60 * 1000;
 const civicExperimentRegistrySnapshotCache = new WeakMap();
 
@@ -654,13 +655,13 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
     // metadata lookups cannot dominate a multi-case decision/evidence run.
     const providerQueries = source.sourceId === 'campbell-evidence' ? diversifiedQueries.slice(0, 2)
       : source.sourceId === 'civic-experiment-registry' ? diversifiedQueries.slice(0, 1)
-      : source.sourceId === 'crossref-works' ? diversifiedQueries.slice(0, Math.min(3, maxQueriesPerSource))
+      : source.sourceId === 'crossref-works' ? diversifiedQueries.slice(0, Math.min(EVIDENCE_CROSSREF_MAX_QUERIES_PER_SOURCE, maxQueriesPerSource))
       : diversifiedQueries;
     for (const searchQuery of providerQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
         const retrievalSource = { ...source, url };
-        const retrievalOptions = { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
+        const retrievalOptions = { fetchImpl, now, retryAttempts: source.sourceId === 'crossref-works' ? 0 : retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
         const snapshot = source.sourceId === 'civic-experiment-registry'
           ? await retrieveCivicExperimentRegistrySnapshot(retrievalSource, retrievalOptions)
           : await retrieveEvidenceWithRetry(retrievalSource, retrievalOptions);
