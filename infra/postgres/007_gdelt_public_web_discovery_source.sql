@@ -13,7 +13,7 @@ VALUES
    ARRAY['intervention-universe'],
    'public-news-search-api',
    'https://api.gdeltproject.org',
-   '{"queryLimit":2,"sourceRole":"public-web-news-discovery","mode":"ArtList","format":"json","timespan":"3m","maxRecords":25}'::jsonb,
+   '{"queryLimit":1,"sourceRole":"public-web-news-discovery","mode":"ArtList","format":"json","timespan":"3m","maxRecords":25}'::jsonb,
    ARRAY['json'],
    'Article metadata only; attribute GDELT; article content remains subject to publisher terms; no full text retained',
    '1',
