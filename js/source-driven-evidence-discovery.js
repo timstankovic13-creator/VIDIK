@@ -539,7 +539,8 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   ].map(value => value.replace(/\s+/g, ' ').trim()).filter(value => value.length > 3))].slice(0, maxQueriesPerSource);
   const searches = [], rawLeads = [];
   for (const source of selected) {
-    for (const searchQuery of diversifiedQueries) {
+    const providerQueries = source.sourceId === 'campbell-evidence' ? diversifiedQueries.slice(0, 2) : diversifiedQueries;
+    for (const searchQuery of providerQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
         const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
