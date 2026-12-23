@@ -2064,3 +2064,23 @@ test('GDELT is used as a bounded public-web fallback after literature providers 
     if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
   }
 });
+
+
+test('air-pollution relevance rejects marine and water-treatment false positives', () => {
+  assert.equal(interventionMatchesProblem('reduce air pollution', {
+    name: 'Prevent pollution and reduce harmful emissions at sea',
+    discoveryText: ''
+  }, 'municipal'), false);
+  assert.equal(interventionMatchesProblem('reduce air pollution', {
+    name: 'water treatment',
+    discoveryText: ''
+  }, 'municipal'), false);
+  assert.equal(interventionMatchesProblem('reduce air pollution', {
+    name: 'low emission zone',
+    discoveryText: ''
+  }, 'municipal'), true);
+  assert.equal(interventionMatchesProblem('reduce air pollution', {
+    name: 'industrial emissions control',
+    discoveryText: ''
+  }, 'municipal'), true);
+});
