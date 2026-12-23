@@ -767,6 +767,37 @@ test('Campbell evidence search uses the public review index and extracts attribu
 });
 
 
+test('civic registry report URLs deduplicate against literature records without creating independent corroboration', () => {
+  const merged = EvidenceDriven.deduplicateEvidenceLeads([
+    {
+      id: 'evidence:civic-experiment-registry:city-pilot',
+      sourceId: 'civic-experiment-registry',
+      title: 'Community Violence Intervention — City Pilot',
+      relevanceStatus: 'candidate-match',
+      provenance: { externalId: 'city-pilot', reportUrl: 'https://example.org/reports/cvi?utm_source=registry' }
+    },
+    {
+      id: 'evidence:openalex:work-1',
+      sourceId: 'openalex-works',
+      title: 'Community Violence Intervention — City Pilot',
+      relevanceStatus: 'candidate-match',
+      provenance: { externalId: 'work-1', doi: '10.5555/cvi.1', reportUrl: 'https://example.org/reports/cvi' }
+    }
+  ]);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].sourceIds.sort(), ['civic-experiment-registry', 'openalex-works']);
+  const sufficiency = EvidenceDriven.assessEvidenceSufficiency({
+    sourceSearches: [
+      { sourceId: 'civic-experiment-registry', status: 'evidence-leads-found' },
+      { sourceId: 'openalex-works', status: 'evidence-leads-found' }
+    ],
+    evidenceLeads: merged
+  });
+  assert.equal(sufficiency.independentSourceCount, 1);
+  assert.equal(sufficiency.independentSourceFamilyCount, 1);
+  assert.equal(sufficiency.evidenceComplete, false);
+});
+
 test('Experiment Society civic registry contributes structured, attributed discovery leads without counting as independent corroboration', () => {
   const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
   assert.ok(source, 'Experiment Society must be present in the governed evidence registry');
