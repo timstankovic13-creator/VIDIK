@@ -362,18 +362,22 @@ function extractCivicExperimentRegistryLeads(payload, source, candidate, problem
     // policy/problem vocabulary with unrelated candidates. Unlike literature
     // indexes, it is accepted only when the record directly identifies the
     // candidate intervention; problem- or family-only matches are not leads.
+    // Do not let broad problem/question/summary vocabulary turn an unrelated
+    // experiment into a candidate match. A registry lead must identify the
+    // intervention in its own title or intervention description.
     const candidateName = normalizeEvidenceText(candidate?.name);
-    const identityWords = candidateName.split(' ').filter(word =>
-      !['program','programme','initiative','service','model','approach','strategy','project'].includes(word)
-    );
-    const identityPhrase = identityWords.join(' ').trim();
-    const identityTokens = evidenceConceptTokens(candidate?.name).filter(token =>
-      token.length >= 5 && !['additional','support','service','capacity','program'].includes(token)
-    );
-    const identityHits = identityTokens.filter(token => normalizeEvidenceText(searchable).includes(token)).length;
-    const directCandidateMatch = candidateName.length >= 8 && normalizeEvidenceText(searchable).includes(candidateName) ||
-      identityWords.length >= 2 && identityPhrase.length >= 12 && normalizeEvidenceText(searchable).includes(identityPhrase) ||
-      identityHits >= 2;
+    const identityRecordText = normalizeEvidenceText([title, intervention].filter(Boolean).join(' '));
+    const exactCandidatePhrase = candidateName.length >= 8 && identityRecordText.includes(candidateName);
+    const familyTokens = new Set((candidate?.interventionFamily || []).flatMap(family =>
+      (EVIDENCE_FAMILY_TERMS[family] || []).flatMap(term => evidenceConceptTokens(term))
+    ));
+    const identityTokens = evidenceConceptTokens([candidate?.name, candidate?.discoveryText].filter(Boolean).join(' '))
+      .filter(token => token.length >= 7 &&
+        !['additional','support','service','capacity','program','programme','initiative','approach','strategy','project','community'].includes(token) &&
+        !familyTokens.has(token));
+    const identityHits = identityTokens.filter(token => evidenceConceptTokens(identityRecordText).includes(token));
+    const directCandidateMatch = exactCandidatePhrase ||
+      (identityHits.length >= 2 && identityHits.some(token => token.length >= 9));
     const relevanceStatus = directCandidateMatch ? 'candidate-match' : null;
     if (!relevanceStatus) continue;
     const registryUrl = 'https://www.experimentsociety.org/registry/' + encodeURIComponent(id);
