@@ -2451,7 +2451,7 @@ function sourceQueryPlanFor(source, queryPlan) {
   }
   return selected;
 }
-async function shouldRunLiteratureFallback(candidateCount, coverage) {
+function shouldRunLiteratureFallback(candidateCount, coverage) {
   // A failed catalogue provider is not, by itself, a reason to fan out across
   // every literature provider. Fall back when the discovered universe is too
   // small or intervention-family coverage is below the production target.
@@ -2460,7 +2460,7 @@ async function shouldRunLiteratureFallback(candidateCount, coverage) {
   return candidateCount < DISCOVERY_MIN_UNIQUE_CANDIDATES ||
     (coverage.expectedFamilies.length > 0 && coverage.coverageRatio < DISCOVERY_TARGET_FAMILY_COVERAGE);
 }
-function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null,onDiagnosticEvent=null}={}){
+async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,acquisitionBudget=null,caseKey=null,onDiagnosticEvent=null}={}){
   fetchImpl = guardOpenAlexBudgetFetch(fetchImpl) || fetchImpl;
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter(source => supplied || source.sourceId !== 'openaire-graph' || process.env.OPENAIRE_ANONYMOUS_FALLBACK_ENABLED === 'true').filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
   const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
