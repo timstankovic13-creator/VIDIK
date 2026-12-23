@@ -372,8 +372,8 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   if (previousOpenAireAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireAuthToken;
 
-  const previousOpenAireClientIdForPacing = process.env.OPENAIRE_CLIENT_ID;
-  const previousOpenAireClientSecretForPacing = process.env.OPENAIRE_CLIENT_SECRET;
+  const previousOpenAireClientIdForOAuth = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecretForOAuth = process.env.OPENAIRE_CLIENT_SECRET;
   const previousOpenAireOAuthTokenBeforeClientFlow = process.env.OPENAIRE_API_TOKEN;
   process.env.OPENAIRE_CLIENT_ID = 'test-openaire-client';
   process.env.OPENAIRE_CLIENT_SECRET = 'test-openaire-secret';
@@ -407,8 +407,8 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   });
   assert.strictEqual(tokenEndpointCalls, 1, 'OpenAIRE service credentials must acquire and cache a reusable access token');
   assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
-  if (previousOpenAireClientIdForPacing === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientIdForPacing;
-  if (previousOpenAireClientSecretForPacing === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecretForPacing;
+  if (previousOpenAireClientIdForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientIdForOAuth;
+  if (previousOpenAireClientSecretForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecretForOAuth;
   if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
   console.log('data acquisition tests passed');
