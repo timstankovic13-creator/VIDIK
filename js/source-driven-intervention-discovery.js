@@ -23,7 +23,7 @@ const CROSSREF_QUERY_CACHE_MAX_ENTRIES = 1024;
 const CROSSREF_QUERY_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const CROSSREF_QUERY_CACHE_MAX_ENTRY_BYTES = 512 * 1024;
 const DEFAULT_CROSSREF_BATCH_QUERY_BUDGET = 120;
-const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 1;
+const DEFAULT_CROSSREF_CASE_QUERY_BUDGET = 3;
 const CROSSREF_QUERY_CACHES = new WeakMap();
 const OPENALEX_BUDGET_COOLDOWNS = new WeakMap();
 const OPENALEX_GUARDED_FETCHES = new WeakMap();
@@ -2396,7 +2396,7 @@ const DEFAULT_CATALOGUE_QUERY_LIMIT = 7;
 const DEFAULT_LITERATURE_QUERY_LIMITS = Object.freeze({
   'openalex-works': 8,
   // Crossref is metadata-only and serialized; one targeted fallback query per case.
-  'crossref-works': 1,
+  'crossref-works': 3,
   'core-works': 6,
   // OpenAIRE permits anonymous CC-BY metadata queries; keep this to one
   // request per case because the unauthenticated allowance is 60/hour.
