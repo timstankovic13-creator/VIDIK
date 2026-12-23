@@ -196,6 +196,8 @@ test('provider query budgets preserve discovery-lane breadth without exhausting 
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 3,
     'serialized metadata-only Crossref is restricted to one final fallback query per case');
   assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 2);
+  assert.equal(mod.DEFAULT_CROSSREF_SINGLE_CASE_QUERY_BUDGET, 3,
+    'single-decision discovery must preserve the three-query provider recovery contract');
   assert.equal(mod.DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, 120);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'pubmed-eutils' }), 4);
 });
