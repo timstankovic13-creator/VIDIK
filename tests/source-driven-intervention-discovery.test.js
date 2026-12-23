@@ -195,7 +195,7 @@ test('provider query budgets preserve discovery-lane breadth without exhausting 
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'openalex-works' }), 8);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 3,
     'serialized metadata-only Crossref is restricted to one final fallback query per case');
-  assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 3);
+  assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 2);
   assert.equal(mod.DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, 120);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'pubmed-eutils' }), 4);
 });
@@ -2556,6 +2556,27 @@ test('shared Crossref acquisition budget enforces per-case and batch caps and de
   assert.equal(snapshot.duplicateSuccessSkips, 2);
   assert.equal(snapshot.caseBudgetSkips, 1);
   assert.equal(snapshot.runBudgetSkips, 1);
+});
+
+test('default Crossref budget gives every case two query opportunities in a 50-case battery', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const budget = mod.createDiscoveryAcquisitionBudget();
+  for (let index = 0; index < 50; index += 1) {
+    const caseKey = 'battery-case-' + index;
+    for (let query = 0; query < mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET; query += 1) {
+      const reservation = budget.reserve({
+        providerId: 'crossref-works', caseKey,
+        queryKey: caseKey + '-query-' + query
+      });
+      assert.equal(reservation.allowed, true, caseKey + ' query ' + query + ' must retain its reserved opportunity');
+      budget.settle(reservation.token, { success: true });
+    }
+  }
+  const snapshot = budget.snapshot();
+  assert.equal(snapshot.attempts, 100);
+  assert.equal(snapshot.casesWithAttempts, 50);
+  assert.equal(snapshot.runBudgetSkips, 0);
+  assert.equal(snapshot.remainingRunBudget, 20);
 });
 
 test('Crossref cache hits do not consume the shared batch query budget', async () => {
