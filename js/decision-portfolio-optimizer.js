@@ -1,6 +1,14 @@
 'use strict';
 
-const { compatibleResourceUnits } = require('./vidik-resource-optimization');
+const compatibleResourceUnits = typeof module !== 'undefined' && module.exports
+  ? require('./vidik-resource-optimization').compatibleResourceUnits
+  : (expected, actual) => {
+      if (!expected || !actual) return false;
+      if (String(expected).trim() === String(actual).trim()) return true;
+      const currency = unit => { const match = String(unit || '').toUpperCase().match(/\\b(CAD|USD|AUD|EUR|GBP)\\b/); return match ? match[1] : null; };
+      const left = currency(expected), right = currency(actual);
+      return Boolean(left && right && left === right);
+    };
 
 const MAX_SEGMENTS = 100;
 const MAX_STATES = 50000;
@@ -209,4 +217,6 @@ function evaluatePortfolioAllocation({ budget, candidates = [], assumptions = {}
   };
 }
 
-module.exports = { validatePortfolioInputs, evaluatePortfolioAllocation, optimizeScenario };
+const portfolioOptimizerApi = { validatePortfolioInputs, evaluatePortfolioAllocation, optimizeScenario };
+if (typeof module !== 'undefined' && module.exports) module.exports = portfolioOptimizerApi;
+if (typeof window !== 'undefined') window.VIDIKDecisionPortfolioOptimizer = portfolioOptimizerApi;
