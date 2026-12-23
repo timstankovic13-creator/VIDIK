@@ -89,7 +89,7 @@ async function retrieveEvidenceWithRetry(source, {
       attemptErrors.push({ reason: String(error?.message || 'unknown-error'), status: Number.isFinite(error?.status) ? error.status : null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
       if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
       const cooldownActive = String(error?.message || '') === 'provider-cooldown-active';
-      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (!retryOnRateLimit && Number(error?.status || String(error?.message || '').match(/^upstream-http:(\\d{3})$/)?.[1] || 0) === 429) || (cooldownActive && providerCooldownRetries >= 1)) {
+      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (!retryOnRateLimit && Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0) === 429) || (cooldownActive && providerCooldownRetries >= 1)) {
         error.providerRetryCount = attempt;
         error.providerAttemptDurationsMs = [...attemptDurationsMs];
         error.providerAttemptErrors = [...attemptErrors];
