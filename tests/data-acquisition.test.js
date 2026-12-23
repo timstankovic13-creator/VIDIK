@@ -185,7 +185,12 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     else process.env.CROSSREF_MAILTO = previousCrossrefMailto;
   }
   const previousOpenAireOAuthToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  // Exercise the anonymous public-pool policy independently of real CI credentials.
   delete process.env.OPENAIRE_API_TOKEN;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   const openAireClock = { value: 0 };
   const openAireWaits = [];
   const openAirePublicSlot = Acquisition.createProviderRequestSlot({
@@ -212,6 +217,10 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.deepStrictEqual(openAireAuthenticatedWaits, [1000], 'authenticated OpenAIRE service access must stay below 7200 requests/hour');
   if (previousOpenAireOAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthToken;
+  if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
+  if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
   const cooldownState = new Map();
   let rateLimitedFetchCalls = 0;
   const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
