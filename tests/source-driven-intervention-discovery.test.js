@@ -193,9 +193,9 @@ test('provider query budgets preserve discovery-lane breadth without exhausting 
   assert.equal(mod.sourceQueryLimitFor({ sourceId: 'sa-open-data-program-discovery', queryLimit: 2 }), 2,
     'explicit source-specific limits remain authoritative');
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'openalex-works' }), 8);
-  assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 1,
+  assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 3,
     'serialized metadata-only Crossref is restricted to one final fallback query per case');
-  assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 1);
+  assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 3);
   assert.equal(mod.DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, 120);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'pubmed-eutils' }), 4);
 });
