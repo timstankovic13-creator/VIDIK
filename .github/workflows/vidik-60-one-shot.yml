@@ -66,5 +66,6 @@ jobs:
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
+        if: always()
         timeout-minutes: 8
         run: node --test tests/discovery-quality-blocked-diagnostics.test.js
