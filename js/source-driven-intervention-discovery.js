@@ -1753,6 +1753,22 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
 
   const rules = [
     {
+      // Air pollution is medium-specific: marine pollution and water treatment
+      // are not evidence of interventions that reduce ambient air pollution.
+      // Require a mechanism that directly controls or replaces emitting sources.
+      match: /air pollution|air quality/,
+      terms: [
+        'low emission zone','low-emission zone','clean air zone','clean-air zone',
+        'vehicle emission standard','vehicle emissions standard','vehicle emissions control',
+        'road transport emissions reduction','traffic emissions reduction',
+        'industrial emission control','industrial emissions control','industrial emissions reduction',
+        'industrial stack emissions control','diesel particulate filter retrofit',
+        'electric bus transition','zero-emission bus fleet','bus fleet electrification',
+        'clean heating retrofit','household clean heating','solid fuel replacement',
+        'building electrification','emissions abatement'
+      ]
+    },
+    {
       match: /hiring success|improve hiring|recruitment outcomes|recruitment success|hiring effectiveness/,
       terms: ['structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','unconscious bias in cv screening','work sample assessment','job-related assessment','inclusive recruitment','recruitment process redesign','standardized interviews','structured interviews','validated selection methods']
     },
