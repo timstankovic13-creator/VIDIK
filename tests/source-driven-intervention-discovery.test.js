@@ -2067,6 +2067,7 @@ test('GDELT is used as a bounded public-web fallback after literature providers 
 
 
 test('air-pollution relevance rejects marine and water-treatment false positives', () => {
+  const { inferInterventionFamily } = require('../js/source-driven-intervention-discovery');
   assert.equal(interventionMatchesProblem('reduce air pollution', {
     name: 'Prevent pollution and reduce harmful emissions at sea',
     discoveryText: ''
