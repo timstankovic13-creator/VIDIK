@@ -2093,3 +2093,20 @@ test('air-pollution relevance rejects marine and water-treatment false positives
     'informational driving guidance is not an intervention');
   assert.equal(isActionableInterventionTitle('Clean Air Zones'), true);
 });
+
+
+test('employee training completion relevance excludes generic job-placement options', () => {
+  assert.equal(interventionMatchesProblem('increase employee training completion', {
+    name: 'job placement',
+    discoveryText: ''
+  }, 'business'), false);
+  assert.equal(interventionMatchesProblem('increase employee training completion', {
+    name: 'learning management system',
+    discoveryText: ''
+  }, 'business'), true);
+  assert.equal(interventionMatchesProblem('increase employee training completion', {
+    name: 'mandatory training program',
+    discoveryText: ''
+  }, 'business'), true);
+  assert.ok(taxonomyTerms('increase employee training completion', 'business').includes('learning management system'));
+});
