@@ -11,7 +11,8 @@ test('staging migration manifest applies canonical baseline and governed catalog
     '004_semantic_scholar_source.sql',
     '005_research_provider_licensing.sql',
     '006_au_dewr_apprenticeship_source.sql',
-    '007_campbell_review_source_runtime.sql'
+    '007_campbell_review_source_runtime.sql',
+    '008_experiment_society_civic_registry.sql'
   ]);
   assert.equal(MIGRATION_FILES.includes('002_tenant-integrity-hardening.sql'), false);
 });
@@ -41,6 +42,7 @@ test('staging migration runner records each migration transactionally and skips 
   assert.ok(statements.some(sql => sql.includes('rate_limit_min_interval_ms = 1500')));
   assert.ok(statements.some(sql => sql.includes("supported_formats = ARRAY['json','html']")));
   assert.ok(statements.some(sql => sql.includes('CC BY 4.0')));
+  assert.ok(statements.some(sql => sql.includes('civic-experiment-registry-runtime-catalogue-contract-missing')));
   assert.ok(statements.includes('BEGIN'));
   assert.ok(statements.includes('COMMIT'));
   const countAfterFirst = statements.length;
