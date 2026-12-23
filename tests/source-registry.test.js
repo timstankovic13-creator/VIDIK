@@ -152,3 +152,12 @@ console.log('source-registry.test.js: PASS');
   );
   console.log('AusTender runtime acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
+
+
+const civicRegistry = sourceRegistry({ domains: ['causal-evidence'], jurisdiction: 'CA' })
+  .find(source => source.sourceId === 'civic-experiment-registry');
+assert.ok(civicRegistry, 'international civic experiment registry must be available for Canadian problems');
+assert.equal(civicRegistry.accessMethod, 'public-json-experiment-registry');
+assert.match(civicRegistry.license, /CC BY 4\.0/);
+assert.equal(civicRegistry.requestIntervalMs, 1500);
+assert.equal(civicRegistry.queryLimit, 1);
