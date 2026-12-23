@@ -194,6 +194,39 @@ test('shared provider cooldown permits one bounded recovery wait, then stops', a
   assert.ok(delays.every(ms => ms >= 4990 && ms <= 5000), 'both cooldown waits stay within the five-second bounded recovery window');
 });
 
+test('Crossref skips direct 429 retries but recovers once after the shared cooldown expires', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' });
+  let fetchCalls = 0;
+  const delays = [];
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    if (fetchCalls === 1) {
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '1' : null },
+        text: async () => JSON.stringify({ message: 'rate limited' })
+      };
+    }
+    return response({ message: { items: [] } });
+  };
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    fetchImpl, retryAttempts: 2, retryOnRateLimit: false,
+    sleep: async () => assert.fail('a direct Crossref 429 must not be retried')
+  }), /upstream-http:429/);
+  const recovered = await EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    fetchImpl, retryAttempts: 2, retryOnRateLimit: false,
+    sleep: async ms => {
+      delays.push(ms);
+      await new Promise(resolve => setTimeout(resolve, ms + 25));
+    }
+  });
+  assert.equal(recovered.status, 200);
+  assert.equal(fetchCalls, 2, 'one shared-cooldown recovery must dispatch only after the cooldown expires');
+  assert.equal(delays.length, 1);
+  assert.ok(delays[0] >= 900 && delays[0] <= 1000);
+});
+
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
   const source = {
     sourceId: 'openalex-works',
