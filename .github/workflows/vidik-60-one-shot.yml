@@ -13,7 +13,6 @@ on:
     branches:
       - integration/discovery-acquisition-relevance-60
       - integration/vidik-complete-candidate-2026-12-22
-      - integration/decision-intelligence-completion-2026-12-23
   push:
     branches:
       - fix/evidence-retrieval-abort
@@ -26,7 +25,6 @@ on:
       - integration/mainline-60-strong
       - integration/discovery-acquisition-relevance-60
       - integration/vidik-complete-candidate-2026-12-22
-      - integration/decision-intelligence-completion-2026-12-23
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
