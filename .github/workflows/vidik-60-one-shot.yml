@@ -2,6 +2,12 @@ name: VIDIK One-Shot Focused + 60-Case Certification
 # Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
 # Mainline integration: run the same certification on the main-targeted integration branch.
 on:
+  pull_request:
+    branches:
+      - baseline/2026-12-22-main-0c44b8d
+    paths:
+      - .github/workflows/vidik-60-one-shot.yml
+      - docs/new-source-experiment-from-60-60-baseline.md
   push:
     branches:
       - fix/evidence-retrieval-abort
