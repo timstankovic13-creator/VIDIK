@@ -28,6 +28,23 @@ function sourceRequestOptions(source, providerRequestSlot, signal) {
 function classifyDiscoveryFailure(error) {
   const message = String(error?.message || error || 'source-driven-search-failed');
   if (message === 'provider-cooldown-active') return { class: 'rate-limited', stage: 'provider-cooldown', terminal: true };
+  // OpenAIRE token acquisition happens before the Graph API request and emits
+  // its own error prefix. Classify it explicitly so permanent auth/endpoint
+  // failures trip the same per-source circuit breaker as API 4xx responses.
+  const openAireAuth = message.match(/^openaire-auth-token-http:(\d{3})$/);
+  if (openAireAuth) {
+    const status = Number(openAireAuth[1]);
+    const failureClass = status === 410 ? 'endpoint-gone'
+      : (status === 401 || status === 403) ? 'authentication'
+      : status === 429 ? 'rate-limited'
+      : status >= 500 ? 'upstream-5xx' : 'upstream-4xx';
+    return {
+      class: failureClass,
+      stage: 'authentication',
+      terminal: (status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429)
+        || (status === 429 && Number(error?.retryAfterMs) > 30000)
+    };
+  }
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
     const status = Number(http[1]);
