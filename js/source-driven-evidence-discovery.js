@@ -371,11 +371,14 @@ function extractCivicExperimentRegistryLeads(payload, source, candidate, problem
     const familyTokens = new Set((candidate?.interventionFamily || []).flatMap(family =>
       (EVIDENCE_FAMILY_TERMS[family] || []).flatMap(term => evidenceConceptTokens(term))
     ));
+    const identityAliases = { interruption: 'intervention', interventions: 'intervention', programmes: 'program' };
+    const recordTokens = new Set(evidenceConceptTokens(identityRecordText));
     const identityTokens = evidenceConceptTokens([candidate?.name, candidate?.discoveryText].filter(Boolean).join(' '))
+      .map(token => identityAliases[token] || token)
       .filter(token => token.length >= 7 &&
-        !['additional','support','service','capacity','program','programme','initiative','approach','strategy','project','community'].includes(token) &&
+        !['additional','support','service','capacity','program','programme','initiative','approach','strategy','project'].includes(token) &&
         !familyTokens.has(token));
-    const identityHits = identityTokens.filter(token => evidenceConceptTokens(identityRecordText).includes(token));
+    const identityHits = identityTokens.filter(token => recordTokens.has(token));
     const directCandidateMatch = exactCandidatePhrase ||
       (identityHits.length >= 2 && identityHits.some(token => token.length >= 9));
     const relevanceStatus = directCandidateMatch ? 'candidate-match' : null;
