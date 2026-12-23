@@ -495,7 +495,7 @@ function evidenceLeadIdentityKeys(lead) {
   if (reportUrl) {
     try {
       const parsed = new URL(reportUrl);
-      if (parsed.protocol === 'https:') keys.push('url:' + parsed.origin.toLowerCase() + parsed.pathname.replace(/\\/$/, '').toLowerCase());
+      if (parsed.protocol === 'https:') keys.push('url:' + parsed.origin.toLowerCase() + parsed.pathname.replace(/\/$/, '').toLowerCase());
     } catch { /* Invalid report links remain provenance text, never identity keys. */ }
   }
   const pmid = provenance.pmid || (lead?.sourceId === 'pubmed-eutils' ? externalId : null);
