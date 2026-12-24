@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/openaire-terminal-auth-failure-2026-12-23
+      - experiment/crossref-primary-openalex-backup-2026-12-24
       - experiment/overnight-independent-stream-checks-2026-12-24
     paths:
       - js/source-driven-intervention-discovery.js
