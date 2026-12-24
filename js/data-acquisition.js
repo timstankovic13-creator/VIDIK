@@ -65,13 +65,14 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
   const clientId = process.env.OPENAIRE_CLIENT_ID;
   const clientSecret = process.env.OPENAIRE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return process.env.OPENAIRE_API_TOKEN || null;
-  if (openAireTokenCache && openAireTokenCache.expiresAt > now() + 60000) return openAireTokenCache.token;
-  if (openAireTokenRequest) return awaitOpenAireTokenRequest(openAireTokenRequest, signal, timeoutMs);
+  const credentialKey = crypto.createHash('sha256').update(clientId + ':' + clientSecret).digest('hex');
+  if (openAireTokenCache?.credentialKey === credentialKey && openAireTokenCache.expiresAt > now() + 60000) return openAireTokenCache.token;
+  if (openAireTokenRequest?.credentialKey === credentialKey) return awaitOpenAireTokenRequest(openAireTokenRequest, signal, timeoutMs);
 
   // The OAuth exchange is shared across cases. It must have its own bounded
   // timeout, not the first caller's AbortSignal: one expired case must not
   // cancel authentication for every other case waiting on the same token.
-  const sharedRequest = { controller: new AbortController(), waiters: 0, settled: false, promise: null };
+  const sharedRequest = { credentialKey, controller: new AbortController(), waiters: 0, settled: false, promise: null };
   const tokenRequest = (async () => {
     const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
     const requestToken = async endpoint => {
@@ -82,7 +83,7 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
       }, DEFAULT_REQUEST_TIMEOUT_MS, sharedRequest.controller.signal);
       if (!payload?.access_token) throw new Error('openaire-auth-token-missing');
       const expiresIn = Number(payload.expires_in) || 3600;
-      openAireTokenCache = { token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
+      openAireTokenCache = { credentialKey, token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
       return openAireTokenCache.token;
     };
 
