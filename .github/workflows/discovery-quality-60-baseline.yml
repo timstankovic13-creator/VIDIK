@@ -1,19 +1,15 @@
 name: VIDIK Discovery Quality 60 Baseline
+# This is an expensive certification battery. Run it deliberately after focused/live
+# diagnostics pass; never let an automatic push queue it ahead of shorter investigations.
 on:
-  push:
-    branches:
-      - experiment/openaire-terminal-auth-failure-2026-12-23
-    paths:
-      - js/source-driven-intervention-discovery.js
-      - js/source-registry.js
-      - tests/discovery-quality-60-baseline.test.js
-      - tests/discovery-quality-blocked-diagnostics.test.js
-      - .github/workflows/discovery-quality-60-baseline.yml
   workflow_dispatch:
 
+# Keep certification isolated from live diagnostic workflows so it cannot hold
+# their concurrency lock while dozens of external-provider calls are running.
 concurrency:
-  group: vidik-live-public-provider-diagnostics
-  cancel-in-progress: false
+  group: vidik-discovery-quality-60-certification
+  cancel-in-progress: true
+
 jobs:
   discovery-quality-60:
     runs-on: ubuntu-latest
@@ -32,5 +28,6 @@ jobs:
         timeout-minutes: 40
         run: node --test tests/discovery-quality-60-baseline.test.js
       - name: Provider failure and blocked-case diagnostics
+        if: always()
         timeout-minutes: 8
         run: node --test tests/discovery-quality-blocked-diagnostics.test.js
