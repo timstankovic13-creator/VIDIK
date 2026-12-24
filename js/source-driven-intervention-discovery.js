@@ -1354,8 +1354,11 @@ function buildOpenAireInterventionSearchUrl(source, query, { rows = 10 } = {}) {
   if (!source || source.sourceId !== 'openaire-graph') throw new Error('unsupported-openaire-intervention-source');
   const url = new URL(source.url);
   url.searchParams.set('search', String(query || '').trim());
-  url.searchParams.set('page_size', String(Math.max(1, Math.min(50, rows))));
-  url.searchParams.set('select', 'id,mainTitle,descriptions,publicationDate');
+  // V3 is OpenAIRE's stable parameter-based API. V4 is explicitly documented
+  // as alpha with response models subject to change; use V3's page/pageSize contract.
+  url.searchParams.set('type', 'publication');
+  url.searchParams.set('page', '1');
+  url.searchParams.set('pageSize', String(Math.max(1, Math.min(50, rows))));
   return url.toString();
 }
 function buildGdeltInterventionSearchUrl(source, query, { rows = 25, timespan = '3m' } = {}) {
