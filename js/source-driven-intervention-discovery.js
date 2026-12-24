@@ -2191,7 +2191,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works','gdelt-doc-search'].includes(source?.sourceId));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
     const healthProblem = /\b(health|hospital|patient|medical|clinical|disease|mental health|healthcare|emergency department|waiting times|disability|opioid|maternal|public health)\b/i.test(String(problem || ''));
-     const literatureSources = ['core-works','openaire-graph','openalex-works','crossref-works','gdelt-doc-search','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => isLiteratureSourceAvailable(source)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
+     const literatureSources = ['core-works','openaire-graph','crossref-works','openalex-works','gdelt-doc-search','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => isLiteratureSourceAvailable(source)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
     if (literatureSources.length) {
       const literatureQueries = buildLiteratureFallbackQueries(problem, workspace);
       for (const source of literatureSources) {
@@ -2316,21 +2316,31 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
           stopReason = 'candidate-and-family-threshold';
           break;
         }
-        if (['openaire-graph','openalex-works'].includes(source.sourceId) && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
-          const crossref = literatureSources.find(candidate => candidate.sourceId === 'crossref-works');
-          if (crossref) sourceSearches.push({
-            sourceId: 'crossref-works', sourceType: 'intervention-literature',
-            jurisdiction: crossref.jurisdiction, originalProblem: problem,
-            queriesAttempted: 0, queryBudget: literatureQueries.length,
-            skippedQueries: literatureQueries.length, terminalFailure: false,
-            stopReason: 'openalex-candidate-and-family-threshold',
-            failedQueryCount: 0, usableQueryCount: 0, failureClasses: {},
-            failureStages: {}, status: 'skipped-threshold-met',
-            candidatesReturned: 0, recordsConsidered: 0, attempts: [],
-            expectedFamilies: coverage.expectedFamilies,
-            observedFamilies: coverage.observedFamilies,
-            missingFamilies: coverage.missingFamilies, failureReason: null
-          });
+        if (source.sourceId === 'crossref-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
+          stopReason = 'crossref-candidate-and-family-threshold';
+          break;
+        }
+        if (source.sourceId === 'openaire-graph' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
+          for (const skippedSourceId of ['crossref-works', 'openalex-works']) {
+            const skippedSource = literatureSources.find(candidate => candidate.sourceId === skippedSourceId);
+            if (skippedSource) sourceSearches.push({
+              sourceId: skippedSourceId, sourceType: 'intervention-literature',
+              jurisdiction: skippedSource.jurisdiction, originalProblem: problem,
+              queriesAttempted: 0, queryBudget: literatureQueries.length,
+              skippedQueries: literatureQueries.length, terminalFailure: false,
+              stopReason: 'openaire-candidate-and-family-threshold',
+              failedQueryCount: 0, usableQueryCount: 0, failureClasses: {},
+              failureStages: {}, status: 'skipped-threshold-met',
+              candidatesReturned: 0, recordsConsidered: 0, attempts: [],
+              expectedFamilies: coverage.expectedFamilies,
+              observedFamilies: coverage.observedFamilies,
+              missingFamilies: coverage.missingFamilies, failureReason: null
+            });
+          }
+          break;
+        }
+        if (source.sourceId === 'openalex-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
+          stopReason = 'openalex-backup-candidate-and-family-threshold';
           break;
         }
       }
