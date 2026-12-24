@@ -31,7 +31,11 @@ async function runEvidencePipeline({
   });
   const candidates = discovery.candidates || [];
   const seeds = candidates.map(candidate => candidate.id).filter(Boolean);
-  const graph = expandGraph({ seeds, edges: graphEdges, maxDepth: 2, maxNodes: 100 });
+  const candidateIdsByName = new Map(candidates.map(candidate => [String(candidate.name || '').toLowerCase(), candidate.id]));
+  const resolvedGraphEdges = graphEdges.map(edge => ({ ...edge,
+    from: edge.from || candidateIdsByName.get(String(edge.fromName || '').toLowerCase())
+  })).filter(edge => edge.from && edge.to);
+  const graph = expandGraph({ seeds, edges: resolvedGraphEdges, maxDepth: 2, maxNodes: 100 });
   const atoms = extractAtoms({
     sourceId: source.sourceId,
     passages: candidates.map(candidate => ({
