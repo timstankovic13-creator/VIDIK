@@ -12,6 +12,7 @@ on:
       - tests/source-driven-intervention-discovery.test.js
       - tests/data-acquisition.test.js
       - tests/source-catalogue-consistency.test.js
+      - scripts/diagnose-three-open-gaps.js
       - .github/workflows/vidik-provider-classification.yml
 permissions:
   contents: read
