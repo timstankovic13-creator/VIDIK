@@ -10,7 +10,8 @@ function response(record) {
 test('follows actual CKAN package relationships with bounded, deduplicated traversal', async () => {
   const calls = [];
   const source = {
-    sourceId: 'ca-program-discovery', jurisdiction: 'CA', domain: 'intervention-universe',
+    sourceId: 'ca-program-discovery', provider: 'Government of Canada Open Data',
+    jurisdiction: 'CA', domain: 'intervention-universe',
     tier: 'official_machine_readable', accessMethod: 'ckan-action-api',
     url: 'https://open.canada.ca/data/en/api/3/action/package_search?q='
   };
