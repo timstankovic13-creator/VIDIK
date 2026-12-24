@@ -1,0 +1,45 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { runRetrievalTournament } = require('./pipeline');
+
+const SOURCE = {
+  sourceId: 'ca-program-discovery',
+  provider: 'Government of Canada Open Government Portal',
+  jurisdiction: 'CA',
+  domain: 'intervention-universe',
+  tier: 'official_machine_readable',
+  accessMethod: 'ckan-action-api',
+  url: 'https://open.canada.ca/data/en/api/3/action/package_search?q=',
+  queryLimit: 2
+};
+function response(rows) {
+  const bytes = Buffer.from(JSON.stringify({ result: { results: rows } }));
+  return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
+}
+test('retrieval tournament executes four independent query arms with equal budgets and preserves relevance gates', async () => {
+  const requested = [];
+  const fetchImpl = async url => {
+    const query = new URL(url).searchParams.get('q') || '';
+    requested.push(query);
+    const isMechanism = /retaliation|youth opportunity/i.test(query);
+    const isProgram = /program directory|municipal budget|grant award|procurement contract/i.test(query);
+    const rows = isMechanism
+      ? [{ id: 'm1', title: 'Community violence intervention program', notes: 'Violence interruption and victim support address retaliation risk.', tags: [{name:'violent crime'}] }]
+      : isProgram
+        ? [{ id: 'p1', title: 'Youth employment and mentoring program', notes: 'Paid work and mentoring provide alternatives for youth at risk of violence.', tags: [{name:'violent crime'}] }]
+        : [{ id: 'b1', title: 'Violence prevention program', notes: 'Community violence prevention services.', tags: [{name:'violent crime'}] }];
+    return response(rows);
+  };
+  const result = await runRetrievalTournament({
+    problem: 'reduce violent crime', geography: 'Ottawa, Canada',
+    mechanisms: ['retaliation risk', 'youth opportunity'],
+    sources: [SOURCE], fetchImpl, queriesPerSource: 2
+  });
+  assert.deepEqual(result.arms.map(arm => arm.id), ['baseline','intervention-first','mechanism-first','hybrid']);
+  assert.ok(result.arms.every(arm => arm.requestCount === 2), 'every arm must consume the same two-query budget');
+  assert.ok(result.arms.every(arm => arm.candidates.every(candidate => candidate.name)), 'all candidates must pass the production extractor');
+  assert.ok(result.arms.every(arm => arm.failedRequests === 0));
+  assert.ok(new Set(requested).size > 2, 'arms must issue genuinely different source queries');
+  assert.ok(result.arms.some(arm => arm.uniqueVsBaseline > 0), 'test fixture must demonstrate strategy-specific discoveries');
+});

@@ -87,4 +87,84 @@ async function runEvidencePipeline({
   };
 }
 
-module.exports = { runEvidencePipeline };
+
+// Runs four genuinely independent query plans through the production source adapters.
+// Each arm receives the same source set, query budget, relevance filter and timeout policy.
+// Automatic family/literature expansions are disabled so one arm cannot borrow another's work.
+async function runRetrievalTournament({
+  problem, geography, jurisdiction = 'CA', workspace = 'municipal',
+  mechanisms = [], sources, fetchImpl, queriesPerSource = 2
+} = {}) {
+  if (!Array.isArray(sources) || !sources.length || typeof fetchImpl !== 'function') {
+    throw new Error('tournament-sources-and-fetch-required');
+  }
+  const baseline = require('../../js/source-driven-intervention-discovery').buildDiscoveryQueryPlan;
+  const interventionPlan = planInterventionFirst({ problem, geography });
+  const mechanismPlan = planMechanisms({ problem, geography, mechanisms });
+  const baselinePlan = baseline(problem, workspace, queriesPerSource).slice(0, queriesPerSource);
+  const arms = [
+    { id: 'baseline', plan: baselinePlan },
+    { id: 'intervention-first', plan: interventionPlan.slice(0, queriesPerSource).map(x => ({ query: x.query, queryLayer: 'intervention-first:' + x.sourceType })) },
+    { id: 'mechanism-first', plan: mechanismPlan.slice(0, queriesPerSource).map(x => ({ query: x.query, queryLayer: 'mechanism-first:' + x.mechanism })) },
+    { id: 'hybrid', plan: [
+      ...interventionPlan.slice(0, 1).map(x => ({ query: x.query, queryLayer: 'hybrid:intervention' })),
+      ...mechanismPlan.slice(0, Math.max(0, queriesPerSource - 1)).map(x => ({ query: x.query, queryLayer: 'hybrid:mechanism' }))
+    ] }
+  ];
+  const results = [];
+  for (const arm of arms) {
+    const armSources = sources.map(source => ({ ...source, queryLimit: queriesPerSource }));
+    const discovery = await discoverSourceDrivenInterventions({
+      problem, jurisdiction, workspace, sources: armSources, fetchImpl,
+      queryPlanOverride: arm.plan, disableAutomaticExpansions: true, exhaustQueryPlan: true
+    });
+    const candidates = discovery.candidates || [];
+    const attempts = discovery.sourceSearches.flatMap(source => source.attempts || []);
+    const families = [...new Set(candidates.flatMap(candidate => candidate.interventionFamily || []))].sort();
+    results.push({
+      id: arm.id,
+      plannedQueries: arm.plan.map(item => item.query),
+      requestCount: attempts.length,
+      failedRequests: attempts.filter(item => item.status === 'search-failed').length,
+      rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
+      recordsConsidered: attempts.reduce((sum, item) => sum + Number(item.recordsConsidered || 0), 0),
+      extractedCandidates: attempts.reduce((sum, item) => sum + Number(item.extractedCandidates || item.candidatesReturned || 0), 0),
+      rejectedByRelevance: attempts.reduce((sum, item) => sum + Number(item.rejectedByRelevance || 0), 0),
+      uniqueCandidates: candidates.length,
+      families,
+      familyCount: families.length,
+      candidates: candidates.map(candidate => ({
+        id: candidate.id, name: candidate.name,
+        family: candidate.interventionFamily || [],
+        source: candidate.discovery?.source || null,
+        url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
+      })),
+      sourceDiagnostics: discovery.sourceSearches.map(source => ({
+        sourceId: source.sourceId, requests: source.queriesAttempted,
+        failures: source.failedQueryCount, status: source.status
+      }))
+    });
+  }
+  const baselineIds = new Set(results.find(arm => arm.id === 'baseline').candidates.map(item => item.id));
+  for (const arm of results) {
+    const ids = new Set(arm.candidates.map(item => item.id));
+    arm.uniqueVsBaseline = [...ids].filter(id => !baselineIds.has(id)).length;
+    arm.overlapWithBaseline = [...ids].filter(id => baselineIds.has(id)).length;
+  }
+  return {
+    schemaVersion: 'vidik.retrieval-tournament.v1',
+    problem, geography, jurisdiction, queriesPerSource,
+    sourceIds: sources.map(source => source.sourceId),
+    arms: results,
+    ranking: [...results].sort((a, b) =>
+      b.uniqueCandidates - a.uniqueCandidates ||
+      b.familyCount - a.familyCount ||
+      a.failedRequests - b.failedRequests
+    ).map((arm, index) => ({ rank: index + 1, id: arm.id,
+      uniqueCandidates: arm.uniqueCandidates, familyCount: arm.familyCount,
+      uniqueVsBaseline: arm.uniqueVsBaseline, failedRequests: arm.failedRequests
+    }))
+  };
+}
+
+module.exports = { runEvidencePipeline, runRetrievalTournament };
