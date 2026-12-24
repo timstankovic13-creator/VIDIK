@@ -419,5 +419,33 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   if (previousOpenAireClientSecretForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecretForOAuth;
   if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
+  // Exercise the production default provider slot, not a custom test slot.
+  // Two concurrent Crossref requests must serialize so the second observes the
+  // shared host cooldown established by the first 429 instead of racing upstream.
+  let productionCrossrefCalls = 0;
+  const productionCrossrefCooldowns = new Map();
+  const productionCrossrefSource = {
+    ...source,
+    sourceId: 'crossref-works',
+    url: 'https://api.crossref.org/works?query=production-single-flight'
+  };
+  const productionCrossrefFetch = async () => {
+    productionCrossrefCalls += 1;
+    return {
+      ok: false,
+      status: 429,
+      headers: { get: name => name.toLowerCase() === 'retry-after' ? '120' : null },
+      text: async () => JSON.stringify({ error: { message: 'production-path rate limit' } }),
+      arrayBuffer: async () => Buffer.alloc(0)
+    };
+  };
+  const productionCrossrefResults = await Promise.allSettled([
+    Acquisition.retrieve(productionCrossrefSource, { fetchImpl: productionCrossrefFetch, providerCooldowns: productionCrossrefCooldowns }),
+    Acquisition.retrieve(productionCrossrefSource, { fetchImpl: productionCrossrefFetch, providerCooldowns: productionCrossrefCooldowns })
+  ]);
+  assert.equal(productionCrossrefCalls, 1, 'production Crossref requests must serialize around the shared 429 cooldown');
+  assert.equal(productionCrossrefResults.filter(result => result.status === 'rejected' && result.reason.message === 'upstream-http:429').length, 1);
+  assert.equal(productionCrossrefResults.filter(result => result.status === 'rejected' && result.reason.message === 'provider-cooldown-active').length, 1);
+
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
