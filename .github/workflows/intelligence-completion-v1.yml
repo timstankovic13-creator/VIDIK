@@ -45,6 +45,17 @@ jobs:
       - name: Radical six-stream integrated discovery sample
         timeout-minutes: 5
         run: node --test experiments/radical-evidence-engine/pipeline.integration.test.js
+      - name: Bounded live retrieval strategy tournament
+        timeout-minutes: 10
+        run: node experiments/radical-evidence-engine/run-live-tournament.js
+      - name: Preserve live retrieval comparison results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-live-retrieval-tournament
+          path: artifacts/live-retrieval-tournament.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Insight Quality fast capture/replay contracts
         run: |
           node --check tests/insight-quality-battery.test.js

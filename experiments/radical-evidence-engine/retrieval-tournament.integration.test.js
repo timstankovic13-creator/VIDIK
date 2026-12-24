@@ -17,13 +17,19 @@ function response(rows) {
   const bytes = Buffer.from(JSON.stringify({ result: { results: rows } }));
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
+function packageResponse(record) {
+  const bytes = Buffer.from(JSON.stringify({ success: true, result: record }));
+  return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
+}
 test('retrieval tournament executes four independent query arms with equal budgets and preserves relevance gates', async () => {
   const requested = [];
   const fetchImpl = async url => {
-    const query = new URL(url).searchParams.get('q') || '';
+    const parsed = new URL(url);
+    const query = parsed.searchParams.get('q') || '';
     requested.push(query);
+    if (parsed.pathname.endsWith('/package_show')) return packageResponse({ id: parsed.searchParams.get('id'), title: 'Linked catalogue record', notes: 'Official catalogue record.' });
     const isMechanism = /retaliation|youth opportunity/i.test(query);
-    const isProgram = /program directory|municipal budget|grant award|procurement contract/i.test(query);
+    const isProgram = /program|budget|grant|contract/i.test(query);
     const rows = isMechanism
       ? [{ id: 'm1', title: 'Community violence intervention program', notes: 'Violence interruption and victim support address retaliation risk.', tags: [{name:'violent crime'}] }]
       : isProgram
@@ -42,4 +48,9 @@ test('retrieval tournament executes four independent query arms with equal budge
   assert.ok(result.arms.every(arm => arm.failedRequests === 0));
   assert.ok(new Set(requested).size > 2, 'arms must issue genuinely different source queries');
   assert.ok(result.arms.some(arm => arm.uniqueVsBaseline > 0), 'test fixture must demonstrate strategy-specific discoveries');
+  assert.ok(result.arms.every(arm => arm.relevanceAcceptanceProxy === 1));
+  assert.ok(result.evidenceAtoms.every(atom => atom.claimType === 'program-description' && atom.effectEstimate === null));
+  assert.ok(result.verification.every(claim => claim.status === 'needs-independent-verification'));
+  assert.equal(result.graph.failures.length, 0);
+  assert.ok(result.graph.nodes.length >= 1, 'graph stream must traverse a CKAN package_show record');
 });

@@ -7,6 +7,7 @@ const expandGraph = require('./03-evidence-graph/graph');
 const extractAtoms = require('./04-evidence-atoms/extract');
 const { compareArms } = require('./05-search-tournament/tournament');
 const verifyClaims = require('./06-decision-verification/verify');
+const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
 
 async function runEvidencePipeline({
@@ -130,13 +131,20 @@ async function runRetrievalTournament({
       recordsConsidered: attempts.reduce((sum, item) => sum + Number(item.recordsConsidered || 0), 0),
       extractedCandidates: attempts.reduce((sum, item) => sum + Number(item.extractedCandidates || item.candidatesReturned || 0), 0),
       rejectedByRelevance: attempts.reduce((sum, item) => sum + Number(item.rejectedByRelevance || 0), 0),
+      relevantExtractedCandidates: attempts.reduce((sum, item) => sum + Number(item.candidatesReturned || 0), 0),
+      relevanceAcceptanceProxy: (() => { const accepted = attempts.reduce((sum, item) => sum + Number(item.candidatesReturned || 0), 0); const rejected = attempts.reduce((sum, item) => sum + Number(item.rejectedByRelevance || 0), 0); return accepted + rejected ? accepted / (accepted + rejected) : null; })(),
       uniqueCandidates: candidates.length,
+      expectedFamilies: discovery.interventionUniverse?.expectedInterventionFamilies || [],
+      missingFamilies: discovery.interventionUniverse?.missingInterventionFamilies || [],
+      familyCoverageRatio: Number(discovery.interventionUniverse?.coverageRatio || 0),
       families,
       familyCount: families.length,
       candidates: candidates.map(candidate => ({
-        id: candidate.id, name: candidate.name,
+        id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
         source: candidate.discovery?.source || null,
+        datasetId: candidate.discovery?.datasetId || null,
+        discoveryText: candidate.discoveryText || candidate.description || candidate.name,
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
       sourceDiagnostics: discovery.sourceSearches.map(source => ({
@@ -145,7 +153,34 @@ async function runRetrievalTournament({
       }))
     });
   }
-  const baselineIds = new Set(results.find(arm => arm.id === 'baseline').candidates.map(item => item.id));
+  const allCandidates = [...new Map(results.flatMap(arm => arm.candidates)
+    .filter(candidate => candidate.canonicalName || candidate.name)
+    .map(candidate => [String(candidate.canonicalName || candidate.name).toLowerCase(), candidate])).values()];
+  const graphBySource = [];
+  for (const source of sources) {
+    const seeds = allCandidates.filter(candidate => candidate.source === source.sourceId && candidate.datasetId);
+    if (!seeds.length) continue;
+    graphBySource.push({
+      sourceId: source.sourceId,
+      ...(await expandCkanPackageGraph({ source, seeds, fetchImpl, maxSeedRecords: 1, maxRelatedPerSeed: 2 }))
+    });
+  }
+  const evidenceAtoms = extractAtoms({
+    sourceId: sources.map(source => source.sourceId).join('+'),
+    passages: allCandidates.map(candidate => ({
+      text: candidate.discoveryText, intervention: candidate.name,
+      claimType: 'program-description', outcome: null,
+      effectEstimate: null, locator: candidate.url
+    }))
+  });
+  const verification = verifyClaims({
+    claims: allCandidates.map((candidate, index) => ({
+      text: 'An official catalogue record describes this intervention: ' + candidate.name,
+      supportingEvidence: evidenceAtoms[index] ? [evidenceAtoms[index].id] : [],
+      targetJurisdiction: jurisdiction, sourceJurisdictions: [jurisdiction]
+    }))
+  });
+  const baselineNames = new Set(results.find(arm => arm.id === 'baseline').candidates.map(item => String(item.canonicalName || item.name).toLowerCase()));
   for (const arm of results) {
     const ids = new Set(arm.candidates.map(item => item.id));
     arm.uniqueVsBaseline = [...ids].filter(id => !baselineIds.has(id)).length;
@@ -156,9 +191,15 @@ async function runRetrievalTournament({
     problem, geography, jurisdiction, queriesPerSource,
     sourceIds: sources.map(source => source.sourceId),
     arms: results,
+    graph: { nodes: graphBySource.flatMap(item => item.nodes), edges: graphBySource.flatMap(item => item.edges), failures: graphBySource.flatMap(item => item.failures), sources: graphBySource },
+    evidenceAtoms,
+    verification,
+    verificationSummary: { total: verification.length, independentlyVerified: verification.filter(item => item.status === 'verified').length, awaitingIndependentVerification: verification.filter(item => item.status === 'needs-independent-verification').length },
+    rankingBasis: 'descriptive only: unique relevant catalogue leads, expected-family coverage, relevance-gate acceptance and failures; not a gold-standard causal-evidence score',
     ranking: [...results].sort((a, b) =>
+      b.familyCoverageRatio - a.familyCoverageRatio ||
+      b.relevanceAcceptanceProxy - a.relevanceAcceptanceProxy ||
       b.uniqueCandidates - a.uniqueCandidates ||
-      b.familyCount - a.familyCount ||
       a.failedRequests - b.failedRequests
     ).map((arm, index) => ({ rank: index + 1, id: arm.id,
       uniqueCandidates: arm.uniqueCandidates, familyCount: arm.familyCount,

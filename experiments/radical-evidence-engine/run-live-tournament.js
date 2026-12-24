@@ -23,10 +23,12 @@ async function main() {
     reports.push(report);
     console.log('LIVE_RETRIEVAL_TOURNAMENT_CASE ' + JSON.stringify({
       problem: report.problem, ranking: report.ranking,
+      graph: { nodes: report.graph.nodes.length, edges: report.graph.edges.length, failures: report.graph.failures.length },
+      evidenceAtoms: report.evidenceAtoms.length, claimsAwaitingVerification: report.verificationSummary.awaitingIndependentVerification,
       arms: report.arms.map(arm => ({
         id: arm.id, requests: arm.requestCount, failures: arm.failedRequests,
         records: arm.recordsConsidered, candidates: arm.uniqueCandidates,
-        families: arm.families, novel: arm.uniqueVsBaseline
+        families: arm.families, familyCoverage: arm.familyCoverageRatio, relevanceProxy: arm.relevanceAcceptanceProxy, novel: arm.uniqueVsBaseline
       }))
     }));
   }
