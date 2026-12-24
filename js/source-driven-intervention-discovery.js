@@ -256,7 +256,7 @@ const INTERVENTION_FAMILIES = [
   ['health-service','clinic','treatment','health','emergency response','care navigation','community paramedicine','community health worker','mobile crisis','overdose prevention','naloxone distribution','supervised consumption','drug checking','medications for opioid use disorder'],
   ['climate-resilience','cooling centre','cooling center','cooling infrastructure','shade infrastructure','tree canopy','heat','smoke','emergency response','clean air shelter','home cooling','flood mitigation','stormwater','weatherization'],
   ['employment','training','worker','employment','staffing','job placement','career pathway','apprenticeship','reskilling','wage subsidy','structured hiring','structured recruitment','cv screening','skills-based screening','skill-based screening','blind recruitment','blind cv screening','inclusive recruitment','work sample assessment','selection assessment','unconscious bias'],
-  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','utility assistance','energy assistance','supplier diversification','carrier diversification','inventory buffer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant'],
+  ['economic-support','grant','funding','subsidy','benefit','voucher','cash transfer','working capital','business financing','utility assistance','energy assistance','utility arrears assistance','low-income energy assistance','home energy assistance','supplier diversification','carrier diversification','inventory buffer','congestion pricing','road pricing','parking pricing','parking management','permit fee waiver','permit fee deferral','development charge deferral','development incentive','density bonus','rent bank','rental arrears grant','tenant emergency grant'],
   ['infrastructure','infrastructure','facility','project','preventive maintenance','asset management','capacity expansion','redundancy','retrofit','water efficiency','water conservation','route optimization','delivery scheduling','fleet optimization','dispatch optimization','delivery tracking','warehouse process automation','delivery capacity planning','last-mile network redesign','concurrent application review','cross-departmental review coordination'],
   ['digital-access','broadband','internet','wi-fi','wifi','device','digital literacy','public computer','community technology','hotspot','digital inclusion','remote service enablement','customer self-service','accessible digital channel','remote service provision','digital service access'],
   ['regulatory','inspection','licensing','permit','regulation','compliance','internal controls','governance','water-use restriction','water use restriction','procurement process redesign','procurement workflow automation','e-procurement','digital procurement','procurement modernization','purchase order automation','phased permitting','delegated planning approvals','pre-approved building plans','certified professional program','concurrent application review','AI plan precheck'],
@@ -1557,6 +1557,7 @@ function extractOpenAlexInterventionLeads(payload, source, problem, workspace = 
     const titleMatched = matched.filter(term => title.toLowerCase().includes(term));
     const textDomains = [...new Set([...discoveryDomains(searchable), ...inferWorkspaceDomains(searchable, workspace)])];
     const domainRelevant = !problemDomains.length || problemDomains.some(domain => textDomains.includes(domain));
+    if (!domainRelevant) continue;
     const queryLower = String(query || '').toLowerCase();
     const queryTerms = terms.filter(term => queryLower.includes(term)).slice(0, 4);
     // A bounded query-backed lead is allowed only when the literature result itself
@@ -1644,7 +1645,7 @@ function extractCrossrefInterventionLeads(payload, source, problem, workspace = 
     const lower = searchable.toLowerCase();
     const matched = terms.filter(term => lower.includes(term)).sort((a, b) => b.length - a.length).slice(0, 3);
     const titleMatched = matched.filter(term => title.toLowerCase().includes(term));
-    const explicitResearchCue = /\b(randomi[sz]ed|trial|quasi-experimental|difference-in-differences|policy evaluation|program evaluation|service evaluation|implementation evaluation|evaluated|implemented|implementation|assigned|intervention group|control group|pilot|program|programme|service|initiative|treatment)\b/i.test(searchable);
+    const explicitResearchCue = /\b(randomi[sz]ed|trial|quasi-experimental|difference-in-differences|policy evaluation|program evaluation|service evaluation|implementation evaluation|evaluated|implemented|implementation|assigned|intervention group|control group|pilot)\b/i.test(searchable);
     const textDomains = [...new Set([...discoveryDomains(searchable), ...inferWorkspaceDomains(searchable, workspace)])];
     const domainRelevant = !problemDomains.length || problemDomains.some(domain => textDomains.includes(domain));
     const queryLower = String(query || '').toLowerCase();
@@ -1654,7 +1655,7 @@ function extractCrossrefInterventionLeads(payload, source, problem, workspace = 
       .slice(0, 3);
     const selectedTerms = titleMatched.length
       ? titleMatched
-      : (queryBackedTerms.length ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 3) : []);
+      : (explicitResearchCue && queryBackedTerms.length ? [...new Set([...matched, ...queryBackedTerms])].slice(0, 3) : []);
     for (const term of selectedTerms) {
       const name = term.replace(/\b(programme|initiative|project|pilot)\b/g,'program').replace(/\b(centre|center)\b/g,'centre');
       // Crossref often returns topical mentions rather than tested interventions.
