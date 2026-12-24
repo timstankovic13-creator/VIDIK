@@ -7,7 +7,7 @@ const expandGraph = require('./03-evidence-graph/graph');
 const extractAtoms = require('./04-evidence-atoms/extract');
 const { compareArms } = require('./05-search-tournament/tournament');
 const verifyClaims = require('./06-decision-verification/verify');
-const { discoverSourceDrivenInterventions } = require('../../../js/source-driven-intervention-discovery');
+const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
