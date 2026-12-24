@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: vidik-provider-classification
+  group: vidik-provider-classification-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   provider-classification:
