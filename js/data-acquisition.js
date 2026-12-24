@@ -9,7 +9,31 @@ const MAX_DEFAULT_BYTES = 25*1024*1024, DEFAULT_MAX_REDIRECTS=5, DEFAULT_REQUEST
 
 let openAireTokenCache = null;
 let openAireTokenRequest = null;
-async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.now) {
+async function fetchOpenAireAuthJson(fetchImpl, endpoint, options = {}, timeoutMs = 8000) {
+  const controller = new AbortController();
+  let timeoutHandle;
+  const request = (async () => {
+    const response = await fetchImpl(endpoint, { ...options, signal: controller.signal });
+    if (!response.ok) {
+      const error = new Error('openaire-auth-token-http:' + response.status);
+      error.status = response.status;
+      throw error;
+    }
+    const payload = typeof response.json === 'function'
+      ? await response.json()
+      : JSON.parse(Buffer.from(await response.arrayBuffer()).toString('utf8'));
+    return payload;
+  })();
+  const timeout = new Promise((_, reject) => {
+    timeoutHandle = setTimeout(() => {
+      controller.abort();
+      reject(new Error('openaire-auth-timeout'));
+    }, timeoutMs);
+  });
+  try { return await Promise.race([request, timeout]); }
+  finally { clearTimeout(timeoutHandle); }
+}
+async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.now, { timeoutMs = 8000 } = {}) {
   const clientId = process.env.OPENAIRE_CLIENT_ID;
   const clientSecret = process.env.OPENAIRE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return process.env.OPENAIRE_API_TOKEN || null;
@@ -18,19 +42,11 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
   openAireTokenRequest = (async () => {
     const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
     const requestToken = async endpoint => {
-      const response = await fetchImpl(endpoint, {
+      const payload = await fetchOpenAireAuthJson(fetchImpl, endpoint, {
         method: 'POST',
         headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
         body: 'grant_type=client_credentials'
-      });
-      if (!response.ok) {
-        const error = new Error('openaire-auth-token-http:' + response.status);
-        error.status = response.status;
-        throw error;
-      }
-      const payload = typeof response.json === 'function'
-        ? await response.json()
-        : JSON.parse(Buffer.from(await response.arrayBuffer()).toString('utf8'));
+      }, timeoutMs);
       if (!payload?.access_token) throw new Error('openaire-auth-token-missing');
       const expiresIn = Number(payload.expires_in) || 3600;
       openAireTokenCache = { token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
@@ -46,11 +62,14 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
       // route is gone; never send credentials to an untrusted discovery URL.
       if (![404, 410].includes(Number(legacyError?.status))) throw legacyError;
       const discoveryUrl = 'https://aai.openaire.eu/auth/realms/openaire/.well-known/openid-configuration';
-      const discovery = await fetchImpl(discoveryUrl, { headers: { accept: 'application/json' } });
-      if (!discovery.ok) throw legacyError;
-      const metadata = typeof discovery.json === 'function'
-        ? await discovery.json()
-        : JSON.parse(Buffer.from(await discovery.arrayBuffer()).toString('utf8'));
+      let metadata;
+      try {
+        metadata = await fetchOpenAireAuthJson(fetchImpl, discoveryUrl, {
+          headers: { accept: 'application/json' }
+        }, timeoutMs);
+      } catch (_) {
+        throw legacyError;
+      }
       const tokenEndpoint = new URL(String(metadata?.token_endpoint || ''));
       if (tokenEndpoint.origin !== 'https://aai.openaire.eu'
         || tokenEndpoint.pathname !== '/auth/realms/openaire/protocol/openid-connect/token') {
@@ -197,4 +216,4 @@ function validateRecord(record,{now=new Date(),maxAgeDays=null,requireAsOf=false
 function classifyEvidence({record,independentVerification=false,claimType='context',method=null,validation=null}={}){if(!record)return{status:'blocked',failures:['record-missing']};if(validation&&!validation.valid)return{status:'blocked',failures:validation.failures};if(claimType==='causal'&&!record.causalDesign&&!method)return{status:'potential',failures:['causal-design-metadata-missing']};if(independentVerification)return{status:'verified',failures:[]};if(record.derived)return{status:'estimated',failures:[]};return{status:'supported',failures:[]};}
 function compareSnapshot(previous,current){if(!previous)return{changed:true,reason:'no-prior-snapshot'};if(previous.contentHash===current.contentHash)return{changed:false,reason:'content-unchanged'};return{changed:true,reason:'content-hash-changed'};}
 function buildAcquisitionResult({manifest,candidates=[],records=[],gaps=[],failures=[],snapshots=[],plan=null,interventionUniverse=[]}={}){const ranked=rankSources(candidates),byDomain=Object.fromEntries(DATA_DOMAINS.map(domain=>[domain,ranked.filter(source=>source.domain===domain)])),coveredDomains=[...new Set(records.map(record=>record.domain))],requiredDomains=manifest.requirements.filter(r=>r.required).map(r=>r.domain),missingDomains=requiredDomains.filter(domain=>!coveredDomains.includes(domain));return{schemaVersion:'vidik.data-acquisition-result.v2',manifest,plan:plan||buildAcquisitionPlan({manifest,candidates}),sourceCandidates:ranked,candidatesByDomain:byDomain,interventionUniverse,records,gaps:[...new Set(gaps)],failures,snapshots,coverage:{requiredDomains,coveredDomains,missingDomains,complete:missingDomains.length===0&&failures.length===0},acquisitionHash:sha256({manifest,ranked,interventionUniverse,records,gaps,failures,snapshots})};}
-module.exports={DATA_DOMAINS,SOURCE_TIERS,EVIDENCE_STATUS,MAX_DEFAULT_BYTES,DEFAULT_REQUEST_TIMEOUT_MS,sha256,requiredDataManifest,rankSources,discoverSources,buildAcquisitionPlan,isPrivateHost,validateSourceDescriptor,validateRedirect,createProviderRequestSlot,acquireProviderRequestSlotWithTimeout,retrieve,parsePayload,normalizeRecord,validateRecord,classifyEvidence,compareSnapshot,buildAcquisitionResult};
+module.exports={DATA_DOMAINS,SOURCE_TIERS,EVIDENCE_STATUS,MAX_DEFAULT_BYTES,DEFAULT_REQUEST_TIMEOUT_MS,sha256,requiredDataManifest,rankSources,discoverSources,buildAcquisitionPlan,isPrivateHost,validateSourceDescriptor,validateRedirect,createProviderRequestSlot,acquireProviderRequestSlotWithTimeout,getOpenAireAccessToken,retrieve,parsePayload,normalizeRecord,validateRecord,classifyEvidence,compareSnapshot,buildAcquisitionResult};
