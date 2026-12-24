@@ -182,9 +182,9 @@ async function runRetrievalTournament({
   });
   const baselineNames = new Set(results.find(arm => arm.id === 'baseline').candidates.map(item => String(item.canonicalName || item.name).toLowerCase()));
   for (const arm of results) {
-    const ids = new Set(arm.candidates.map(item => item.id));
-    arm.uniqueVsBaseline = [...ids].filter(id => !baselineIds.has(id)).length;
-    arm.overlapWithBaseline = [...ids].filter(id => baselineIds.has(id)).length;
+    const names = new Set(arm.candidates.map(item => String(item.canonicalName || item.name).toLowerCase()));
+    arm.uniqueVsBaseline = [...names].filter(name => !baselineNames.has(name)).length;
+    arm.overlapWithBaseline = [...names].filter(name => baselineNames.has(name)).length;
   }
   return {
     schemaVersion: 'vidik.retrieval-tournament.v1',

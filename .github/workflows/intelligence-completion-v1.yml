@@ -44,7 +44,12 @@ jobs:
         run: node --test tests/external-open-world-benchmark.test.js
       - name: Radical six-stream integrated discovery sample
         timeout-minutes: 5
-        run: node --test experiments/radical-evidence-engine/pipeline.integration.test.js
+        run: |
+          node --test experiments/radical-evidence-engine/pipeline.integration.test.js
+          node --test experiments/radical-evidence-engine/01-intervention-first/planner.test.js
+          node --test experiments/radical-evidence-engine/02-mechanism-first/planner.test.js
+          node --test experiments/radical-evidence-engine/retrieval-tournament.integration.test.js
+          node --test experiments/radical-evidence-engine/03-evidence-graph/ckan.test.js
       - name: Bounded live retrieval strategy tournament
         timeout-minutes: 10
         run: node experiments/radical-evidence-engine/run-live-tournament.js
