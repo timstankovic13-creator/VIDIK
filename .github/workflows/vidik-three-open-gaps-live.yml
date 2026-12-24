@@ -1,0 +1,37 @@
+name: VIDIK Three Open-Gap Live Discovery
+run-name: Three open-gap live discovery — ${{ github.ref_name }}
+on:
+  push:
+    branches:
+      - experiment/openaire-terminal-auth-failure-2026-12-23
+    paths:
+      - scripts/diagnose-three-open-gaps.js
+      - .github/workflows/vidik-three-open-gaps-live.yml
+      - js/source-driven-intervention-discovery.js
+      - js/source-registry.js
+      - js/data-acquisition.js
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vidik-live-public-provider-diagnostics
+  cancel-in-progress: false
+jobs:
+  three-open-gaps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run three focused live discovery cases
+        timeout-minutes: 20
+        run: node scripts/diagnose-three-open-gaps.js
