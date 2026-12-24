@@ -1,0 +1,1 @@
+module.exports = function planMechanisms({problem, geography, mechanisms=[]}) { if(!problem||!geography) throw new Error('problem-and-geography-required'); return mechanisms.map((m,i)=>({id:'MF-'+(i+1),mechanism:m,query:String(m)+' intervention '+problem+' '+geography,requiresMechanismEvidence:true})); };
