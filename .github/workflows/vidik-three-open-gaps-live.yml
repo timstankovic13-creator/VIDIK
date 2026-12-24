@@ -10,6 +10,7 @@ on:
       - js/source-driven-intervention-discovery.js
       - js/source-registry.js
       - js/data-acquisition.js
+      - tests/source-driven-intervention-discovery.test.js
   workflow_dispatch:
 permissions:
   contents: read
