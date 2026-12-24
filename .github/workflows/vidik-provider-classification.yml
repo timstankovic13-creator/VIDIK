@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/openaire-terminal-auth-failure-2026-12-23
+      - experiment/overnight-independent-stream-checks-2026-12-24
     paths:
       - js/source-driven-intervention-discovery.js
       - js/data-acquisition.js
@@ -13,6 +14,7 @@ on:
       - tests/data-acquisition.test.js
       - tests/source-catalogue-consistency.test.js
       - scripts/diagnose-three-open-gaps.js
+      - scripts/diagnose-source-stream-matrix.js
       - .github/workflows/vidik-provider-classification.yml
 permissions:
   contents: read
@@ -34,6 +36,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Validate live diagnostic script syntax
+        run: node --check scripts/diagnose-source-stream-matrix.js
       - name: Focused source-discovery regression tests
         run: |
           node --test tests/source-driven-intervention-discovery.test.js
