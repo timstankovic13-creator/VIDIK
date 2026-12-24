@@ -1,0 +1,49 @@
+name: VIDIK Cross-Jurisdiction Source Stream Matrix
+run-name: VIDIK source stream matrix — ${{ github.ref_name }}
+on:
+  push:
+    branches:
+      - experiment/overnight-independent-stream-checks-2026-12-24
+    paths:
+      - scripts/diagnose-source-stream-matrix.js
+      - .github/workflows/vidik-source-stream-matrix.yml
+      - js/source-driven-intervention-discovery.js
+      - js/source-registry.js
+      - js/data-acquisition.js
+  schedule:
+    # Ottawa winter time: 06:00 (UTC-5); shifts to 07:00 during daylight time.
+    - cron: '0 11 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: vidik-cross-jurisdiction-source-stream-matrix
+  cancel-in-progress: false
+jobs:
+  source-stream-matrix:
+    if: github.event_name == 'push' || github.event.schedule == '0 11 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    env:
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      CORE_API_KEY: ${{ secrets.CORE_API_KEY }}
+      CORE_COMMERCIAL_USE_APPROVED: ${{ secrets.CORE_COMMERCIAL_USE_APPROVED }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check Australia, South Australia, Victoria, New Zealand, Ireland and FEMA streams
+        run: node scripts/diagnose-source-stream-matrix.js | tee nightly-source-stream-matrix.json
+      - name: Retain cross-jurisdiction provider diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-nightly-source-stream-matrix
+          path: nightly-source-stream-matrix.json
+          if-no-files-found: warn
+          retention-days: 30
