@@ -1514,6 +1514,27 @@ test('municipal remote-service delivery activates digital and public-service cov
   }
 });
 
+test('enterprise remote-service discovery uses direct controlled recall queries and classifies service mechanisms', () => {
+  const problem = 'improve remote service delivery';
+  const plan = buildDiscoveryQueryPlan(problem, 'enterprise');
+  const recall = plan.filter(item => item.queryLayer === 'recall').map(item => item.query.toLowerCase());
+  for (const term of ['assisted digital service','omnichannel service delivery','customer self-service','remote service enablement']) {
+    assert.ok(recall.includes(term), 'enterprise recall must issue a direct query for ' + term);
+  }
+  const domains = inferWorkspaceDomains(problem, 'enterprise');
+  assert.ok(domains.includes('publicService'));
+  assert.ok(domains.includes('digitalAccess'));
+  assert.deepEqual(expectedInterventionFamilies(problem, 'enterprise'), ['public-service','digital-access']);
+  const classes = taxonomyTerms(problem, 'enterprise');
+  for (const term of ['assisted digital service','omnichannel service delivery','digital service portal','online service delivery','service channel redesign']) {
+    assert.ok(classes.includes(term), 'enterprise taxonomy must include ' + term);
+    assert.ok(isActionableInterventionTitle(term), 'controlled service mechanism must be actionable: ' + term);
+    const families = inferInterventionFamily(term);
+    assert.ok(families.includes('public-service'), term + ' must map to public-service');
+    assert.ok(families.includes('digital-access'), term + ' must map to digital-access');
+  }
+});
+
 test('description extraction does not promote a topic-only overdose prevention label', () => {
   const leads = extractCkanInterventionLeads({ result: { results: [
     { id: 'overdose-topic-summary', title: 'Public health overview', notes: 'This overview discusses overdose prevention and naloxone distribution as topics but does not describe a delivery program.' }
