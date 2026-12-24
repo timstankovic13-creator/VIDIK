@@ -31,6 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - run: node --test experiments/radical-evidence-engine/02-mechanism-first/planner.test.js
   evidence-graph:
     runs-on: ubuntu-latest
