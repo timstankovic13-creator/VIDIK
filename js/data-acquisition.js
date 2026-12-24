@@ -34,13 +34,30 @@ async function fetchOpenAireAuthJson(fetchImpl, endpoint, options = {}, timeoutM
   try { return await Promise.race([request, timeout]); }
   finally { clearTimeout(timeoutHandle); }
 }
-function awaitOpenAireTokenRequest(tokenRequest, signal) {
-  if (!signal) return tokenRequest;
-  if (signal.aborted) return Promise.reject(signal.reason || new Error('openaire-auth-aborted'));
+function awaitOpenAireTokenRequest(sharedRequest, signal, timeoutMs = 8000) {
+  sharedRequest.waiters += 1;
   return new Promise((resolve, reject) => {
-    const onAbort = () => reject(signal.reason || new Error('openaire-auth-aborted'));
-    signal.addEventListener('abort', onAbort, { once: true });
-    tokenRequest.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    let settled = false;
+    let timeoutHandle;
+    const finish = (handler, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutHandle);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      sharedRequest.waiters = Math.max(0, sharedRequest.waiters - 1);
+      if (sharedRequest.waiters === 0 && !sharedRequest.settled) {
+        sharedRequest.controller.abort(new Error('openaire-auth-no-active-waiters'));
+      }
+      handler(value);
+    };
+    const onAbort = () => finish(reject, signal.reason || new Error('openaire-auth-aborted'));
+    if (signal?.aborted) return onAbort();
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    timeoutHandle = setTimeout(() => finish(reject, new Error('openaire-auth-timeout')), timeoutMs);
+    sharedRequest.promise.then(
+      token => finish(resolve, token),
+      error => finish(reject, error)
+    );
   });
 }
 async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.now, { timeoutMs = 8000, signal = null } = {}) {
@@ -48,11 +65,12 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
   const clientSecret = process.env.OPENAIRE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return process.env.OPENAIRE_API_TOKEN || null;
   if (openAireTokenCache && openAireTokenCache.expiresAt > now() + 60000) return openAireTokenCache.token;
-  if (openAireTokenRequest) return awaitOpenAireTokenRequest(openAireTokenRequest, signal);
+  if (openAireTokenRequest) return awaitOpenAireTokenRequest(openAireTokenRequest, signal, timeoutMs);
 
   // The OAuth exchange is shared across cases. It must have its own bounded
   // timeout, not the first caller's AbortSignal: one expired case must not
   // cancel authentication for every other case waiting on the same token.
+  const sharedRequest = { controller: new AbortController(), waiters: 0, settled: false, promise: null };
   const tokenRequest = (async () => {
     const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
     const requestToken = async endpoint => {
@@ -60,7 +78,7 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
         method: 'POST',
         headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
         body: 'grant_type=client_credentials'
-      }, timeoutMs);
+      }, DEFAULT_REQUEST_TIMEOUT_MS, sharedRequest.controller.signal);
       if (!payload?.access_token) throw new Error('openaire-auth-token-missing');
       const expiresIn = Number(payload.expires_in) || 3600;
       openAireTokenCache = { token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
@@ -77,7 +95,7 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
       try {
         metadata = await fetchOpenAireAuthJson(fetchImpl, discoveryUrl, {
           headers: { accept: 'application/json' }
-        }, timeoutMs);
+        }, DEFAULT_REQUEST_TIMEOUT_MS, sharedRequest.controller.signal);
       } catch (_) {
         throw legacyError;
       }
@@ -89,11 +107,15 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
       return requestToken(tokenEndpoint.toString());
     }
   })();
-  openAireTokenRequest = tokenRequest;
-  tokenRequest.finally(() => {
-    if (openAireTokenRequest === tokenRequest) openAireTokenRequest = null;
+  sharedRequest.promise = tokenRequest;
+  openAireTokenRequest = sharedRequest;
+  tokenRequest.then(
+    () => { sharedRequest.settled = true; },
+    () => { sharedRequest.settled = true; }
+  ).finally(() => {
+    if (openAireTokenRequest === sharedRequest) openAireTokenRequest = null;
   }).catch(() => {});
-  return awaitOpenAireTokenRequest(tokenRequest, signal);
+  return awaitOpenAireTokenRequest(sharedRequest, signal, timeoutMs);
 }
 function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null, overlapInFlightHosts = [] } = {}) {
   const lastRequestAt = new Map();
