@@ -1487,7 +1487,8 @@ test('blocked baseline problems receive bounded, problem-specific recall queries
     ['reduce customer churn', 'business', ['customer retention program', 'customer success management', 'customer loyalty program', 'customer onboarding program']],
     ['improve accessibility for customers with disabilities', 'business', ['accessible customer service', 'disability accommodation program', 'assistive technology for customers', 'accessible digital customer support']],
     ['evaluate ways to reduce hospital waiting times', 'research', ['appointment scheduling', 'patient flow management', 'triage redesign', 'discharge coordination']],
-    ['study energy poverty interventions', 'research', ['home energy assistance', 'energy bill assistance', 'weatherization assistance', 'energy efficiency retrofit']]
+    ['study energy poverty interventions', 'research', ['home energy assistance', 'energy bill assistance', 'weatherization assistance', 'energy efficiency retrofit']],
+    ['improve remote service delivery', 'municipal', ['remote service enablement', 'customer self-service', 'accessible digital channel', 'digital service access']]
   ];
   for (const [problem, workspace, expectedTerms] of cases) {
     const plan = buildDiscoveryQueryPlan(problem, workspace);
@@ -1496,6 +1497,28 @@ test('blocked baseline problems receive bounded, problem-specific recall queries
       assert.ok(recallQueries.includes(term), workspace + '/' + problem + ' must prioritize the controlled recall query: ' + term);
     }
   }
+});
+
+test('municipal remote-service delivery activates digital and public-service coverage and retrieval', () => {
+  const problem = 'improve remote service delivery';
+  const domains = inferWorkspaceDomains(problem, 'municipal');
+  const families = expectedInterventionFamilies(problem, 'municipal');
+  const plan = buildDiscoveryQueryPlan(problem, 'municipal');
+  const recall = plan.filter(item => item.queryLayer === 'recall').map(item => item.query.toLowerCase());
+  assert.ok(domains.includes('digitalAccess'));
+  assert.ok(domains.includes('publicService'));
+  assert.ok(families.includes('digital-access'));
+  assert.ok(families.includes('public-service'));
+  for (const term of ['remote service enablement','customer self-service','accessible digital channel','digital service access']) {
+    assert.ok(recall.includes(term), 'remote-service retrieval must include ' + term);
+  }
+});
+
+test('description extraction does not promote a topic-only overdose prevention label', () => {
+  const leads = extractCkanInterventionLeads({ result: { results: [
+    { id: 'overdose-topic-summary', title: 'Public health overview', notes: 'This overview discusses overdose prevention and naloxone distribution as topics but does not describe a delivery program.' }
+  ] } }, SOURCE, 'study interventions for opioid overdose prevention', 'research');
+  assert.ok(!leads.some(lead => /^overdose prevention$/i.test(lead.name)));
 });
 
 test('research workspace classifies energy poverty and hospital waiting-time domains', () => {
