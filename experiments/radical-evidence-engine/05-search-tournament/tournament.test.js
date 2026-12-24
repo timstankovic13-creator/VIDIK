@@ -1,0 +1,1 @@
+const test=require('node:test'), assert=require('node:assert/strict'); const x=require('./tournament'); test('compares arms by unique accepted evidence per request',()=>{const r=x.compareArms([{id:'a',retrieved:[1,2],accepted:[{id:'x'}],requestCount:2},{id:'b',retrieved:[1],accepted:[{id:'y'},{id:'z'}],requestCount:1}]);assert.equal(r[0].id,'b');});
