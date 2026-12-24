@@ -4,7 +4,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, inferInterventionFamily, discoveryRecallTerms, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
 const discoverSourceDrivenInterventions = options => discoverSourceDrivenInterventionsRaw({
   providerRequestSlot: async () => () => {},
   ...options
@@ -2112,4 +2112,28 @@ test('employee training completion relevance excludes generic job-placement opti
     discoveryText: ''
   }, 'business'), true);
   assert.ok(taxonomyTerms('increase employee training completion', 'business').includes('learning management system'));
+});
+
+
+test('research recall expands opioid overdose and energy poverty without synthesizing candidates', () => {
+  const opioid = discoveryRecallTerms('study interventions for opioid overdose prevention', 'research');
+  for (const term of ['naloxone distribution','supervised consumption services','drug checking service','medications for opioid use disorder']) {
+    assert.ok(opioid.includes(term), `missing opioid intervention retrieval term: ${term}`);
+  }
+  const energy = discoveryRecallTerms('study energy poverty interventions', 'research');
+  for (const term of ['low-income energy assistance','utility debt relief','home energy retrofit','direct energy assistance']) {
+    assert.ok(energy.includes(term), `missing energy-poverty retrieval term: ${term}`);
+  }
+});
+
+test('overdose and remote-service candidates receive meaningful cross-domain families', () => {
+  const overdoseFamilies = inferInterventionFamily('naloxone distribution and supervised consumption services');
+  assert.ok(overdoseFamilies.includes('health-service'));
+  assert.ok(overdoseFamilies.includes('public-safety'));
+  const energyFamilies = inferInterventionFamily('utility arrears assistance and home energy retrofit');
+  assert.ok(energyFamilies.includes('energy'));
+  assert.ok(energyFamilies.includes('economic-support'));
+  const remoteFamilies = inferInterventionFamily('remote service enablement and customer self-service');
+  assert.ok(remoteFamilies.includes('digital-access'));
+  assert.ok(remoteFamilies.includes('public-service'));
 });
