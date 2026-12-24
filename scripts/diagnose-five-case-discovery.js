@@ -92,6 +92,24 @@ async function main() {
       clearTimeout(timeout);
     }
   }
+  const sourceStreamSummary = new Map();
+  for (const result of results) {
+    for (const source of result.sources || []) {
+      const summary = sourceStreamSummary.get(source.sourceId) || {
+        sourceId: source.sourceId, calls: 0, statuses: {}, queriesAttempted: 0,
+        candidatesReturned: 0, failedQueryCount: 0, failureClasses: {}
+      };
+      summary.calls += 1;
+      summary.statuses[source.status || 'unknown'] = (summary.statuses[source.status || 'unknown'] || 0) + 1;
+      summary.queriesAttempted += Number(source.queriesAttempted || 0);
+      summary.candidatesReturned += Number(source.candidatesReturned || 0);
+      summary.failedQueryCount += Number(source.failedQueryCount || 0);
+      for (const [failureClass, count] of Object.entries(source.failureClasses || {})) {
+        summary.failureClasses[failureClass] = (summary.failureClasses[failureClass] || 0) + Number(count || 0);
+      }
+      sourceStreamSummary.set(source.sourceId, summary);
+    }
+  }
   const strongCount = results.filter(result => result.grade === 'STRONG').length;
   if (strongCount !== CASES.length) process.exitCode = 1;
   console.log(JSON.stringify({
@@ -99,6 +117,7 @@ async function main() {
     certification: false,
     casesRun: results.length,
     strongCount,
+    sourceStreamSummary: [...sourceStreamSummary.values()].sort((a, b) => a.sourceId.localeCompare(b.sourceId)),
     nonStrongCases: results.filter(result => result.grade !== 'STRONG').map(result => ({
       id: result.id,
       grade: result.grade,
