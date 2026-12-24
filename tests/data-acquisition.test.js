@@ -41,7 +41,9 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     await assert.rejects(
       Acquisition.getOpenAireAccessToken(async (_url, options) => {
         openAireAuthSignal = options.signal;
-        return new Promise(() => {});
+        return new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason || new Error('fetch-aborted')), { once: true });
+        });
       }, Date.now, { timeoutMs: 25 }),
       /openaire-auth-timeout/,
       'OpenAIRE OAuth must fail fast when the token endpoint never responds'
@@ -61,7 +63,9 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
         providerRequestSlot: async () => () => {},
         fetchImpl: async (_url, options) => {
           retrievalAuthSignal = options.signal;
-          return new Promise(() => {});
+          return new Promise((_resolve, reject) => {
+            options.signal.addEventListener('abort', () => reject(options.signal.reason || new Error('fetch-aborted')), { once: true });
+          });
         }
       }),
       /timeout/,
@@ -74,7 +78,8 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     const futureNow = () => Date.now() + 86400000;
     const sharedFetch = async (_url, options) => {
       sharedAuthSignal = options.signal;
-      return new Promise(resolve => {
+      return new Promise((resolve, reject) => {
+        options.signal.addEventListener('abort', () => reject(options.signal.reason || new Error('fetch-aborted')), { once: true });
         finishSharedAuth = () => resolve({
           ok: true,
           status: 200,
