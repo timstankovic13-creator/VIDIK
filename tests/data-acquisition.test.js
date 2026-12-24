@@ -205,6 +205,18 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   });
   await assert.rejects(Acquisition.retrieve(noHeader429Source, { fetchImpl: noHeader429Fetch }), error => error.message === 'provider-cooldown-active');
   assert.equal(noHeader429Calls, 1, '429 without Retry-After must still impose a bounded cooldown');
+  let zeroRetry429Calls = 0;
+  const zeroRetry429Fetch = async () => {
+    zeroRetry429Calls += 1;
+    if (zeroRetry429Calls === 1) return { ok: false, status: 429, headers: { get: name => name.toLowerCase() === 'retry-after' ? '0' : null }, text: async () => 'retry immediately' };
+    return { ok: true, status: 200, headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => Buffer.from('{"results":[]}') };
+  };
+  const zeroRetrySource = { ...rateLimitedSource, url: 'https://api.openalex.org/works?search=retry-zero' };
+  await assert.rejects(Acquisition.retrieve(zeroRetrySource, { fetchImpl: zeroRetry429Fetch }), error => error.message === 'upstream-http:429');
+  const zeroRetryResult = await Acquisition.retrieve(zeroRetrySource, { fetchImpl: zeroRetry429Fetch });
+  assert.equal(zeroRetryResult.retrieval.status, 200, 'an explicit Retry-After: 0 must permit an immediate retry');
+  assert.equal(zeroRetry429Calls, 2);
+
 
 
   // Concurrent calls can pass the initial cooldown check before the first 429
