@@ -28,12 +28,12 @@ function mockResponse(value) {
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
 
-test('Crossref intervention fallback is skipped only when OpenAlex meets candidate and family coverage thresholds', () => {
+test('Crossref primary fallback is skipped only when earlier discovery meets candidate and family coverage thresholds', () => {
   const mod = require('../js/source-driven-intervention-discovery');
   assert.equal(mod.shouldRunCrossrefInterventionFallback(
     mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
     { expectedFamilies: [], coverageRatio: 1 }
-  ), false, 'sufficient OpenAlex candidates with no required family gaps must avoid duplicate provider work');
+  ), false, 'sufficient earlier-source candidates with no required family gaps must avoid duplicate provider work');
   assert.equal(mod.shouldRunCrossrefInterventionFallback(
     mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
     { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE }
@@ -41,11 +41,41 @@ test('Crossref intervention fallback is skipped only when OpenAlex meets candida
   assert.equal(mod.shouldRunCrossrefInterventionFallback(
     mod.DISCOVERY_MIN_UNIQUE_CANDIDATES - 1,
     { expectedFamilies: [], coverageRatio: 1 }
-  ), true, 'Crossref remains available when OpenAlex candidate recall is insufficient');
+  ), true, 'Crossref remains available when earlier-source candidate recall is insufficient');
   assert.equal(mod.shouldRunCrossrefInterventionFallback(
     mod.DISCOVERY_MIN_UNIQUE_CANDIDATES,
     { expectedFamilies: ['prevention', 'treatment'], coverageRatio: mod.DISCOVERY_TARGET_FAMILY_COVERAGE - 0.01 }
   ), true, 'Crossref remains available when required intervention-family coverage is weak');
+});
+
+test('Crossref is queried before OpenAlex and OpenAlex remains the backup provider', async () => {
+  const calls = [];
+  const gdelt = {
+    sourceId: 'gdelt-doc-search', provider: 'GDELT DOC 2.0', jurisdiction: 'international',
+    domain: 'intervention-universe', tier: 'secondary_discovery',
+    accessMethod: 'public-news-search-api', url: 'https://api.gdeltproject.org/api/v2/doc/doc'
+  };
+  const result = await discoverSourceDrivenInterventions({
+    problem: 'increase employee training completion',
+    jurisdiction: 'US',
+    workspace: 'business',
+    sources: [gdelt],
+    rows: 5,
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      calls.push(parsed.hostname);
+      if (parsed.hostname === 'api.gdeltproject.org') return mockResponse({ articles: [] });
+      if (parsed.hostname === 'api.openaire.eu') return mockResponse({ results: [] });
+      if (parsed.hostname === 'api.crossref.org') return mockResponse({ message: { items: [] } });
+      if (parsed.hostname === 'api.openalex.org') return mockResponse({ results: [] });
+      throw new Error('unexpected-provider-host:' + parsed.hostname);
+    }
+  });
+  const order = result.sourceSearches.map(source => source.sourceId)
+    .filter(sourceId => ['openaire-graph', 'crossref-works', 'openalex-works'].includes(sourceId));
+  assert.deepEqual(order, ['openaire-graph', 'crossref-works', 'openalex-works']);
+  assert.ok(calls.indexOf('api.crossref.org') < calls.indexOf('api.openalex.org'),
+    'Crossref must be queried before OpenAlex when the earlier source has not met coverage thresholds');
 });
 
 test('Crossref fallback preserves the validated 18-query recall budget and prioritizes missing families', () => {
