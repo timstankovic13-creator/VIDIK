@@ -192,6 +192,20 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: wrappedFetch }), error => error.status === 429);
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: wrappedFetch }), error => error.message === 'provider-cooldown-active');
   assert.equal(wrappedFetchCalls, 1, 'wrapped fetch clients must retain Retry-After cooldowns across discovery requests');
+  let noHeader429Calls = 0;
+  const noHeader429Fetch = async () => {
+    noHeader429Calls += 1;
+    return { ok: false, status: 429, headers: { get: () => null }, text: async () => 'rate limited', arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  const noHeader429Source = { ...rateLimitedSource, url: 'https://api.gdeltproject.org/api/v2/doc/doc' };
+  await assert.rejects(Acquisition.retrieve(noHeader429Source, { fetchImpl: noHeader429Fetch }), error => {
+    assert.equal(error.message, 'upstream-http:429');
+    assert.equal(error.retryAfterMs, null, 'preserve the upstream Retry-After evidence as absent');
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(noHeader429Source, { fetchImpl: noHeader429Fetch }), error => error.message === 'provider-cooldown-active');
+  assert.equal(noHeader429Calls, 1, '429 without Retry-After must still impose a bounded cooldown');
+
 
   // Concurrent calls can pass the initial cooldown check before the first 429
   // arrives. A queued caller must re-check after it acquires the provider slot.
