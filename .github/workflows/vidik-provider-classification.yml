@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/openaire-terminal-auth-failure-2026-12-23
+      - experiment/openaire-auth-waiter-isolation-2026-12-24
     paths:
       - js/source-driven-intervention-discovery.js
       - js/data-acquisition.js
