@@ -42,6 +42,9 @@ jobs:
         run: node --test tests/intervention-relevance-scenarios.test.js
       - name: External open-world benchmark
         run: node --test tests/external-open-world-benchmark.test.js
+      - name: Radical six-stream integrated discovery sample
+        timeout-minutes: 5
+        run: node --test experiments/radical-evidence-engine/pipeline.integration.test.js
       - name: Insight Quality fast capture/replay contracts
         run: |
           node --check tests/insight-quality-battery.test.js
