@@ -1,6 +1,6 @@
 name: VIDIK One-Shot Focused + 60-Case Certification
 # Keep this workflow push-triggered on the isolated experiment branch; avoid PR-event duplicate runs.
-# Isolated baseline control and source-comparison certification workflow.
+# Isolated baseline control: rerun the canonical gate after diagnostics-module repair.
 # Mainline integration: run the same certification on the main-targeted integration branch.
 on:
   push:
