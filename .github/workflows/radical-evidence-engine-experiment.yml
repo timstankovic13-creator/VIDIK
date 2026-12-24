@@ -1,0 +1,29 @@
+name: Radical Evidence Engine Experiment
+on:
+  pull_request:
+    paths:
+      - 'experiments/radical-evidence-engine/**'
+      - '.github/workflows/radical-evidence-engine-experiment.yml'
+  push:
+    branches:
+      - experiment/radical-evidence-engine-2026-12-24
+    paths:
+      - 'experiments/radical-evidence-engine/**'
+      - '.github/workflows/radical-evidence-engine-experiment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: radical-evidence-engine-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: false
+jobs:
+  deterministic-prototype-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test experimental strategy primitives
+        run: node --test experiments/radical-evidence-engine/strategy-tournament.test.js
