@@ -47,6 +47,27 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
       'OpenAIRE OAuth must fail fast when the token endpoint never responds'
     );
     assert.ok(openAireAuthSignal?.aborted, 'OpenAIRE OAuth timeout must abort the underlying fetch');
+    let retrievalAuthSignal = null;
+    await assert.rejects(
+      Acquisition.retrieve({
+        url: 'https://api.openaire.eu/graph/v3/research-products',
+        sourceId: 'openaire-graph',
+        provider: 'OpenAIRE',
+        jurisdiction: 'CA',
+        domain: 'causal-evidence',
+        tier: 'official_publication'
+      }, {
+        requestTimeoutMs: 25,
+        providerRequestSlot: async () => () => {},
+        fetchImpl: async (_url, options) => {
+          retrievalAuthSignal = options.signal;
+          return new Promise(() => {});
+        }
+      }),
+      /timeout/,
+      'the acquisition request deadline must include OpenAIRE OAuth token acquisition'
+    );
+    assert.ok(retrievalAuthSignal?.aborted, 'the acquisition deadline must abort a stalled OpenAIRE auth request');
   } finally {
     if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
     else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
