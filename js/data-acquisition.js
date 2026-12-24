@@ -31,8 +31,20 @@ async function fetchOpenAireAuthJson(fetchImpl, endpoint, options = {}, timeoutM
       reject(new Error('openaire-auth-timeout'));
     }, timeoutMs);
   });
-  try { return await Promise.race([request, timeout]); }
-  finally { clearTimeout(timeoutHandle); }
+  let abortListener;
+  const aborted = signal ? new Promise((_, reject) => {
+    const rejectAbort = () => reject(signal.reason || new Error('openaire-auth-aborted'));
+    if (signal.aborted) rejectAbort();
+    else {
+      abortListener = rejectAbort;
+      signal.addEventListener('abort', abortListener, { once: true });
+    }
+  }) : new Promise(() => {});
+  try { return await Promise.race([request, timeout, aborted]); }
+  finally {
+    clearTimeout(timeoutHandle);
+    if (abortListener) signal.removeEventListener('abort', abortListener);
+  }
 }
 function awaitOpenAireTokenRequest(sharedRequest, signal, timeoutMs = 8000) {
   sharedRequest.waiters += 1;
