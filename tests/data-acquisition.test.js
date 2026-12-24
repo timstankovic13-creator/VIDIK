@@ -508,5 +508,21 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   if (previousOpenAireClientSecretForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecretForOAuth;
   if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
+  let queuedRequestSignal = null;
+  await assert.rejects(
+    Acquisition.acquireProviderRequestSlotWithTimeout(
+      async (_queuedSource, _queuedUrl, signal) => {
+        queuedRequestSignal = signal;
+        return new Promise(() => {});
+      },
+      source,
+      source.url,
+      25
+    ),
+    /provider-request-queue-timeout/,
+    'provider queue waits must fail within their own bounded deadline'
+  );
+  assert.ok(queuedRequestSignal?.aborted, 'a queue timeout must cancel the pending provider-slot request');
+
   console.log('data acquisition tests passed');
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
