@@ -1514,6 +1514,17 @@ test('municipal remote-service delivery activates digital and public-service cov
   }
 });
 
+test('OpenAIRE intervention search uses stable Graph API v3 parameters', () => {
+  const source = { sourceId: 'openaire-graph', url: 'https://api.openaire.eu/graph/v3/research-products' };
+  const url = new URL(buildOpenAireInterventionSearchUrl(source, 'assisted digital service', { rows: 7 }));
+  assert.equal(url.pathname, '/graph/v3/research-products');
+  assert.equal(url.searchParams.get('search'), 'assisted digital service');
+  assert.equal(url.searchParams.get('type'), 'publication');
+  assert.equal(url.searchParams.get('page'), '1');
+  assert.equal(url.searchParams.get('pageSize'), '7');
+  assert.equal(url.searchParams.has('page_size'), false);
+});
+
 test('enterprise remote-service discovery uses direct controlled recall queries and classifies service mechanisms', () => {
   const problem = 'improve remote service delivery';
   const plan = buildDiscoveryQueryPlan(problem, 'enterprise');
