@@ -1,13 +1,5 @@
 name: VIDIK Discovery Attempt Diagnostics
 on:
-  push:
-    branches:
-      - experiment/new-sources-from-60-60-baseline
-    paths:
-      - 'js/discovery-attempt-diagnostics.js'
-      - 'tests/discovery-attempt-diagnostics.test.js'
-      - 'tests/discovery-quality-60-baseline.test.js'
-      - '.github/workflows/vidik-discovery-attempt-diagnostics.yml'
   pull_request:
     branches:
       - baseline/2026-12-22-main-0c44b8d
