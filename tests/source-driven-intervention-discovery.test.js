@@ -2163,3 +2163,21 @@ test('overdose and remote-service candidates receive meaningful cross-domain fam
   assert.ok(remoteFamilies.includes('digital-access'));
   assert.ok(remoteFamilies.includes('public-service'));
 });
+
+
+test('enterprise remote-service delivery infers service and digital-access domains before retrieval', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const problem = 'improve remote service delivery';
+  const domains = mod.inferWorkspaceDomains(problem, 'enterprise');
+  assert.ok(domains.includes('publicService'), 'remote service delivery must map to enterprise public-service domain');
+  assert.ok(domains.includes('digitalAccess'), 'remote service delivery must map to enterprise digital-access domain');
+  assert.deepEqual(mod.expectedInterventionFamilies(problem, 'enterprise').sort(), ['digital-access', 'public-service']);
+  const profile = mod.enterpriseProblemProfile(problem);
+  assert.ok(profile, 'remote service delivery must resolve to its enterprise intervention profile');
+  for (const term of ['remote service enablement', 'customer self-service', 'accessible digital channel', 'device access support']) {
+    assert.ok(mod.taxonomyTerms(problem, 'enterprise').includes(term), 'enterprise profile must retain ' + term);
+  }
+  const plan = mod.buildDiscoveryQueryPlan(problem, 'enterprise', 18);
+  assert.ok(plan.some(item => /remote service delivery.*remote service enablement/i.test(item.query)),
+    'query plan must include profile-backed remote service mechanisms');
+});
