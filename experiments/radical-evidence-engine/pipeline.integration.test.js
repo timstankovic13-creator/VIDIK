@@ -95,7 +95,7 @@ test('integrated discovery pipeline runs all six streams across an 8-case blind-
       source: SOURCE,
       fetchImpl,
       graphEdges: [{
-        fromName: FIXTURES[scenario.key][0][1],
+        fromFirstCandidate: true,
         to: 'linked-implementation-record-' + scenario.key,
         type: 'implementation-report'
       }]
