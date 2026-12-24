@@ -2153,6 +2153,9 @@ test('overdose and remote-service candidates receive meaningful cross-domain fam
   const overdoseFamilies = inferInterventionFamily('naloxone distribution and supervised consumption services');
   assert.ok(overdoseFamilies.includes('health-service'));
   assert.ok(overdoseFamilies.includes('public-safety'));
+  const takeHomeNaloxoneFamilies = inferInterventionFamily('take-home naloxone program');
+  assert.ok(takeHomeNaloxoneFamilies.includes('health-service'));
+  assert.ok(takeHomeNaloxoneFamilies.includes('public-safety'));
   const energyFamilies = inferInterventionFamily('utility arrears assistance and home energy retrofit');
   assert.ok(energyFamilies.includes('energy'));
   assert.ok(energyFamilies.includes('economic-support'));
