@@ -1,6 +1,15 @@
 name: VIDIK Nightly Independent Stream Checks
 run-name: VIDIK overnight checks — ${{ github.event.schedule || github.ref_name }}
 on:
+  push:
+    branches:
+      - experiment/overnight-independent-stream-checks-2026-12-24
+    paths:
+      - .github/workflows/vidik-nightly-independent-stream-checks.yml
+      - scripts/diagnose-five-case-discovery.js
+      - scripts/diagnose-three-open-gaps.js
+      - tests/data-acquisition.test.js
+      - tests/source-driven-intervention-discovery.test.js
   schedule:
     # Ottawa winter time: 02:00, 04:00, and 05:00 (UTC-5).
     # These are staggered to avoid provider contention between live diagnostics.
@@ -13,6 +22,24 @@ concurrency:
   group: vidik-nightly-independent-stream-checks
   cancel-in-progress: false
 jobs:
+  workflow-configuration-check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: vidik-nightly-workflow-validation-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Validate scheduled diagnostic scripts
+        run: |
+          node --check scripts/diagnose-five-case-discovery.js
+          node --check scripts/diagnose-three-open-gaps.js
+          node --check scripts/diagnose-source-stream-matrix.js
+
   fast-regression:
     if: github.event.schedule == '0 7 * * *'
     runs-on: ubuntu-latest
