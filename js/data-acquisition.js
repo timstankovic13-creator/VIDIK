@@ -46,7 +46,8 @@ function awaitOpenAireTokenRequest(sharedRequest, signal, timeoutMs = 8000) {
       if (signal) signal.removeEventListener('abort', onAbort);
       sharedRequest.waiters = Math.max(0, sharedRequest.waiters - 1);
       if (sharedRequest.waiters === 0 && !sharedRequest.settled) {
-        sharedRequest.controller.abort(new Error('openaire-auth-no-active-waiters'));
+        if (openAireTokenRequest === sharedRequest) openAireTokenRequest = null;
+        sharedRequest.controller.abort();
       }
       handler(value);
     };
