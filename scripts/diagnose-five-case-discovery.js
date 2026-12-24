@@ -7,6 +7,7 @@ const {
   interventionMatchesProblem,
   expectedInterventionFamilies
 } = require('../js/source-driven-intervention-discovery');
+const { SOURCE_REGISTRY } = require('../js/source-registry');
 
 const CASES = [
   { id: 'baseline-homelessness', workspace: 'municipal', jurisdiction: 'CA', problem: 'reduce homelessness' },
@@ -118,6 +119,12 @@ async function main() {
     casesRun: results.length,
     strongCount,
     sourceStreamSummary: [...sourceStreamSummary.values()].sort((a, b) => a.sourceId.localeCompare(b.sourceId)),
+    registeredSourceInventory: {
+      enabled: SOURCE_REGISTRY.filter(source => source.enabled !== false).map(source => source.sourceId),
+      disabled: SOURCE_REGISTRY.filter(source => source.enabled === false).map(source => ({
+        sourceId: source.sourceId, reason: source.disabledReason || 'disabled-by-policy'
+      }))
+    },
     nonStrongCases: results.filter(result => result.grade !== 'STRONG').map(result => ({
       id: result.id,
       grade: result.grade,
