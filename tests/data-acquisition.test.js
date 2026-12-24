@@ -68,6 +68,30 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
       'the acquisition request deadline must include OpenAIRE OAuth token acquisition'
     );
     assert.ok(retrievalAuthSignal?.aborted, 'the acquisition deadline must abort a stalled OpenAIRE auth request');
+    let finishSharedAuth;
+    let sharedAuthSignal;
+    const firstWaiterController = new AbortController();
+    const futureNow = () => Date.now() + 86400000;
+    const sharedFetch = async (_url, options) => {
+      sharedAuthSignal = options.signal;
+      return new Promise(resolve => {
+        finishSharedAuth = () => resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ access_token: 'shared-token', expires_in: 3600 })
+        });
+      });
+    };
+    const firstWaiter = Acquisition.getOpenAireAccessToken(sharedFetch, futureNow, {
+      timeoutMs: 1000, signal: firstWaiterController.signal
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const secondWaiter = Acquisition.getOpenAireAccessToken(sharedFetch, futureNow, { timeoutMs: 1000 });
+    firstWaiterController.abort(new Error('first-waiter-cancelled'));
+    await assert.rejects(firstWaiter, /first-waiter-cancelled/);
+    assert.equal(sharedAuthSignal.aborted, false, 'one cancelled waiter must not abort a shared auth request while another waiter remains');
+    finishSharedAuth();
+    assert.equal(await secondWaiter, 'shared-token', 'the remaining waiter must receive the shared token');
   } finally {
     if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
     else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
