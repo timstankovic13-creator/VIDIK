@@ -1,0 +1,105 @@
+name: VIDIK Nightly Independent Stream Checks
+run-name: VIDIK overnight checks — ${{ github.event.schedule || github.ref_name }}
+on:
+  schedule:
+    # Ottawa winter time: 02:00, 04:00, and 06:00 (UTC-5).
+    # These are staggered to avoid provider contention between live diagnostics.
+    - cron: '0 7 * * *'
+    - cron: '0 9 * * *'
+    - cron: '0 11 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: vidik-nightly-independent-stream-checks
+  cancel-in-progress: false
+jobs:
+  fast-regression:
+    if: github.event.schedule == '0 7 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: vidik-nightly-fast-regression
+      cancel-in-progress: false
+    env:
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      CORE_API_KEY: ${{ secrets.CORE_API_KEY }}
+      CORE_COMMERCIAL_USE_APPROVED: ${{ secrets.CORE_COMMERCIAL_USE_APPROVED }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Fast acquisition, discovery and source-catalogue regression
+        run: |
+          node --test tests/source-driven-intervention-discovery.test.js
+          node tests/data-acquisition.test.js
+          node tests/source-catalogue-consistency.test.js
+
+  five-case-live:
+    if: github.event.schedule == '0 9 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    concurrency:
+      group: vidik-nightly-five-case-live
+      cancel-in-progress: false
+    env:
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      CORE_API_KEY: ${{ secrets.CORE_API_KEY }}
+      CORE_COMMERCIAL_USE_APPROVED: ${{ secrets.CORE_COMMERCIAL_USE_APPROVED }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run five live cases across eligible source streams
+        run: node scripts/diagnose-five-case-discovery.js | tee nightly-five-case-results.json
+      - name: Retain five-case source and family diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-nightly-five-case-results
+          path: nightly-five-case-results.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  three-gap-live:
+    if: github.event.schedule == '0 11 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    concurrency:
+      group: vidik-nightly-three-gap-live
+      cancel-in-progress: false
+    env:
+      OPENAIRE_CLIENT_ID: ${{ secrets.OPENAIRE_CLIENT_ID }}
+      OPENAIRE_CLIENT_SECRET: ${{ secrets.OPENAIRE_CLIENT_SECRET }}
+      OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+      CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+      DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+      CORE_API_KEY: ${{ secrets.CORE_API_KEY }}
+      CORE_COMMERCIAL_USE_APPROVED: ${{ secrets.CORE_COMMERCIAL_USE_APPROVED }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Run three open-gap cases across eligible source streams
+        run: node scripts/diagnose-three-open-gaps.js | tee nightly-three-gap-results.json
+      - name: Retain three-gap source and family diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-nightly-three-gap-results
+          path: nightly-three-gap-results.json
+          if-no-files-found: warn
+          retention-days: 30
