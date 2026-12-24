@@ -2313,10 +2313,6 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         candidates = deduplicateInterventionLeads(rawCandidates);
         coverage = discoveryCoverage(problem, workspace, candidates);
         if (source.sourceId === 'crossref-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
-          stopReason = 'candidate-and-family-threshold';
-          break;
-        }
-        if (source.sourceId === 'crossref-works' && !shouldRunCrossrefInterventionFallback(candidates.length, coverage)) {
           stopReason = 'crossref-candidate-and-family-threshold';
           break;
         }
