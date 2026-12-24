@@ -408,7 +408,9 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
       });
     }
   }), /retrieval-case-aborted/);
-  assert.strictEqual(providerSlotSignal, retrievalAbortController.signal, 'retrieval must forward the case signal into provider queue acquisition');
+  assert.notStrictEqual(providerSlotSignal, null, 'retrieval must provide a cancellation signal to provider queue acquisition');
+  assert.equal(providerSlotSignal.aborted, true, 'provider queue cancellation must follow the case abort signal');
+  assert.match(String(providerSlotSignal.reason?.message || providerSlotSignal.reason), /retrieval-case-aborted/, 'provider queue cancellation must preserve the case abort reason');
 
   const previousSemanticScholarKey = process.env.SEMANTIC_SCHOLAR_API_KEY;
   process.env.SEMANTIC_SCHOLAR_API_KEY = 'test-semantic-scholar-key';
