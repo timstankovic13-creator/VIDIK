@@ -371,6 +371,10 @@ test('repeated retryable source failures are bounded without hiding the failure'
 
 test('literature fallback records classified retrieval failures', async () => {
   const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   const result = await discoverSourceDrivenInterventions({
     problem: 'reduce wildfire smoke exposure',
@@ -385,6 +389,10 @@ test('literature fallback records classified retrieval failures', async () => {
   });
   if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
+  if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.ok(literature.length > 0);
   const failedAttempts = literature.flatMap(search => search.attempts || []).filter(attempt => attempt.status === 'search-failed');
@@ -427,6 +435,10 @@ test('literature fallback forwards the case abort signal into provider retrieval
 
 test('literature fallback stops after three consecutive retryable failures per provider and records skipped queries', async () => {
   const previousOpenAireToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   const callsByHost = {};
   const result = await discoverSourceDrivenInterventions({
@@ -443,6 +455,10 @@ test('literature fallback stops after three consecutive retryable failures per p
   });
   if (previousOpenAireToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireToken;
+  if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
+  if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
   const literature = result.sourceSearches.filter(search => ['openalex-works', 'crossref-works', 'openaire-graph'].includes(search.sourceId));
   assert.equal(literature.length, 3, 'health-irrelevant wildfire smoke search must omit Europe PMC');
   for (const search of literature) {

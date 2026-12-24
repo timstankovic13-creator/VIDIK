@@ -1,0 +1,25 @@
+name: VIDIK Crossref Single-Flight Focused Regression
+on:
+  push:
+    branches:
+      - experiment/crossref-single-flight-control-2026-12-24
+    paths:
+      - js/data-acquisition.js
+      - tests/data-acquisition.test.js
+      - .github/workflows/vidik-crossref-single-flight-focused.yml
+permissions:
+  contents: read
+concurrency:
+  group: vidik-crossref-single-flight-focused-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  crossref-single-flight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Exercise production Crossref cooldown path
+        run: node tests/data-acquisition.test.js
