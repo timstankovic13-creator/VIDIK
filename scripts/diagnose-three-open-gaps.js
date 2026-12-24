@@ -10,7 +10,7 @@ const {
 const CASES = [
   { id: 'research-opioid-overdose', workspace: 'research', jurisdiction: 'US', problem: 'study interventions for opioid overdose prevention' },
   { id: 'research-energy-poverty', workspace: 'research', jurisdiction: 'UK', problem: 'study energy poverty interventions' },
-  { id: 'remote-service-delivery', workspace: 'municipal', jurisdiction: 'CA', problem: 'improve remote service delivery' }
+  { id: 'remote-service-delivery', workspace: 'enterprise', jurisdiction: 'CA', problem: 'improve remote service delivery' }
 ];
 
 async function main() {
