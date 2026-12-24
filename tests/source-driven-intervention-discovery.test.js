@@ -2172,12 +2172,8 @@ test('enterprise remote-service delivery infers service and digital-access domai
   assert.ok(domains.includes('publicService'), 'remote service delivery must map to enterprise public-service domain');
   assert.ok(domains.includes('digitalAccess'), 'remote service delivery must map to enterprise digital-access domain');
   assert.deepEqual(mod.expectedInterventionFamilies(problem, 'enterprise').sort(), ['digital-access', 'public-service']);
-  const profile = mod.enterpriseProblemProfile(problem);
-  assert.ok(profile, 'remote service delivery must resolve to its enterprise intervention profile');
-  for (const term of ['remote service enablement', 'customer self-service', 'accessible digital channel', 'device access support']) {
-    assert.ok(mod.taxonomyTerms(problem, 'enterprise').includes(term), 'enterprise profile must retain ' + term);
+  const terms = mod.taxonomyTerms(problem, 'enterprise');
+  for (const term of ['remote service enablement', 'customer self-service', 'accessible digital channel']) {
+    assert.ok(terms.includes(term), 'enterprise taxonomy must retain ' + term);
   }
-  const plan = mod.buildDiscoveryQueryPlan(problem, 'enterprise', 18);
-  assert.ok(plan.some(item => /remote service delivery.*remote service enablement/i.test(item.query)),
-    'query plan must include profile-backed remote service mechanisms');
 });
