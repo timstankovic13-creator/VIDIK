@@ -34,20 +34,33 @@ async function fetchOpenAireAuthJson(fetchImpl, endpoint, options = {}, timeoutM
   try { return await Promise.race([request, timeout]); }
   finally { clearTimeout(timeoutHandle); }
 }
+function awaitOpenAireTokenRequest(tokenRequest, signal) {
+  if (!signal) return tokenRequest;
+  if (signal.aborted) return Promise.reject(signal.reason || new Error('openaire-auth-aborted'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason || new Error('openaire-auth-aborted'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    tokenRequest.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
 async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.now, { timeoutMs = 8000, signal = null } = {}) {
   const clientId = process.env.OPENAIRE_CLIENT_ID;
   const clientSecret = process.env.OPENAIRE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return process.env.OPENAIRE_API_TOKEN || null;
   if (openAireTokenCache && openAireTokenCache.expiresAt > now() + 60000) return openAireTokenCache.token;
-  if (openAireTokenRequest) return openAireTokenRequest;
-  openAireTokenRequest = (async () => {
+  if (openAireTokenRequest) return awaitOpenAireTokenRequest(openAireTokenRequest, signal);
+
+  // The OAuth exchange is shared across cases. It must have its own bounded
+  // timeout, not the first caller's AbortSignal: one expired case must not
+  // cancel authentication for every other case waiting on the same token.
+  const tokenRequest = (async () => {
     const credentials = Buffer.from(clientId + ':' + clientSecret).toString('base64');
     const requestToken = async endpoint => {
       const payload = await fetchOpenAireAuthJson(fetchImpl, endpoint, {
         method: 'POST',
         headers: { authorization: 'Basic ' + credentials, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
         body: 'grant_type=client_credentials'
-      }, timeoutMs, signal);
+      }, timeoutMs);
       if (!payload?.access_token) throw new Error('openaire-auth-token-missing');
       const expiresIn = Number(payload.expires_in) || 3600;
       openAireTokenCache = { token: payload.access_token, expiresAt: now() + Math.max(60, expiresIn - 60) * 1000 };
@@ -58,16 +71,13 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
     try {
       return await requestToken(legacyEndpoint);
     } catch (legacyError) {
-      // OpenAIRE documents both the legacy MITREid route and the newer
-      // Keycloak route. Discover the active endpoint only when the legacy
-      // route is gone; never send credentials to an untrusted discovery URL.
       if (![404, 410].includes(Number(legacyError?.status))) throw legacyError;
       const discoveryUrl = 'https://aai.openaire.eu/auth/realms/openaire/.well-known/openid-configuration';
       let metadata;
       try {
         metadata = await fetchOpenAireAuthJson(fetchImpl, discoveryUrl, {
           headers: { accept: 'application/json' }
-        }, timeoutMs, signal);
+        }, timeoutMs);
       } catch (_) {
         throw legacyError;
       }
@@ -79,8 +89,11 @@ async function getOpenAireAccessToken(fetchImpl = globalThis.fetch, now = Date.n
       return requestToken(tokenEndpoint.toString());
     }
   })();
-  try { return await openAireTokenRequest; }
-  finally { openAireTokenRequest = null; }
+  openAireTokenRequest = tokenRequest;
+  tokenRequest.finally(() => {
+    if (openAireTokenRequest === tokenRequest) openAireTokenRequest = null;
+  }).catch(() => {});
+  return awaitOpenAireTokenRequest(tokenRequest, signal);
 }
 function createProviderRequestSlot({ now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), intervalMs = null, overlapInFlightHosts = [] } = {}) {
   const lastRequestAt = new Map();
