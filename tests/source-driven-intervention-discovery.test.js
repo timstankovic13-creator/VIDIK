@@ -4,7 +4,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, inferInterventionFamily, discoveryRecallTerms, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, inferInterventionFamily, discoveryRecallTerms, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, isLiteratureSourceAvailable, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
 const discoverSourceDrivenInterventions = options => discoverSourceDrivenInterventionsRaw({
   providerRequestSlot: async () => () => {},
   ...options
@@ -1512,6 +1512,14 @@ test('municipal remote-service delivery activates digital and public-service cov
   for (const term of ['remote service enablement','customer self-service','accessible digital channel','digital service access']) {
     assert.ok(recall.includes(term), 'remote-service retrieval must include ' + term);
   }
+});
+
+test('OpenAIRE public discovery does not require optional credentials', () => {
+  assert.equal(isLiteratureSourceAvailable({ sourceId: 'openaire-graph' }, {}), true);
+  assert.equal(isLiteratureSourceAvailable({ sourceId: 'crossref-works' }, {}), true);
+  assert.equal(isLiteratureSourceAvailable({ sourceId: 'core-works' }, {}), false);
+  assert.equal(isLiteratureSourceAvailable({ sourceId: 'core-works' }, { CORE_API_KEY: 'test' }), false);
+  assert.equal(isLiteratureSourceAvailable({ sourceId: 'core-works' }, { CORE_API_KEY: 'test', CORE_COMMERCIAL_USE_APPROVED: 'true' }), true);
 });
 
 test('OpenAIRE intervention search uses stable Graph API v3 parameters', () => {
