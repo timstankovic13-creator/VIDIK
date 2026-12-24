@@ -93,6 +93,7 @@ async function main() {
     }
   }
   const strongCount = results.filter(result => result.grade === 'STRONG').length;
+  if (strongCount !== CASES.length) process.exitCode = 1;
   console.log(JSON.stringify({
     diagnostic: 'targeted-five-case-live-discovery',
     certification: false,
