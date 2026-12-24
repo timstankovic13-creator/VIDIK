@@ -30,6 +30,32 @@ assert.ok(plan.schemaVersion.endsWith('.v1'));
 const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => new TextEncoder().encode('{"value":12}').buffer });
 (async () => {
   const source = { url: 'https://city.example/data.json', provider: 'city', jurisdiction: 'CA-ON', domain: 'local-baseline', tier: 'official_machine_readable', datasetId: 'x' };
+  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  const previousOpenAireApiToken = process.env.OPENAIRE_API_TOKEN;
+  process.env.OPENAIRE_CLIENT_ID = 'test-client';
+  process.env.OPENAIRE_CLIENT_SECRET = 'test-secret';
+  delete process.env.OPENAIRE_API_TOKEN;
+  let openAireAuthSignal = null;
+  try {
+    await assert.rejects(
+      Acquisition.getOpenAireAccessToken(async (_url, options) => {
+        openAireAuthSignal = options.signal;
+        return new Promise(() => {});
+      }, Date.now, { timeoutMs: 25 }),
+      /openaire-auth-timeout/,
+      'OpenAIRE OAuth must fail fast when the token endpoint never responds'
+    );
+    assert.ok(openAireAuthSignal?.aborted, 'OpenAIRE OAuth timeout must abort the underlying fetch');
+  } finally {
+    if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+    else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
+    if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+    else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
+    if (previousOpenAireApiToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
+    else process.env.OPENAIRE_API_TOKEN = previousOpenAireApiToken;
+  }
+
   const { retrieval, bytes } = await Acquisition.retrieve(source, { fetchImpl: fakeFetch, now: new Date('2026-09-12T00:00:00Z') });
   assert.strictEqual(bytes.length, 12);
   assert.strictEqual(retrieval.schemaVersion, 'vidik.source-retrieval.v2');
