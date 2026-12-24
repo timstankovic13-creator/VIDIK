@@ -4,7 +4,6 @@ on:
     paths:
       - 'experiments/radical-evidence-engine/**'
       - '.github/workflows/radical-evidence-engine-experiment.yml'
-      - '.github/workflows/radical-evidence-streams.yml'
   workflow_dispatch:
 permissions:
   contents: read
