@@ -74,7 +74,8 @@ assert.ok(researchProviderMigration.includes('CC-BY OpenAIRE metadata'), 'OpenAI
 assert.ok(researchProviderMigration.includes('CC0 bibliographic metadata'), 'Crossref bibliographic metadata reuse must be recorded separately from abstracts');
 
 const dewrMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/006_au_dewr_apprenticeship_source.sql'), 'utf8');
-const catalogueSeedSql = [sql, semanticScholarMigration, researchProviderMigration, dewrMigration].join('\n');
+const civicRegistryMigration = fs.readFileSync(path.join(__dirname, '..', 'infra/postgres/008_experiment_society_civic_registry.sql'), 'utf8');
+const catalogueSeedSql = [sql, semanticScholarMigration, researchProviderMigration, dewrMigration, civicRegistryMigration].join('\n');
 for (const source of SOURCE_REGISTRY) {
   const escapedId = source.sourceId;
   const seed = catalogueSeedSql.match(new RegExp(`\\('${escapedId}',([\\s\\S]*?)\\)(?:,|\\s*ON CONFLICT)`));

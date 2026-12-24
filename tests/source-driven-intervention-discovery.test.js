@@ -193,7 +193,12 @@ test('provider query budgets preserve discovery-lane breadth without exhausting 
   assert.equal(mod.sourceQueryLimitFor({ sourceId: 'sa-open-data-program-discovery', queryLimit: 2 }), 2,
     'explicit source-specific limits remain authoritative');
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'openalex-works' }), 8);
-  assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 8);
+  assert.equal(mod.literatureQueryLimitFor({ sourceId: 'crossref-works' }), 3,
+    'serialized metadata-only Crossref is restricted to one final fallback query per case');
+  assert.equal(mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET, 2);
+  assert.equal(mod.DEFAULT_CROSSREF_SINGLE_CASE_QUERY_BUDGET, 3,
+    'single-decision discovery must preserve the three-query provider recovery contract');
+  assert.equal(mod.DEFAULT_CROSSREF_BATCH_QUERY_BUDGET, 120);
   assert.equal(mod.literatureQueryLimitFor({ sourceId: 'pubmed-eutils' }), 4);
 });
 
@@ -454,6 +459,8 @@ test('municipal education taxonomy supplies class terms for attendance and child
   const childcare = taxonomyTerms('improve access to affordable childcare', 'municipal');
   assert.ok(attendance.includes('school attendance'));
   assert.ok(attendance.includes('attendance mentoring'));
+  assert.ok(expectedInterventionFamilies('reduce school absenteeism', 'municipal').includes('education'));
+  assert.equal(interventionMatchesProblem('reduce school absenteeism', { name: 'attendance mentoring', discoveryText: 'A targeted attendance mentoring intervention for chronically absent students.' }, 'municipal'), true);
   assert.ok(childcare.includes('childcare subsidy'));
   assert.ok(childcare.includes('child care assistance'));
 
@@ -470,6 +477,21 @@ test('municipal education taxonomy supplies class terms for attendance and child
   assert.ok(ruralMobility.includes('demand responsive transit'));
   assert.ok(ruralMobility.includes('community transportation'));
   assert.ok(expectedInterventionFamilies('study interventions to improve rural mobility', 'research').includes('mobility-safety'));
+});
+
+test('business workforce profiles and relevance gates cover employee turnover and training completion', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const turnover = mod.legacyClassTerms('reduce employee turnover', 'business');
+  assert.ok(turnover.includes('predictable scheduling'));
+  assert.ok(turnover.includes('supervisor coaching'));
+  assert.ok(turnover.includes('retention incentives'));
+  assert.equal(interventionMatchesProblem('reduce employee turnover', { name: 'predictable scheduling', discoveryText: 'A workforce retention intervention.' }, 'business'), true);
+
+  const training = mod.legacyClassTerms('increase employee training completion', 'business');
+  assert.ok(training.includes('adult learner persistence'));
+  assert.ok(training.includes('training completion incentives'));
+  assert.ok(training.includes('microlearning'));
+  assert.equal(interventionMatchesProblem('increase employee training completion', { name: 'training completion incentives', discoveryText: 'An employer-linked training completion intervention.' }, 'business'), true);
 });
 
 test('youth violence relevance excludes generic school attendance records', () => {
@@ -1082,6 +1104,38 @@ test('CKAN discovery creates potential leads with provenance and no imported eff
   assert.equal(result.sourceSearches[0].status, 'candidates-found');
 });
 
+test('CrimeSolutions adapter preserves curated programme leads without promoting ratings into VIDIK scores', () => {
+  const { buildCrimeSolutionsSearchUrl, extractCrimeSolutionsInterventionLeads } = require('../js/source-driven-intervention-discovery');
+  const source = {
+    sourceId: 'crimesolutions-programs',
+    provider: 'US DOJ National Institute of Justice CrimeSolutions',
+    jurisdiction: 'US',
+    domain: 'intervention-universe',
+    url: 'https://data.ojp.usdoj.gov/resource/6h3w-ci9p.json'
+  };
+  const url = new URL(buildCrimeSolutionsSearchUrl(source, 'community violence intervention', { rows: 25 }));
+  assert.equal(url.searchParams.get('$q'), 'community violence intervention');
+  assert.equal(url.searchParams.get('$limit'), '25');
+  const diagnostics = { recordsSeen: 0, recordsWithCandidates: 0, candidatesExtracted: 0, rejectionReasons: {}, rejectedRecordSamples: [] };
+  const leads = extractCrimeSolutionsInterventionLeads([{
+    id: 'program-123',
+    program_name: 'Community Violence Intervention Program',
+    description: 'A focused community-based violence prevention and interruption model.',
+    topics: ['Violent Crime', 'Community Safety'],
+    outcome_rating: 'Promising',
+    profile_url: 'https://crimesolutions.ojp.gov/example-program'
+  }], source, 'reduce violent crime', diagnostics);
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].name, 'Community Violence Intervention Program');
+  assert.equal(leads[0].evidenceStatus, 'potential');
+  assert.equal(leads[0].discovery.sourceType, 'curated-intervention-registry');
+  assert.equal(leads[0].discovery.sourceProvidedRating, 'Promising');
+  assert.equal(leads[0].discovery.sourceProvidedRatingIsNotVidikScore, true);
+  assert.equal(leads[0].discovery.effectsImported, false);
+  assert.equal(leads[0].discovery.provenance[0].sourceId, source.sourceId);
+  assert.equal(diagnostics.candidatesExtracted, 1);
+});
+
 test('source diagnostics distinguish empty retrieval from records rejected during extraction', async () => {
   const result = await discoverSourceDrivenInterventions({
     problem: 'food insecurity',
@@ -1098,6 +1152,15 @@ test('source diagnostics distinguish empty retrieval from records rejected durin
   assert.equal(search.extractionRejectedRecords, 1);
   assert.equal(search.queriesWithRecordsButNoCandidates, 1);
   assert.equal(search.rejectedByRelevance, 0);
+  const attempt = search.attempts.find(item => item.extractionDiagnostics?.rejectedRecordSamples?.length);
+  assert.ok(attempt, 'rejected catalogue record must be retained for diagnosis');
+  const sample = attempt.extractionDiagnostics.rejectedRecordSamples[0];
+  assert.equal(sample.sourceRecordId, 'food-report-1');
+  assert.equal(sample.title, 'Food insecurity statistics dataset');
+  assert.match(sample.descriptionExcerpt, /Annual measurements and reporting/);
+  assert.equal(sample.rejectionStage, 'catalogue-intervention-extraction');
+  assert.equal(sample.rejectionReason, 'non-intervention-artifact-pattern');
+  assert.equal(sample.adapterVersion, 'vidik.extraction-diagnostics.v2');
 });
 
 test('source-driven discovery is wired into decision execution and remains evidence-gated', async () => {
@@ -1376,6 +1439,8 @@ test('business problem profiles use problem-specific classes for energy, hiring 
   assert.ok(energy.includes('energy efficiency retrofits'));
   assert.ok(energy.includes('energy procurement and contract optimization'));
   assert.ok(!energy.includes('customer retention program'));
+  assert.equal(isActionableInterventionTitle('Existing Building Commissioning Pre-Screening Tool', 'Existing building commissioning includes recommissioning and retro-commissioning to improve energy performance.'), true);
+  assert.equal(interventionMatchesProblem('reduce energy costs', { name: 'existing building commissioning', discoveryText: 'A recommissioning intervention that improves energy performance.' }, 'business'), true);
   const hiring = mod.legacyClassTerms('improve hiring success', 'business');
   assert.ok(hiring.includes('skills-based hiring'));
   assert.ok(hiring.includes('structured interviews'));
@@ -2553,6 +2618,27 @@ test('shared Crossref acquisition budget enforces per-case and batch caps and de
   assert.equal(snapshot.duplicateSuccessSkips, 2);
   assert.equal(snapshot.caseBudgetSkips, 1);
   assert.equal(snapshot.runBudgetSkips, 1);
+});
+
+test('default Crossref budget gives every case two query opportunities in a 50-case battery', () => {
+  const mod = require('../js/source-driven-intervention-discovery');
+  const budget = mod.createDiscoveryAcquisitionBudget();
+  for (let index = 0; index < 50; index += 1) {
+    const caseKey = 'battery-case-' + index;
+    for (let query = 0; query < mod.DEFAULT_CROSSREF_CASE_QUERY_BUDGET; query += 1) {
+      const reservation = budget.reserve({
+        providerId: 'crossref-works', caseKey,
+        queryKey: caseKey + '-query-' + query
+      });
+      assert.equal(reservation.allowed, true, caseKey + ' query ' + query + ' must retain its reserved opportunity');
+      budget.settle(reservation.token, { success: true });
+    }
+  }
+  const snapshot = budget.snapshot();
+  assert.equal(snapshot.attempts, 100);
+  assert.equal(snapshot.casesWithAttempts, 50);
+  assert.equal(snapshot.runBudgetSkips, 0);
+  assert.equal(snapshot.remainingRunBudget, 20);
 });
 
 test('Crossref cache hits do not consume the shared batch query budget', async () => {

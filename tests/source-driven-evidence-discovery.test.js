@@ -67,6 +67,28 @@ test('evidence search stops after first provider match and does not count Crossr
 });
 
 
+test('Crossref metadata discovery is capped at one targeted query per candidate', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' });
+  const requested = [];
+  const run = await EvidenceDriven.discoverCandidateEvidence({
+    problem: 'reduce extreme heat illness',
+    candidate: {
+      id: 'candidate:heat-outreach',
+      name: 'heat-health outreach program',
+      interventionFamily: ['climate-resilience'],
+      discoveryText: 'heat-health outreach and cooling centre access'
+    },
+    sources: [source],
+    fetchImpl: async url => {
+      requested.push(new URL(url).searchParams.get('query.bibliographic') || new URL(url).searchParams.get('query') || url);
+      return response({ message: { items: [] } });
+    }
+  });
+  assert.equal(requested.length, 1, 'Crossref metadata must not fan out or consume the general ten-query provider budget');
+  assert.equal(run.sourceSearches.length, 1);
+  assert.equal(run.sourceSearches.every(item => item.sourceId === 'crossref-works'), true);
+});
+
 test('evidence retrieval retries transient upstream failures with bounded exponential backoff', async () => {
   const source = {
     sourceId: 'openalex-works',
@@ -170,6 +192,39 @@ test('shared provider cooldown permits one bounded recovery wait, then stops', a
   assert.equal(fetchCalls, 1, 'cooldown recovery must not dispatch repeated requests while the shared cooldown remains active');
   assert.equal(delays.length, 2, 'the provider cooldown gets only one additional recovery wait');
   assert.ok(delays.every(ms => ms >= 4990 && ms <= 5000), 'both cooldown waits stay within the five-second bounded recovery window');
+});
+
+test('Crossref skips direct 429 retries but recovers once after the shared cooldown expires', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'crossref-works' });
+  let fetchCalls = 0;
+  const delays = [];
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    if (fetchCalls === 1) {
+      return {
+        ok: false,
+        status: 429,
+        headers: { get: name => name.toLowerCase() === 'retry-after' ? '1' : null },
+        text: async () => JSON.stringify({ message: 'rate limited' })
+      };
+    }
+    return response({ message: { items: [] } });
+  };
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    fetchImpl, retryAttempts: 2, retryOnRateLimit: false,
+    sleep: async () => assert.fail('a direct Crossref 429 must not be retried')
+  }), /upstream-http:429/);
+  const recovered = await EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    fetchImpl, retryAttempts: 2, retryOnRateLimit: false,
+    sleep: async ms => {
+      delays.push(ms);
+      await new Promise(resolve => setTimeout(resolve, ms + 25));
+    }
+  });
+  assert.equal(recovered.retrieval.status, 200);
+  assert.equal(fetchCalls, 2, 'one shared-cooldown recovery must dispatch only after the cooldown expires');
+  assert.equal(delays.length, 1);
+  assert.ok(delays[0] >= 900 && delays[0] <= 1000);
 });
 
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
@@ -624,7 +679,7 @@ test('authenticated OpenAIRE and approved CORE are primary; Crossref and OpenAle
     const selected = EvidenceDriven.selectDefaultEvidenceSources(
       { interventionFamily: ['employment'] }, 'improve apprentice completion'
     ).map(source => source.sourceId);
-    assert.deepEqual(selected, ['openaire-graph','core-works','crossref-works','openalex-works']);
+    assert.deepEqual(selected, ['openaire-graph','core-works','campbell-evidence','civic-experiment-registry','crossref-works','openalex-works']);
   } finally {
     for (const key of keys) {
       if (prior[key] === undefined) delete process.env[key];
@@ -739,4 +794,229 @@ test('identical normalized study titles do not count twice when provider identif
   });
   assert.equal(sufficiency.independentSourceCount, 1);
   assert.equal(sufficiency.evidenceComplete, false);
+});
+
+
+test('Campbell evidence search uses the public review index and extracts attributed review leads', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'campbell-evidence' });
+  assert.ok(source, 'Campbell must be present in the governed source registry');
+  const url = new URL(EvidenceDriven.buildEvidenceSearchUrl(source, 'police stops reduce crime'));
+  assert.equal(url.origin + url.pathname, 'https://www.campbellcollaboration.org/');
+  assert.equal(url.searchParams.get('s'), 'police stops reduce crime');
+  const html = `
+    <html><body>
+      <article><h2><a href="/review/police-stops-to-reduce-crime/">Police stops to reduce crime: A systematic review and meta-analysis</a></h2>
+      <p>This Campbell systematic review synthesizes evidence from studies of police stop interventions and crime outcomes.</p></article>
+    </body></html>`;
+  const leads = EvidenceDriven.extractEvidenceLeads(
+    { format: 'text/html', value: html }, source,
+    { id: 'candidate:campbell', name: 'police stops', interventionFamily: ['public-safety'] },
+    'reduce crime'
+  );
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].sourceFamily, 'systematic-review-repository');
+  assert.equal(leads[0].sourceRole, 'systematic-review-repository');
+  assert.equal(leads[0].evidenceLeadOnly, true);
+  assert.equal(leads[0].causalEffectImported, false);
+  assert.equal(leads[0].provenance.license, source.license);
+});
+
+
+test('static civic experiment registry is fetched once and reused across candidate evaluations', async () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  let fetchCalls = 0;
+  const fetchImpl = async () => {
+    fetchCalls += 1;
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => Buffer.from(JSON.stringify({ data: [{
+        id: 'community-violence-interruption',
+        title: 'Community Violence Intervention — City Pilot',
+        question: 'Does a community violence interruption program reduce violent crime?',
+        intervention: 'Street outreach workers provide conflict mediation and connect high-risk residents with services.',
+        summary: 'A city pilot evaluated community violence interruption and measured changes in violent incidents.'
+      }] }))
+    };
+  };
+  const options = { problem: 'reduce violent crime', sources: [source], fetchImpl };
+  const first = await EvidenceDriven.discoverCandidateEvidence({
+    ...options,
+    candidate: { id: 'candidate:cache-a', name: 'community violence interruption', interventionFamily: ['public-safety'] }
+  });
+  const second = await EvidenceDriven.discoverCandidateEvidence({
+    ...options,
+    candidate: { id: 'candidate:cache-b', name: 'community violence interruption', interventionFamily: ['public-safety'] }
+  });
+  assert.equal(first.evidenceLeads.length, 1);
+  assert.equal(second.evidenceLeads.length, 1);
+  assert.equal(fetchCalls, 1, 'the static one-hour-CDN registry must not be downloaded once per candidate');
+});
+
+test('civic registry report URLs deduplicate against literature records without creating independent corroboration', () => {
+  const merged = EvidenceDriven.deduplicateEvidenceLeads([
+    {
+      id: 'evidence:civic-experiment-registry:city-pilot',
+      sourceId: 'civic-experiment-registry',
+      title: 'Community Violence Intervention — City Pilot',
+      relevanceStatus: 'candidate-match',
+      provenance: { externalId: 'city-pilot', reportUrl: 'https://example.org/reports/cvi?utm_source=registry' }
+    },
+    {
+      id: 'evidence:openalex:work-1',
+      sourceId: 'openalex-works',
+      title: 'Community Violence Intervention — City Pilot',
+      relevanceStatus: 'candidate-match',
+      provenance: { externalId: 'work-1', doi: '10.5555/cvi.1', reportUrl: 'https://example.org/reports/cvi' }
+    }
+  ]);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].sourceIds.sort(), ['civic-experiment-registry', 'openalex-works']);
+  const sufficiency = EvidenceDriven.assessEvidenceSufficiency({
+    sourceSearches: [
+      { sourceId: 'civic-experiment-registry', status: 'evidence-leads-found' },
+      { sourceId: 'openalex-works', status: 'evidence-leads-found' }
+    ],
+    evidenceLeads: merged
+  });
+  assert.equal(sufficiency.independentSourceCount, 1);
+  assert.equal(sufficiency.independentSourceFamilyCount, 1);
+  assert.equal(sufficiency.evidenceComplete, false);
+});
+
+test('Experiment Society civic registry contributes structured, attributed discovery leads without counting as independent corroboration', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  assert.ok(source, 'Experiment Society must be present in the governed evidence registry');
+  assert.equal(source.license.includes('CC BY 4.0'), true);
+  const url = new URL(EvidenceDriven.buildEvidenceSearchUrl(source, 'reduce violent crime'));
+  assert.equal(url.toString(), 'https://www.experimentsociety.org/api/registry');
+  const payload = {
+    apiVersion: '1',
+    data: [{
+      id: 'community-violence-interruption',
+      title: 'Community Violence Intervention — City Pilot',
+      institution: 'Example City',
+      location: 'United States',
+      year: 2024,
+      policyArea: 'Public Safety',
+      mechanism: 'Targeting',
+      question: 'Does a community violence interruption program reduce violent crime?',
+      intervention: 'Street outreach workers provide conflict mediation and connect high-risk residents with services.',
+      assignmentMethod: 'Randomized controlled trial',
+      sampleSize: '1,200 residents',
+      primaryOutcome: 'Violent incidents',
+      effectEstimate: 'Reported reduction in violent incidents',
+      result: 'positive',
+      replicationStatus: 'open',
+      summary: 'A city pilot evaluated community violence interruption and measured changes in violent incidents.',
+      reportUrl: 'https://example.org/report'
+    }]
+  };
+  const leads = EvidenceDriven.extractEvidenceLeads(payload, source,
+    { id: 'candidate:cvi', name: 'community violence interruption', interventionFamily: ['public-safety'] },
+    'reduce violent crime');
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].sourceRole, 'curated-civic-experiment-discovery');
+  assert.equal(leads[0].evidenceStatus, 'potential');
+  assert.equal(leads[0].causalEffectImported, false);
+  assert.equal(leads[0].sourceReportedResult, 'positive');
+  assert.equal(leads[0].sourceReportedEffectEstimate, 'Reported reduction in violent incidents');
+  assert.equal(leads[0].provenance.contentBasis, 'structured-registry-record');
+  assert.equal(leads[0].provenance.attribution, source.attribution);
+  const sufficiency = EvidenceDriven.assessEvidenceSufficiency({
+    sourceSearches: [{ sourceId: source.sourceId, status: 'evidence-leads-found' }],
+    evidenceLeads: leads
+  });
+  assert.equal(sufficiency.independentSourceCount, 0,
+    'curated registry appearances must not inflate independent study or source-family counts');
+  assert.equal(sufficiency.evidenceComplete, false);
+});
+
+
+test('civic registry rejects problem-only and cross-domain leads but retains direct intervention matches', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  const payload = {
+    data: [
+      {
+        id: 'permit-processing-phoenix',
+        title: 'Permit Processing Modernization in Phoenix',
+        policyArea: 'Government and Regulation',
+        question: 'Does digital permit processing reduce construction approval delays?',
+        intervention: 'Online construction permit intake and inspection workflow redesign.'
+      },
+      {
+        id: 'snap-enrollment-simplification',
+        title: 'SNAP Enrollment Simplification',
+        policyArea: 'Social Protection',
+        question: 'Does simplified benefit enrollment improve food assistance uptake?',
+        intervention: 'Streamlined application forms and outreach for food benefits.'
+      },
+      {
+        id: 'foreclosure-prevention-simplification',
+        title: 'Foreclosure Prevention Simplification',
+        policyArea: 'Housing',
+        question: 'Does simplified housing assistance prevent foreclosure?',
+        intervention: 'Simplified intake and case management for housing support.'
+      }
+    ]
+  };
+  const candidate = {
+    id: 'candidate:permit-modernization',
+    name: 'permit processing modernization',
+    interventionFamily: ['regulatory'],
+    discoveryText: 'online construction permit intake and inspection workflow redesign'
+  };
+  const leads = EvidenceDriven.extractEvidenceLeads(payload, source, candidate,
+    'reduce construction permitting delays');
+  assert.deepEqual(leads.map(lead => lead.provenance.externalId), ['permit-processing-phoenix'],
+    'generic problem/family overlap must not admit unrelated registry records');
+  assert.equal(leads[0].relevanceStatus, 'candidate-match');
+});
+
+
+test('civic registry candidate matching rejects cross-domain records surfaced by broad discovery text', () => {
+  const source = EvidenceDriven.canonicalEvidenceSource({ sourceId: 'civic-experiment-registry' });
+  const cases = [
+    {
+      candidate: { id: 'small-business', name: 'small business grant', interventionFamily: ['economic-support'], discoveryText: 'small business grants and business advisory support' },
+      rows: [
+        { id: 'village-savings-lending', title: 'Village Savings and Lending', intervention: 'Community savings groups and microfinance for rural households.' },
+        { id: 'south-africa-child-support-grant', title: 'South Africa Child Support Grant', intervention: 'Cash transfers for eligible families.' },
+        { id: 'finland-basic-income-experiment', title: 'Finland Basic Income Experiment', intervention: 'Unconditional income support for unemployed residents.' }
+      ]
+    },
+    {
+      candidate: { id: 'hiring', name: 'structured hiring assessment', interventionFamily: ['employment'], discoveryText: 'structured hiring assessments and evidence-based recruitment' },
+      rows: [
+        { id: 'seattle-preschool-program', title: 'Seattle Preschool Program', intervention: 'Early childhood education and family support.' },
+        { id: 'allington-summer-books-rct', title: 'Allington Summer Books RCT', intervention: 'Summer reading materials for children.' },
+        { id: 'nypl-teen-learning-labs', title: 'NYPL Teen Learning Labs', intervention: 'Library learning activities for teenagers.' }
+      ]
+    },
+    {
+      candidate: { id: 'disaster', name: 'community emergency preparedness training', interventionFamily: ['infrastructure'], discoveryText: 'community disaster preparedness, emergency training and response coordination' },
+      rows: [
+        { id: 'la-park-advisory-boards', title: 'Los Angeles Park Advisory Boards', intervention: 'Community participation in local park planning.' },
+        { id: 'camden-coalition-hotspotting', title: 'Camden Coalition Hotspotting', intervention: 'Care coordination for high-need patients.' },
+        { id: 'lead-seattle', title: 'LEAD Seattle', intervention: 'Diversion and case management for people experiencing homelessness.' }
+      ]
+    },
+    {
+      candidate: { id: 'hospital', name: 'hospital queue management', interventionFamily: ['public-service'], discoveryText: 'hospital patient flow, queue management and appointment scheduling' },
+      rows: [
+        { id: 'camden-hotspotting-hospital', title: 'Camden Coalition Hotspotting', intervention: 'Community-based care coordination for high-need patients.' }
+      ]
+    }
+  ];
+  for (const entry of cases) {
+    const leads = EvidenceDriven.extractEvidenceLeads({ data: entry.rows }, source, entry.candidate, 'improve public outcomes');
+    assert.deepEqual(leads, [], entry.candidate.id + ' must not inherit generic discovery/problem vocabulary');
+  }
+  const positive = EvidenceDriven.extractEvidenceLeads({ data: [{
+    id: 'small-business-grant-direct',
+    title: 'Small Business Grant and Advisory Support Evaluation',
+    intervention: 'Small business grants paired with business advisory services.'
+  }] }, source, cases[0].candidate, 'improve small business survival');
+  assert.equal(positive.length, 1, 'direct intervention identity remains discoverable');
 });

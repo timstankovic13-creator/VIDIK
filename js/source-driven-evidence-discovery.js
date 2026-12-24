@@ -2,7 +2,7 @@
 
 const { retrieve, parsePayload, sha256 } = require('./data-acquisition');
 const { getRuntimeSourceRegistry } = require('./source-registry');
-const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc']);
+const EVIDENCE_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'crossref-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence', 'civic-experiment-registry']);
 // This is the allow-list of supported evidence providers. Selection below applies
 // credential and commercial-use gates before any provider is scheduled.
 const DEFAULT_EVIDENCE_SOURCE_IDS = new Set(EVIDENCE_SOURCE_IDS);
@@ -12,13 +12,20 @@ const EVIDENCE_SOURCE_FAMILIES = Object.freeze({
   'core-works': 'core-research-aggregator',
   'pubmed-eutils': 'biomedical-index',
   'europe-pmc': 'biomedical-index',
+  'campbell-evidence': 'systematic-review-repository',
+  // Curated civic registry entries can overlap primary studies in other indexes.
+  // They are useful discovery leads but do not count as an independent source family.
+  'civic-experiment-registry': 'curated-civic-experiment-registry',
   'crossref-works': 'bibliographic-metadata-index'
 });
 // Crossref is useful for DOI/metadata recall but is not an independent research
 // evidence source. It must never satisfy the independent-source threshold.
-const EVIDENCE_INDEPENDENT_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc']);
+const EVIDENCE_INDEPENDENT_SOURCE_IDS = new Set(['openaire-graph', 'core-works', 'openalex-works', 'pubmed-eutils', 'europe-pmc', 'campbell-evidence']);
 const EVIDENCE_CAUSAL_SOURCE_IDS = new Set(['core-works', 'openalex-works', 'pubmed-eutils']);
 const EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE = 10;
+const EVIDENCE_CROSSREF_MAX_QUERIES_PER_SOURCE = 1;
+const CIVIC_EXPERIMENT_REGISTRY_CACHE_TTL_MS = 55 * 60 * 1000;
+const civicExperimentRegistrySnapshotCache = new WeakMap();
 
 // One candidate-matched lead is enough from each provider. Evidence sufficiency
 // depends on independent provider families, not multiple near-duplicate leads from
@@ -46,6 +53,7 @@ function isRetryableEvidenceError(error) {
 async function retrieveEvidenceWithRetry(source, {
   retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS,
   retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS,
+  retryOnRateLimit = true,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   ...retrieveOptions
 } = {}) {
@@ -81,7 +89,9 @@ async function retrieveEvidenceWithRetry(source, {
       attemptErrors.push({ reason: String(error?.message || 'unknown-error'), status: Number.isFinite(error?.status) ? error.status : null, retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null });
       if (signal?.aborted) throw signal.reason || new Error('evidence-discovery-aborted');
       const cooldownActive = String(error?.message || '') === 'provider-cooldown-active';
-      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (cooldownActive && providerCooldownRetries >= 1)) {
+      const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
+      const directRateLimitResponse = status === 429 && !cooldownActive;
+      if (attempt >= retryAttempts || !isRetryableEvidenceError(error) || (!retryOnRateLimit && directRateLimitResponse) || (cooldownActive && providerCooldownRetries >= 1)) {
         error.providerRetryCount = attempt;
         error.providerAttemptDurationsMs = [...attemptDurationsMs];
         error.providerAttemptErrors = [...attemptErrors];
@@ -89,7 +99,6 @@ async function retrieveEvidenceWithRetry(source, {
         throw error;
       }
       if (cooldownActive) providerCooldownRetries += 1;
-      const status = Number(error?.status || String(error?.message || '').match(/^upstream-http:(\d{3})$/)?.[1] || 0);
       const fallbackDelay = status === 429 ? Math.max(retryBaseDelayMs, 1000 * (2 ** attempt)) : retryBaseDelayMs * (2 ** attempt);
       if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 30000) {
         error.providerRetryCount = attempt;
@@ -133,8 +142,8 @@ function selectDefaultEvidenceSources(candidate, problem) {
   const openAireConfigured = Boolean(process.env.OPENAIRE_API_TOKEN || (process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET));
   const coreApproved = Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true');
   const priority = new Map([
-    ['openaire-graph', 0], ['core-works', 1], ['pubmed-eutils', 2],
-    ['europe-pmc', 3], ['crossref-works', 4], ['openalex-works', 5]
+    ['openaire-graph', 0], ['core-works', 1], ['campbell-evidence', 2], ['pubmed-eutils', 3],
+    ['europe-pmc', 4], ['civic-experiment-registry', 5], ['crossref-works', 6], ['openalex-works', 7]
   ]);
   return getRuntimeSourceRegistry()
     .filter(source => source.enabled !== false && DEFAULT_EVIDENCE_SOURCE_IDS.has(source.sourceId))
@@ -189,6 +198,10 @@ function buildEvidenceSearchUrl(source, query) {
     url.searchParams.set('q', query);
     url.searchParams.set('limit', '20');
     url.searchParams.set('offset', '0');
+  } else if (source.sourceId === 'campbell-evidence') {
+    url.searchParams.set('s', query);
+  } else if (source.sourceId === 'civic-experiment-registry') {
+    // Static, versioned JSON catalogue; filter its structured records locally.
   } else url.searchParams.set('search', query);
   return url.toString();
 }
@@ -290,7 +303,129 @@ function openAlexAbstractText(row) {
   }
   return terms.sort((a, b) => a[0] - b[0]).map(([, word]) => word).join(' ').trim();
 }
+function decodeEvidenceHtml(value) {
+  return String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ').trim();
+}
+function extractCampbellEvidenceLeads(html, source, candidate, problem) {
+  const text = String(html || '');
+  const rows = [];
+  const seen = new Set();
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/review\/[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of text.matchAll(anchorPattern)) {
+    const href = match[1].replace(/&amp;/g, '&');
+    const title = decodeEvidenceHtml(match[2]);
+    if (!title || title.length < 12 || seen.has(href)) continue;
+    seen.add(href);
+    // Match only the review's own title. Adjacent result cards must never lend
+    // their text to this record and create a false candidate match.
+    const relevanceStatus = evidenceLeadRelevance(title, candidate, problem);
+    if (!relevanceStatus) continue;
+    const url = new URL(href, source.url).toString();
+    rows.push({
+      id: `evidence:${source.sourceId}:${url}`,
+      candidateId: candidate.id, problem, sourceId: source.sourceId,
+      sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId],
+      sourceRole: 'systematic-review-repository',
+      sourceType: 'independent-systematic-review-synthesis',
+      title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
+      relevanceStatus,
+      provenance: { sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: url, url, contentBasis: 'title-only', license: source.license || null }
+    });
+  }
+  return rows.slice(0, 20);
+}
+function extractCivicExperimentRegistryLeads(payload, source, candidate, problem) {
+  const rows = Array.isArray(payload?.data) ? payload.data
+    : Array.isArray(payload?.data?.experiments) ? payload.data.experiments
+    : Array.isArray(payload?.data?.records) ? payload.data.records
+    : Array.isArray(payload?.experiments) ? payload.experiments
+    : Array.isArray(payload?.records) ? payload.records
+    : Array.isArray(payload?.results) ? payload.results : [];
+  const leads = [];
+  const seen = new Set();
+  for (const row of rows.slice(0, 1000)) {
+    const title = String(row?.title || '').trim();
+    const id = String(row?.id || '').trim();
+    if (!title || !id || seen.has(id)) continue;
+    seen.add(id);
+    const question = String(row.question || '').trim();
+    const intervention = String(row.intervention || '').trim();
+    const summary = String(row.summary || '').trim();
+    const policyArea = String(row.policyArea || '').trim();
+    const mechanism = String(row.mechanism || '').trim();
+    const primaryOutcome = String(row.primaryOutcome || '').trim();
+    const searchable = [title, question, intervention, summary, policyArea, mechanism, primaryOutcome].filter(Boolean).join(' ');
+    // This curated catalogue is broad and its records frequently share generic
+    // policy/problem vocabulary with unrelated candidates. Unlike literature
+    // indexes, it is accepted only when the record directly identifies the
+    // candidate intervention; problem- or family-only matches are not leads.
+    // Do not let broad problem/question/summary vocabulary turn an unrelated
+    // experiment into a candidate match. A registry lead must identify the
+    // intervention in its own title or intervention description.
+    const candidateName = normalizeEvidenceText(candidate?.name);
+    const identityRecordText = normalizeEvidenceText([title, intervention].filter(Boolean).join(' '));
+    const exactCandidatePhrase = candidateName.length >= 8 && identityRecordText.includes(candidateName);
+    // Use a dedicated identity tokenizer here: the general literature tokenizer
+    // intentionally removes words such as "intervention", but that word is part of
+    // the named identity in records like "Community Violence Intervention". Removing
+    // it made the exact registry candidate impossible to match after the precision fix.
+    const identityAliases = {
+      interruption: 'intervention', interruptions: 'intervention',
+      interventions: 'intervention', programmes: 'program', programs: 'program'
+    };
+    const genericIdentityTokens = new Set([
+      'additional','support','service','capacity','program','initiative','approach',
+      'strategy','project','community','local','public','city','pilot','model'
+    ]);
+    const identityTokensFor = value => normalizeEvidenceText(value)
+      .split(/[^a-z0-9]+/)
+      .filter(token => token.length >= 5)
+      .map(token => identityAliases[token] || token)
+      .filter(token => !genericIdentityTokens.has(token));
+    const recordTokens = new Set(identityTokensFor(identityRecordText));
+    const identityTokens = identityTokensFor([candidate?.name, candidate?.discoveryText].filter(Boolean).join(' '));
+    const identityHits = identityTokens.filter(token => recordTokens.has(token));
+    const directCandidateMatch = exactCandidatePhrase ||
+      (identityHits.length >= 2 && identityHits.some(token => token.length >= 9));
+    const relevanceStatus = directCandidateMatch ? 'candidate-match' : null;
+    if (!relevanceStatus) continue;
+    const registryUrl = 'https://www.experimentsociety.org/registry/' + encodeURIComponent(id);
+    const reportUrl = typeof row.reportUrl === 'string' && /^https:\/\//i.test(row.reportUrl) ? row.reportUrl : null;
+    leads.push({
+      id: 'evidence:civic-experiment-registry:' + id,
+      candidateId: candidate.id, problem, sourceId: source.sourceId,
+      sourceFamily: EVIDENCE_SOURCE_FAMILIES[source.sourceId],
+      sourceRole: 'curated-civic-experiment-discovery',
+      sourceType: 'civic-policy-experiment-registry',
+      title, evidenceStatus: 'potential', evidenceLeadOnly: true, causalEffectImported: false,
+      relevanceStatus,
+      sourceReportedResult: String(row.result || '').trim() || null,
+      sourceReportedEffectEstimate: String(row.effectEstimate || '').trim() || null,
+      sourceReportedAssignmentMethod: String(row.assignmentMethod || '').trim() || null,
+      interventionDescription: intervention || null,
+      primaryOutcome: String(row.primaryOutcome || '').trim() || null,
+      institution: String(row.institution || '').trim() || null,
+      location: String(row.location || '').trim() || null,
+      year: Number.isInteger(row.year) ? row.year : null,
+      replicationStatus: String(row.replicationStatus || '').trim() || null,
+      provenance: {
+        sourceId: source.sourceId, jurisdiction: source.jurisdiction, externalId: id,
+        url: registryUrl, reportUrl, contentBasis: 'structured-registry-record',
+        license: source.license || null, attribution: source.attribution || null
+      }
+    });
+  }
+  return leads.slice(0, 20);
+}
 function extractEvidenceLeads(payload, source, candidate, problem) {
+  if (source.sourceId === 'campbell-evidence') return extractCampbellEvidenceLeads(payload?.format === 'text/html' ? payload.value : payload, source, candidate, problem);
+  if (source.sourceId === 'civic-experiment-registry') return extractCivicExperimentRegistryLeads(payload, source, candidate, problem);
   if (source.sourceId === 'europe-pmc') {
     const rows = Array.isArray(payload?.resultList?.result) ? payload.resultList.result : [];
     return rows.slice(0, 20).map(row => {
@@ -396,6 +531,13 @@ function evidenceLeadIdentityKeys(lead) {
   const doi = doiValue.match(/10\.\d{4,9}\/.+/i)?.[0] || doiValue.match(/doi\.org\/(10\.\d{4,9}\/.+)/i)?.[1] || null;
   const keys = [];
   if (doi) keys.push('doi:' + doi.toLowerCase().replace(/[.,;]+$/, ''));
+  const reportUrl = String(provenance.reportUrl || '').trim();
+  if (reportUrl) {
+    try {
+      const parsed = new URL(reportUrl);
+      if (parsed.protocol === 'https:') keys.push('url:' + parsed.origin.toLowerCase() + parsed.pathname.replace(/\/$/, '').toLowerCase());
+    } catch { /* Invalid report links remain provenance text, never identity keys. */ }
+  }
   const pmid = provenance.pmid || (lead?.sourceId === 'pubmed-eutils' ? externalId : null);
   if (pmid) keys.push('pmid:' + String(pmid).toLowerCase());
   const normalizedTitle = normalizeEvidenceText(lead?.title).replace(/[^a-z0-9]/g, '');
@@ -445,6 +587,20 @@ function assessEvidenceSufficiency({ sourceSearches = [], evidenceLeads = [], re
   // least one causal provider plus two independent provider families.
   const complete = usable.length >= 2 && independentSourceCount >= 2 && independentSourceFamilyCount >= 2 && causalSourceCount >= 1 && relevantLeads.length > 0;
   return { sourceCount: sourceSearches.length, usableSourceCount: usable.length, failedSourceCount: failed.length, independentSourceCount, independentSourceFamilyCount, causalSourceCount, leadCount: uniqueLeads.length, requiredEvidence, evidenceComplete: complete, recommendationEligible: false, effectsImported: false, stoppingReason: sourceSearches.length === 0 ? 'no-evidence-searches' : failed.length === sourceSearches.length ? 'all-evidence-sources-failed' : uniqueLeads.length === 0 ? 'no-evidence-leads' : failed.length ? 'partial-evidence-source-failure' : independentSourceCount < 2 ? 'insufficient-independent-sources' : 'evidence-leads-acquired-not-validated' };
+}
+async function retrieveCivicExperimentRegistrySnapshot(source, options) {
+  const fetcher = options.fetchImpl || globalThis.fetch;
+  if (typeof fetcher !== 'function') throw new Error('fetch-unavailable');
+  const cached = civicExperimentRegistrySnapshotCache.get(fetcher);
+  if (cached && Date.now() - cached.cachedAt < CIVIC_EXPERIMENT_REGISTRY_CACHE_TTL_MS) {
+    return cached.snapshot;
+  }
+  const snapshot = await retrieveEvidenceWithRetry(source, options);
+  // The endpoint is a static, one-hour-CDN-cached registry. Reuse the exact
+  // retrieved bytes/provenance across candidate evaluations in this process;
+  // candidate relevance is still evaluated independently for every candidate.
+  civicExperimentRegistrySnapshotCache.set(fetcher, { cachedAt: Date.now(), snapshot });
+  return snapshot;
 }
 async function discoverCandidateEvidence({ problem, candidate, sources = null, fetchImpl, now = new Date(), rows = 10, retryAttempts = DEFAULT_EVIDENCE_RETRY_ATTEMPTS, retryBaseDelayMs = DEFAULT_EVIDENCE_RETRY_BASE_DELAY_MS, sleep, providerRequestSlot, signal, maxQueriesPerSource = EVIDENCE_SEARCH_MAX_QUERIES_PER_SOURCE } = {}) {
   if (!candidate?.id) throw new Error('candidate-required');
@@ -496,13 +652,26 @@ async function discoverCandidateEvidence({ problem, candidate, sources = null, f
   ].map(value => value.replace(/\s+/g, ' ').trim()).filter(value => value.length > 3))].slice(0, maxQueriesPerSource);
   const searches = [], rawLeads = [];
   for (const source of selected) {
-    for (const searchQuery of diversifiedQueries) {
+    // Crossref is a DOI/metadata discovery index, not an independent evidence
+    // family. Keep its fallback fan-out deliberately small so slow serialized
+    // metadata lookups cannot dominate a multi-case decision/evidence run.
+    const providerQueries = source.sourceId === 'campbell-evidence' ? diversifiedQueries.slice(0, 2)
+      : source.sourceId === 'civic-experiment-registry' ? diversifiedQueries.slice(0, 1)
+      : source.sourceId === 'crossref-works' ? diversifiedQueries.slice(0, Math.min(EVIDENCE_CROSSREF_MAX_QUERIES_PER_SOURCE, maxQueriesPerSource))
+      : diversifiedQueries;
+    for (const searchQuery of providerQueries) {
       try {
         const url = buildEvidenceSearchUrl(source, searchQuery);
-        const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, { fetchImpl, now, retryAttempts, retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) });
+        const retrievalSource = { ...source, url };
+        const retrievalOptions = { fetchImpl, now, retryAttempts, retryOnRateLimit: source.sourceId !== 'crossref-works', retryBaseDelayMs, ...(sleep ? { sleep } : {}), ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {}) };
+        const snapshot = source.sourceId === 'civic-experiment-registry'
+          ? await retrieveCivicExperimentRegistrySnapshot(retrievalSource, retrievalOptions)
+          : await retrieveEvidenceWithRetry(retrievalSource, retrievalOptions);
         const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
-        if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
-        let evidencePayload = payload.value;
+        if (source.sourceId === 'campbell-evidence') {
+          if (payload.format !== 'text/html') throw new Error('campbell-evidence-response-not-html');
+        } else if (payload.format !== 'json') throw new Error('evidence-discovery-response-not-json');
+        let evidencePayload = payload.format === 'text/html' ? { format: 'text/html', value: payload.value } : payload.value;
         if (source.sourceId === 'pubmed-eutils') {
           const ids = Array.isArray(evidencePayload?.esearchresult?.idlist) ? evidencePayload.esearchresult.idlist.slice(0,20) : [];
           if (ids.length) {

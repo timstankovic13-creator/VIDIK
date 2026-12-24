@@ -190,10 +190,20 @@ const SOURCE_REGISTRY = Object.freeze([
     discoveryTags: ['health','public-health','mortality','disease','environment','mental-health','opioid','population','equity']
   },
   {
+    sourceId: 'civic-experiment-registry', provider: 'The Experiment Society Public Registry of Civic Experiments',
+    jurisdiction: 'international', domain: 'causal-evidence', tier: 'independent_causal_research',
+    accessMethod: 'public-json-experiment-registry', url: 'https://www.experimentsociety.org/api/registry',
+    license: 'CC BY 4.0; attribute The Experiment Society and link to the Public Registry',
+    attribution: 'The Experiment Society (2026), Public Registry of Civic Experiments',
+    requestIntervalMs: 1500, queryLimit: 1, updateFrequency: 'CDN-cached; registry updated regularly',
+    discoveryTags: ['municipal','civic','public-safety','crime','violence','housing','transport','mobility','education','health','public-health','employment','tax','revenue','environment','energy','social-welfare','economic-support','public-service','government','policy-evaluation']
+  },
+  {
     sourceId: 'campbell-evidence', provider: 'Campbell Collaboration', jurisdiction: 'international',
     domain: 'causal-evidence', tier: 'independent_causal_research', accessMethod: 'review-index',
-    url: 'https://www.campbellcollaboration.org/reviews/',
-    discoveryTags: ['crime','justice','social-welfare','education','climate','disability','business','violence','health','housing','employment']
+    url: 'https://www.campbellcollaboration.org/', license: 'CC-BY 4.0 for Campbell Systematic Reviews; retain attribution and source link',
+    attribution: 'Campbell Collaboration; individual review authors retain copyright', requestIntervalMs: 1500,
+    discoveryTags: ['crime','justice','social-welfare','education','climate','disability','business','violence','health','housing','employment','public-safety','mobility','environment']
   },
   {
     sourceId: 'campbell-crime-justice', provider: 'Campbell Collaboration Crime and Justice', jurisdiction: 'international',

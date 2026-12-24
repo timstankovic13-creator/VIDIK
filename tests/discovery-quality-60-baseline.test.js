@@ -31,7 +31,7 @@ const providerQueueDiagnostics = {
 };
 
 function createAbortableProviderRequestSlot(signal, caseContext) {
-  return async (source, url) => {
+  const slot = async (source, url) => {
     const host = new URL(url).hostname;
     const startedAt = Date.now();
     providerQueueDiagnostics.requests += 1;
@@ -86,6 +86,11 @@ function createAbortableProviderRequestSlot(signal, caseContext) {
       signal.removeEventListener('abort', onAbort);
     }
   };
+  // Preserve the provider queue's host-level cooldown drain through this
+  // per-case signal/diagnostic wrapper. Without this forwarding, a 429 would
+  // leave every already-queued case waiting to discover the shared cooldown.
+  slot.cancelQueued = (...args) => sharedProviderRequestSlot.cancelQueued?.(...args) || 0;
+  return slot;
 }
 
 // Keep one fetch function identity across all 60 cases so provider cooldowns
@@ -180,6 +185,7 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
     await t.test(`case ${index + 1}/60 — ${workspace}/${jurisdiction}: ${problem}`, { timeout: 4 * 60 * 1000 }, async (caseTest) => {
       const fetchImpl = globalThis.fetch;
       const providerRequestSlot = createAbortableProviderRequestSlot(caseTest.signal, { index, workspace, jurisdiction, problem });
+      assert.equal(typeof providerRequestSlot.cancelQueued, 'function', 'case-scoped provider wrapper must forward host cooldown queue draining');
       result = await (async () => {
     const discovery = await discoverSourceDrivenInterventions({ problem, jurisdiction, workspace, rows: 5, fetchImpl, providerRequestSlot, signal: caseTest.signal, acquisitionBudget: sharedDiscoveryAcquisitionBudget, caseKey: `${workspace}|${jurisdiction}|${problem}`, onDiagnosticEvent: event => console.log('VIDIK_PROVIDER_TRACE=' + JSON.stringify({ case: index + 1, workspace, jurisdiction, problem, ...event })) });
     assert.equal(discovery.problem, problem);
@@ -320,8 +326,15 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
       sourceSearchDiagnostics: (discovery.sourceSearches || []).map(source => ({
         sourceId: source.sourceId,
         status: source.status,
+        recordsConsidered: source.recordsConsidered || 0,
+        extractedCandidates: source.extractedCandidates || 0,
+        extractionRejectedRecords: source.extractionRejectedRecords || 0,
+        rejectedByRelevance: source.rejectedByRelevance || 0,
+        queriesWithRecordsButNoCandidates: source.queriesWithRecordsButNoCandidates || 0,
         queriesAttempted: source.queriesAttempted || 0,
         failedQueryCount: source.failedQueryCount || 0,
+        failureClasses: source.failureClasses || {},
+        failureStages: source.failureStages || {},
         missingFamilies: source.missingFamilies || [],
         attempts: (source.attempts || []).map(attempt => ({
           query: attempt.query,
@@ -329,7 +342,13 @@ test('VIDIK DISCOVERY QUALITY BASELINE: canonical 60-problem battery after integ
           status: attempt.status,
           candidatesReturned: attempt.candidatesReturned || 0,
           recordsConsidered: attempt.recordsConsidered || 0,
+          extractedCandidates: attempt.extractedCandidates || 0,
+          rejectedByRelevance: attempt.rejectedByRelevance || 0,
+          licenseRejectedRecords: attempt.licenseRejectedRecords || 0,
+          extractionDiagnostics: attempt.extractionDiagnostics || null,
+          rejectedCandidateSamples: (attempt.rejectedCandidateSamples || []).slice(0, 3),
           failureReason: attempt.failureReason || null,
+          failureStatus: attempt.failureStatus || null,
           failureClass: attempt.failureClass || null,
           failureStage: attempt.failureStage || null,
           providerReason: attempt.providerReason || null,
