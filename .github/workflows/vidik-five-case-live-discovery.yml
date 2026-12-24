@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - experiment/openaire-terminal-auth-failure-2026-12-23
+      - experiment/overnight-independent-stream-checks-2026-12-24
     paths:
       - scripts/diagnose-five-case-discovery.js
       - .github/workflows/vidik-five-case-live-discovery.yml
