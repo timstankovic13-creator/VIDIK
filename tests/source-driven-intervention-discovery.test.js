@@ -86,11 +86,11 @@ test('OpenAIRE and Europe PMC adapters build bounded requests and preserve lead-
   assert.equal(validateRegistry().filter(result => !result.valid).length, 0, 'new providers must satisfy the governed source descriptor contract');
 
   const openaireUrl = new URL(mod.buildOpenAireInterventionSearchUrl(openaire, 'hospital waiting times', { rows: 500 }));
-  assert.equal(openaireUrl.origin + openaireUrl.pathname, 'https://api.openaire.eu/graph/v4/research-products');
+  assert.equal(openaireUrl.origin + openaireUrl.pathname, 'https://api.openaire.eu/graph/v3/research-products');
   assert.equal(openaireUrl.searchParams.get('search'), 'hospital waiting times');
-  assert.equal(openaireUrl.searchParams.get('page_size'), '50', 'provider page size must remain bounded');
-  assert.match(openaireUrl.searchParams.get('select'), /mainTitle/);
-  assert.match(openaireUrl.searchParams.get('select'), /descriptions/, 'OpenAIRE v4 uses the plural descriptions response field');
+  assert.equal(openaireUrl.searchParams.get('type'), 'publication');
+  assert.equal(openaireUrl.searchParams.get('page'), '1');
+  assert.equal(openaireUrl.searchParams.get('pageSize'), '50', 'provider page size must remain bounded');
 
   const europeUrl = new URL(mod.buildEuropePmcInterventionSearchUrl(europePmc, 'patient flow management', { rows: 500 }));
   assert.equal(europeUrl.origin + europeUrl.pathname, 'https://www.ebi.ac.uk/europepmc/webservices/rest/search');
@@ -1514,12 +1514,12 @@ test('municipal remote-service delivery activates digital and public-service cov
   }
 });
 
-test('OpenAIRE public discovery does not require optional credentials', () => {
-  assert.equal(isLiteratureSourceAvailable({ sourceId: 'openaire-graph' }, {}), true);
-  assert.equal(isLiteratureSourceAvailable({ sourceId: 'crossref-works' }, {}), true);
-  assert.equal(isLiteratureSourceAvailable({ sourceId: 'core-works' }, {}), false);
-  assert.equal(isLiteratureSourceAvailable({ sourceId: 'core-works' }, { CORE_API_KEY: 'test' }), false);
-  assert.equal(isLiteratureSourceAvailable({ sourceId: 'core-works' }, { CORE_API_KEY: 'test', CORE_COMMERCIAL_USE_APPROVED: 'true' }), true);
+test('OpenAIRE public discovery does not require optional credentials', async () => {
+  assert.equal(await isLiteratureSourceAvailable({ sourceId: 'openaire-graph' }, {}), true);
+  assert.equal(await isLiteratureSourceAvailable({ sourceId: 'crossref-works' }, {}), true);
+  assert.equal(await isLiteratureSourceAvailable({ sourceId: 'core-works' }, {}), false);
+  assert.equal(await isLiteratureSourceAvailable({ sourceId: 'core-works' }, { CORE_API_KEY: 'test' }), false);
+  assert.equal(await isLiteratureSourceAvailable({ sourceId: 'core-works' }, { CORE_API_KEY: 'test', CORE_COMMERCIAL_USE_APPROVED: 'true' }), true);
 });
 
 test('OpenAIRE intervention search uses stable Graph API v3 parameters', () => {
