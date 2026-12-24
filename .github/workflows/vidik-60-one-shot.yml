@@ -1,5 +1,6 @@
 name: VIDIK One-Shot Focused + 60-Case Certification
-# Run focused regressions and the canonical 60-case quality gate whenever discovery code changes.
+# Keep this workflow push-triggered on the isolated experiment branch; avoid PR-event duplicate runs.
+# Isolated baseline control: rerun the canonical gate after diagnostics-module repair.
 # Mainline integration: run the same certification on the main-targeted integration branch.
 on:
   push:
@@ -10,6 +11,7 @@ on:
       - feat/pubmed-biomedical-fallback
       - test/60-case-crossref-queue-contention
       - integration/mainline-60-strong
+      - experiment/new-sources-from-60-60-baseline
     paths:
       - .github/workflows/vidik-60-one-shot.yml
       - js/data-acquisition.js
@@ -35,7 +37,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vidik-one-shot-60-certification
+  group: vidik-one-shot-60-certification-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:

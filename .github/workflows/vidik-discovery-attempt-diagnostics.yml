@@ -1,0 +1,24 @@
+name: VIDIK Discovery Attempt Diagnostics
+on:
+  pull_request:
+    branches:
+      - baseline/2026-12-22-main-0c44b8d
+    paths:
+      - 'js/discovery-attempt-diagnostics.js'
+      - 'tests/discovery-attempt-diagnostics.test.js'
+      - 'tests/discovery-quality-60-baseline.test.js'
+      - '.github/workflows/vidik-discovery-attempt-diagnostics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node tests/discovery-attempt-diagnostics.test.js
+      - run: node --check tests/discovery-quality-60-baseline.test.js

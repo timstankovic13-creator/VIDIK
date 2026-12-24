@@ -127,7 +127,11 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.deepStrictEqual(providerWaits, [1000], 'OpenAlex requests must be paced independently of Crossref');
   assert.strictEqual(providerClock.value, 1000);
   const previousOpenAireOAuthToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireClientIdForPacing = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecretForPacing = process.env.OPENAIRE_CLIENT_SECRET;
   delete process.env.OPENAIRE_API_TOKEN;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   const openAireClock = { value: 0 };
   const openAireWaits = [];
   const openAirePublicSlot = Acquisition.createProviderRequestSlot({
@@ -154,6 +158,10 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.deepStrictEqual(openAireAuthenticatedWaits, [1000], 'authenticated OpenAIRE service access must stay below 7200 requests/hour');
   if (previousOpenAireOAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthToken;
+  if (previousOpenAireClientIdForPacing === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientIdForPacing;
+  if (previousOpenAireClientSecretForPacing === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecretForPacing;
   const cooldownState = new Map();
   let rateLimitedFetchCalls = 0;
   const rateLimitedSource = { ...source, sourceId: 'openalex-works', url: 'https://api.openalex.org/works' };
@@ -347,6 +355,10 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   else process.env.SEMANTIC_SCHOLAR_API_KEY = previousSemanticScholarKey;
 
   const previousOpenAireAuthToken = process.env.OPENAIRE_API_TOKEN;
+  const previousOpenAireAuthClientId = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireAuthClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  delete process.env.OPENAIRE_CLIENT_ID;
+  delete process.env.OPENAIRE_CLIENT_SECRET;
   process.env.OPENAIRE_API_TOKEN = 'test-openaire-service-token';
   let openAireHeaders;
   await Acquisition.retrieve({
@@ -363,9 +375,13 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   assert.strictEqual(openAireHeaders.authorization, 'Bearer test-openaire-service-token');
   if (previousOpenAireAuthToken === undefined) delete process.env.OPENAIRE_API_TOKEN;
   else process.env.OPENAIRE_API_TOKEN = previousOpenAireAuthToken;
+  if (previousOpenAireAuthClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID;
+  else process.env.OPENAIRE_CLIENT_ID = previousOpenAireAuthClientId;
+  if (previousOpenAireAuthClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET;
+  else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireAuthClientSecret;
 
-  const previousOpenAireClientId = process.env.OPENAIRE_CLIENT_ID;
-  const previousOpenAireClientSecret = process.env.OPENAIRE_CLIENT_SECRET;
+  const previousOpenAireClientIdForOAuth = process.env.OPENAIRE_CLIENT_ID;
+  const previousOpenAireClientSecretForOAuth = process.env.OPENAIRE_CLIENT_SECRET;
   const previousOpenAireOAuthTokenBeforeClientFlow = process.env.OPENAIRE_API_TOKEN;
   process.env.OPENAIRE_CLIENT_ID = 'test-openaire-client';
   process.env.OPENAIRE_CLIENT_SECRET = 'test-openaire-secret';
@@ -399,8 +415,8 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   });
   assert.strictEqual(tokenEndpointCalls, 1, 'OpenAIRE service credentials must acquire and cache a reusable access token');
   assert.strictEqual(oauthResourceHeaders.authorization, 'Bearer renewed-openaire-token');
-  if (previousOpenAireClientId === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientId;
-  if (previousOpenAireClientSecret === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecret;
+  if (previousOpenAireClientIdForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_ID; else process.env.OPENAIRE_CLIENT_ID = previousOpenAireClientIdForOAuth;
+  if (previousOpenAireClientSecretForOAuth === undefined) delete process.env.OPENAIRE_CLIENT_SECRET; else process.env.OPENAIRE_CLIENT_SECRET = previousOpenAireClientSecretForOAuth;
   if (previousOpenAireOAuthTokenBeforeClientFlow === undefined) delete process.env.OPENAIRE_API_TOKEN; else process.env.OPENAIRE_API_TOKEN = previousOpenAireOAuthTokenBeforeClientFlow;
 
   console.log('data acquisition tests passed');
