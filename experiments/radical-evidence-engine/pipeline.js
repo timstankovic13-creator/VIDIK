@@ -9,6 +9,7 @@ const { compareArms } = require('./05-search-tournament/tournament');
 const verifyClaims = require('./06-decision-verification/verify');
 const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
+const { buildSemanticVocabularyPlan } = require('./semantic-vocabulary');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
@@ -102,6 +103,7 @@ async function runRetrievalTournament({
   const baseline = require('../../js/source-driven-intervention-discovery').buildDiscoveryQueryPlan;
   const interventionPlan = planInterventionFirst({ problem, geography });
   const mechanismPlan = planMechanisms({ problem, geography, mechanisms });
+  const semanticPlan = buildSemanticVocabularyPlan(problem, { mechanisms, maxQueries: queriesPerSource });
   const baselinePlan = baseline(problem, workspace, queriesPerSource).slice(0, queriesPerSource);
   const arms = [
     { id: 'baseline', plan: baselinePlan },
@@ -110,7 +112,8 @@ async function runRetrievalTournament({
     { id: 'hybrid', plan: [
       ...interventionPlan.slice(0, 1).map(x => ({ query: x.query, queryLayer: 'hybrid:intervention' })),
       ...mechanismPlan.slice(0, Math.max(0, queriesPerSource - 1)).map(x => ({ query: x.query, queryLayer: 'hybrid:mechanism' }))
-    ] }
+    ] },
+    { id: 'semantic-vocabulary', plan: semanticPlan.queries.map(item => ({ ...item })) }
   ];
   const results = [];
   for (const arm of arms) {
@@ -125,6 +128,7 @@ async function runRetrievalTournament({
     results.push({
       id: arm.id,
       plannedQueries: arm.plan.map(item => item.query),
+      plannedQueryMetadata: arm.plan.map(item => ({ query: item.query, queryLayer: item.queryLayer, relationship: item.relationship || null, rationale: item.rationale || null, origin: item.origin || null })),
       requestCount: attempts.length,
       failedRequests: attempts.filter(item => item.status === 'search-failed').length,
       rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
