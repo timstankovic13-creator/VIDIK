@@ -1,0 +1,72 @@
+name: Radical Evidence Engine Experiment
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: radical-evidence-engine-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  strategy-primitives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test experiments/radical-evidence-engine/strategy-tournament.test.js
+  intervention-first:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test experiments/radical-evidence-engine/01-intervention-first/planner.test.js
+  mechanism-first:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test experiments/radical-evidence-engine/02-mechanism-first/planner.test.js
+  evidence-graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test experiments/radical-evidence-engine/03-evidence-graph/graph.test.js
+  full-text-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test experiments/radical-evidence-engine/04-evidence-atoms/extract.test.js
+  search-tournament:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test experiments/radical-evidence-engine/05-search-tournament/tournament.test.js
+  decision-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test experiments/radical-evidence-engine/06-decision-verification/verify.test.js

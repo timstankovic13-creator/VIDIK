@@ -42,6 +42,39 @@ jobs:
         run: node --test tests/intervention-relevance-scenarios.test.js
       - name: External open-world benchmark
         run: node --test tests/external-open-world-benchmark.test.js
+      - name: Radical six-stream integrated discovery sample
+        timeout-minutes: 5
+        run: |
+          node --test experiments/radical-evidence-engine/pipeline.integration.test.js
+          node --test experiments/radical-evidence-engine/01-intervention-first/planner.test.js
+          node --test experiments/radical-evidence-engine/02-mechanism-first/planner.test.js
+          node --test experiments/radical-evidence-engine/retrieval-tournament.integration.test.js
+          node --test experiments/radical-evidence-engine/03-evidence-graph/ckan.test.js
+      - name: Combined-stream union and deduplication regression
+        timeout-minutes: 2
+        run: node --test experiments/radical-evidence-engine/combined-stream-evaluation.test.js
+      - name: Bounded live retrieval strategy tournament
+        timeout-minutes: 10
+        run: node experiments/radical-evidence-engine/run-live-tournament.js
+      - name: Preserve live retrieval comparison results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-live-retrieval-tournament
+          path: artifacts/live-retrieval-tournament.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Independent 12-problem acquisition holdout
+        timeout-minutes: 25
+        run: node experiments/radical-evidence-engine/run-independent-holdout.js
+      - name: Preserve independent acquisition holdout
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-independent-acquisition-holdout
+          path: artifacts/independent-acquisition-holdout.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Insight Quality fast capture/replay contracts
         run: |
           node --check tests/insight-quality-battery.test.js

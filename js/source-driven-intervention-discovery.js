@@ -1896,9 +1896,9 @@ function buildTaxonomyExplorationLeads(problem, workspace, candidates = []) {
     return { id: `taxonomy-exploration:${sha256(problem + '|' + family + '|' + canonicalName).slice(0, 16)}`, name, canonicalName, interventionFamily: [family], problemTags: [String(problem).toLowerCase()], domains: ['intervention-universe'], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `Governed taxonomy expansion for ${problem}: ${term}`, evidenceStatus: 'potential', discovery: { source: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', jurisdiction: null, leadOnly: true, effectsImported: false, discoveryOnly: true, taxonomyFamily: family, expansionIndex: index, provenance: [{ sourceId: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', evidenceStatus: 'potential', expansionReason: 'missing-intervention-family' }] } };
   }).filter(Boolean));
 }
-async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal}={}){
+async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,queryPlanOverride=null,disableAutomaticExpansions=false,exhaustQueryPlan=false}={}){
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
-  const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
+  const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=Array.isArray(queryPlanOverride)?queryPlanOverride.map(item=>typeof item==='string'?({query:item,queryLayer:'experimental-override'}):item):buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query); if(queryPlan.some(item=>!item||!String(item.query||'').trim())) throw new Error('source-driven-query-plan-invalid');
   for(const source of selected){
     const attempts=[],sourceCandidates=[];
     let consecutiveFailures = 0;
@@ -1932,7 +1932,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             missingFamilies: coverage.missingFamilies
           });
           consecutiveFailures = 0;
-          if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) break;
+          if (!exhaustQueryPlan && interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) break;
           continue;
         }
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
@@ -1941,7 +1941,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         const interim=deduplicateInterventionLeads(sourceCandidates),coverage=discoveryCoverage(problem,workspace,interim);
         attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:sourceRecordCount(source,payload.value),licenseRejectedRecords:licensed.rejections.length,extractedCandidates:extractedLeads.length,rejectedByRelevance,rejectedCandidateSamples,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,pagesFetched:snapshot.pagesFetched||1,paginationComplete:snapshot.paginationComplete??true,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
         consecutiveFailures = 0;
-        if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE))break;
+        if(!exhaustQueryPlan&&interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE))break;
       }catch(error){
         if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
         const failure = classifyDiscoveryFailure(error);
@@ -1961,7 +1961,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   // second, explicitly family-targeted pass. This is the missing-option safeguard: family
   // expansion must not depend solely on the original query vocabulary. Keep it bounded and
   // source-backed; never synthesize candidates from taxonomy terms.
-  if (coverage.missingFamilies.length && selected.length) {
+  if (!disableAutomaticExpansions && coverage.missingFamilies.length && selected.length) {
     const targetedQueries = missingFamilySearchQueries(problem, workspace, candidates);
     const existingQueries = new Set(sourceSearches.flatMap(search => (search.attempts || []).map(attempt => attempt.query)));
     for (const source of selected) {
@@ -2037,7 +2037,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       if (coverage.missingFamilies.length === 0) break;
     }
   }
-  const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
+  const allowLiteratureFallback = !disableAutomaticExpansions && (!Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId)));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
     const healthProblem = /\b(health|hospital|patient|medical|clinical|disease|mental health|healthcare|emergency department|waiting times|disability|opioid|maternal|public health)\b/i.test(String(problem || ''));
      const literatureSources = ['core-works','openaire-graph','openalex-works','crossref-works','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'core-works' || Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')).filter(source => source.sourceId !== 'openaire-graph' || Boolean((process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET) || process.env.OPENAIRE_API_TOKEN)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
@@ -2184,7 +2184,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   // explicit missing-option detector: it searches for absent real-world classes
   // rather than treating family coverage as proof that the universe is complete.
   const classTargetedQueries = missingInterventionClassSearchQueries(problem, workspace, candidates);
-  if (classTargetedQueries.length && selected.length) {
+  if (!disableAutomaticExpansions && classTargetedQueries.length && selected.length) {
     const existingQueries = new Set(sourceSearches.flatMap(search => (search.attempts || []).map(attempt => attempt.query)));
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
