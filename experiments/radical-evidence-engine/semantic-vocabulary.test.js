@@ -23,9 +23,12 @@ test('enforces bounded query budget and rejects empty prompts', () => {
   assert.throws(() => buildSemanticVocabularyPlan('  '), /problem-required/);
 });
 
-test('returns no invented synonyms for an unmapped problem', () => {
-  const plan = buildSemanticVocabularyPlan('reduce an unlisted municipal issue');
-  assert.deepEqual(plan.queries, []);
+test('uses supplied mechanisms as explicitly labelled search leads for unmapped problems', () => {
+  const plan = buildSemanticVocabularyPlan('reduce violent crime', { mechanisms: ['focused deterrence', 'violence interruption'] });
+  assert.equal(plan.queries.length, 2);
+  assert.equal(plan.queries[0].query, 'focused deterrence');
+  assert.equal(plan.queries[0].relationship, 'mechanism-concept');
+  assert.match(plan.queries[0].rationale, /User-supplied causal mechanism/);
 });
 
 test('mines alternative terminology from Crossref paper abstracts and searches a follow-up phrase', async () => {
@@ -42,6 +45,7 @@ test('mines alternative terminology from Crossref paper abstracts and searches a
   const result = await searchPaperVocabulary({
     problem: 'reduce intimate partner violence',
     seedQuery: 'domestic abuse prevention',
+    mechanisms: ['safety planning'],
     source,
     fetchImpl
   });
