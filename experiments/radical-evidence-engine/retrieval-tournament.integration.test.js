@@ -21,7 +21,7 @@ function packageResponse(record) {
   const bytes = Buffer.from(JSON.stringify({ success: true, result: record }));
   return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'application/json' : null }, arrayBuffer: async () => bytes };
 }
-test('retrieval tournament executes four independent query arms with equal budgets and preserves relevance gates', async () => {
+test('retrieval tournament executes six independent query arms with equal budgets and preserves relevance gates', async () => {
   const requested = [];
   const fetchImpl = async url => {
     const parsed = new URL(url);
@@ -42,7 +42,7 @@ test('retrieval tournament executes four independent query arms with equal budge
     mechanisms: ['retaliation risk', 'youth opportunity'],
     sources: [SOURCE], fetchImpl, queriesPerSource: 2
   });
-  assert.deepEqual(result.arms.map(arm => arm.id), ['baseline','intervention-first','mechanism-first','hybrid']);
+  assert.deepEqual(result.arms.map(arm => arm.id), ['baseline','intervention-first','mechanism-first','hybrid','semantic-vocabulary','paper-derived-vocabulary']);
   assert.ok(result.arms.every(arm => arm.requestCount === 2), 'every arm must consume the same two-query budget');
   assert.ok(result.arms.every(arm => arm.candidates.every(candidate => candidate.name)), 'all candidates must pass the production extractor');
   assert.ok(result.arms.every(arm => arm.failedRequests === 0));
