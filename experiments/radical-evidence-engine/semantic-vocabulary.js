@@ -102,7 +102,9 @@ function buildSemanticVocabularyPlan(problem, { mechanisms = [], maxQueries = 2 
   if (!normalized) throw new Error('semantic-vocabulary-problem-required');
   if (!Number.isInteger(maxQueries) || maxQueries < 1 || maxQueries > 8) throw new Error('semantic-vocabulary-budget-invalid');
   const group = VOCABULARY.find(item => item.match.test(normalized));
-  const candidates = group ? group.terms : [];
+  const candidates = group ? group.terms : mechanisms
+    .map(term => [String(term).trim(), 'mechanism-concept', 'User-supplied causal mechanism; tested as a distinct search lead, not a synonym.'])
+    .filter(([term]) => term);
   const ranked = candidates
     .map(([term, relationship, rationale], index) => ({ term, relationship, rationale, index }))
     .sort((a, b) => {
@@ -135,7 +137,7 @@ function buildSemanticVocabularyPlan(problem, { mechanisms = [], maxQueries = 2 
 }
 
 
-async function searchPaperVocabulary({ problem, seedQuery, source, fetchImpl, now = new Date(), maxFollowupQueries = 2 } = {}) {
+async function searchPaperVocabulary({ problem, seedQuery, mechanisms = [], source, fetchImpl, now = new Date(), maxFollowupQueries = 2 } = {}) {
   if (!problem || !source || source.sourceId !== 'crossref-works' || typeof fetchImpl !== 'function') {
     throw new Error('paper-vocabulary-input-required');
   }
@@ -143,7 +145,7 @@ async function searchPaperVocabulary({ problem, seedQuery, source, fetchImpl, no
     throw new Error('paper-vocabulary-budget-invalid');
   }
   const group = PAPER_TERMINOLOGY.find(item => item.match.test(problem));
-  const terms = group?.terms || [];
+  const terms = group?.terms || mechanisms.map(term => String(term).trim()).filter(Boolean);
   const retrieve = async query => {
     const url = buildEvidenceSearchUrl(source, query);
     const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, {
