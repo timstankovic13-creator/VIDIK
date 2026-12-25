@@ -42,6 +42,25 @@ test('executes non-citation next-wave streams through the discovery adapter and 
   assert.ok(calls.every(call => call.disableAutomaticExpansions && call.exhaustQueryPlan));
 });
 
+test('follows real DOI seeds to deposited references without fabricating forward citation lists', async () => {
+  const result = await runNextWaveDiscoveryTournament({
+    problem: 'reduce violent crime', geography: 'Ottawa, Canada',
+    citedWorkIds: ['10.1234/seed'], sources: [source],
+    fetchImpl: async url => ({ ok: true, status: 200, json: async () => ({ message: {
+      DOI: '10.1234/seed', reference: [
+        { DOI: '10.5678/ref-a', 'article-title': 'Focused deterrence evaluation' },
+        { unstructured: 'Author (2020). Community violence prevention.' }
+      ]
+    } }) }),
+    discoverImpl: async () => ({ candidates: [], sourceSearches: [] })
+  });
+  const citation = result.arms.find(x => x.id === 'citation-chain');
+  assert.equal(citation.status, 'completed-with-references');
+  assert.equal(citation.referenceCount, 2);
+  assert.equal(citation.references[0].seedDoi, '10.1234/seed');
+  assert.equal(citation.forwardCitationStatus, 'not-available-through-public-crossref-api');
+});
+
 test('distinguishes absent vocabulary and absent citation seeds from executed-empty searches', async () => {
   const result = await runNextWaveDiscoveryTournament({
     problem: 'reduce a novel issue', geography: 'Ottawa, Canada',
