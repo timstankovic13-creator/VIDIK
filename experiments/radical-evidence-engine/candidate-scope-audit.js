@@ -8,7 +8,7 @@ function auditCandidate(candidate = {}, { problem = '', geography = '' } = {}) {
   const target = String(problem).toLowerCase();
   const place = String(geography).toLowerCase();
   const flags = [];
-  const isMunicipalWater = /drinking water|water quality/.test(target) && /municipal|city|town/.test(place);
+  const isMunicipalWater = /municipal drinking water|municipal water|drinking water quality/.test(target);
   if (isMunicipalWater && /mineral extraction|oil sands|thermal-electric|manufacturing industr/.test(text)) {
     flags.push('possible-sector-mismatch');
   }
