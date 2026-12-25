@@ -2,6 +2,9 @@
 
 const { buildNextWaveDiscoveryPlans } = require('./next-wave-discovery-streams');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
+const { retrieveEvidenceWithRetry } = require('../../js/source-driven-evidence-discovery');
+const { parsePayload } = require('../../js/data-acquisition');
+const { SOURCE_REGISTRY } = require('../../js/source-registry');
 
 function stableName(candidate) {
   return String(candidate.canonicalName || candidate.name || '').trim().toLowerCase();
@@ -10,7 +13,7 @@ function stableName(candidate) {
 async function runNextWaveDiscoveryTournament({
   problem, geography, jurisdiction = 'CA', workspace = 'municipal',
   mechanisms = [], controlledTerms = [], jurisdictionTerms = {},
-  citedWorkIds = [], sources, fetchImpl, maxQueries = 2,
+  citedWorkIds = [], sources, fetchImpl, maxQueries = 2, now = new Date(),
   discoverImpl = discoverSourceDrivenInterventions
 } = {}) {
   if (!Array.isArray(sources) || !sources.length || typeof fetchImpl !== 'function') {
@@ -35,14 +38,15 @@ async function runNextWaveDiscoveryTournament({
       }
       const references = [];
       const failures = [];
+      const crossrefSource = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');
       for (const doi of seeds) {
         try {
-          const response = await fetchImpl('https://api.crossref.org/works/' + encodeURIComponent(doi), {
-            headers: { accept: 'application/json' }
-          });
-          if (!response?.ok) throw new Error('crossref-http-' + (response?.status || 'unknown'));
-          const payload = await response.json();
-          const message = payload?.message;
+          if (!crossrefSource) throw new Error('crossref-source-registry-entry-missing');
+          const snapshot = await retrieveEvidenceWithRetry({
+            ...crossrefSource, url: 'https://api.crossref.org/works/' + encodeURIComponent(doi)
+          }, { fetchImpl, now, retryAttempts: 1, retryBaseDelayMs: 300, requestTimeoutMs: 10000 });
+          const payload = parsePayload(snapshot.bytes, snapshot.retrieval?.contentType);
+          const message = payload.format === 'json' ? payload.value?.message : null;
           if (!message || typeof message !== 'object') throw new Error('crossref-work-record-invalid');
           for (const reference of Array.isArray(message.reference) ? message.reference : []) {
             references.push({
