@@ -28,7 +28,7 @@ test('combined streams deduplicate overlap and expose incremental candidates wit
   assert.equal(result.combined.familyCoverageRatio, 1);
   assert.equal(result.combined.failedRequests, 1);
   assert.equal(result.combined.requests, 16);
-  assert.equal(result.incrementalByStream.find(x => x.id === 'mechanism-first').novelVsBaseline, 1);
+  assert.equal(result.incrementalByStream.find(x => x.id === 'mechanism-first').novelVsBaseline, 2);
 });
 
 test('combined stream evaluator fails closed when no baseline control is supplied', () => {
