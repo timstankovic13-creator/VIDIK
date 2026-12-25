@@ -91,7 +91,7 @@ async function runEvidencePipeline({
 }
 
 
-// Runs four genuinely independent query plans through the production source adapters.
+// Runs six genuinely independent query plans through the production source adapters.
 // Each arm receives the same source set, query budget, relevance filter and timeout policy.
 // Automatic family/literature expansions are disabled so one arm cannot borrow another's work.
 async function runRetrievalTournament({
@@ -203,6 +203,7 @@ async function runRetrievalTournament({
     schemaVersion: 'vidik.retrieval-tournament.v1',
     problem, geography, jurisdiction, queriesPerSource,
     sourceIds: sources.map(source => source.sourceId),
+    paperVocabulary,
     arms: results,
     graph: { nodes: graphBySource.flatMap(item => item.nodes), edges: graphBySource.flatMap(item => item.edges), failures: graphBySource.flatMap(item => item.failures), sources: graphBySource },
     evidenceAtoms,
