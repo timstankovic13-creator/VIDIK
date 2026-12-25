@@ -36,6 +36,7 @@ test('executes non-citation next-wave streams through the discovery adapter and 
   });
   assert.equal(calls.length, 4, 'citation-chain is not sent as a fake catalogue query');
   assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'executed-empty');
+  assert.ok(result.arms.every(arm => Array.isArray(arm.candidates)), 'every arm must expose a candidate array for union/deduplication');
   assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'completed-with-candidates');
   assert.equal(result.arms.find(x => x.id === 'evaluation-first').status, 'executed-empty');
   assert.equal(result.combinedUniqueCandidates, 1);
@@ -60,6 +61,7 @@ test('follows real DOI seeds to deposited references without fabricating forward
   assert.equal(citation.referenceCount, 2);
   assert.equal(citation.references[0].seedDoi, '10.1234/seed');
   assert.equal(citation.forwardCitationStatus, 'not-available-through-public-crossref-api');
+  assert.deepEqual(citation.candidates, [], 'citation references must not be misrepresented as intervention candidates');
 });
 
 test('distinguishes absent vocabulary and absent citation seeds from executed-empty searches', async () => {
@@ -70,6 +72,7 @@ test('distinguishes absent vocabulary and absent citation seeds from executed-em
   });
   assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'no-plan-inputs');
   assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'no-seed-works');
+  assert.deepEqual(result.arms.find(x => x.id === 'citation-chain').candidates, []);
   assert.equal(result.arms.find(x => x.id === 'causal-mechanism').status, 'no-plan-inputs');
 });
 
