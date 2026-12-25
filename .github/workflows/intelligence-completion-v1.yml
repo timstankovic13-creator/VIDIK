@@ -2,9 +2,9 @@ name: VIDIK Intelligence Completion v1
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, experiment/radical-evidence-engine-2026-12-24]
+    branches: [main, experiment/radical-evidence-engine-2026-12-24, experiment/next-wave-discovery-streams-2026-12-24]
   push:
-    branches: [main, intelligence-completion-v1, experiment/semantic-vocabulary-discovery-2026-12-24]
+    branches: [main, intelligence-completion-v1, experiment/semantic-vocabulary-discovery-2026-12-24, experiment/next-wave-executable-runner-2026-12-25]
 concurrency:
   group: vidik-intelligence-completion-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
