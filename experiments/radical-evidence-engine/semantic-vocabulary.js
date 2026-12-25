@@ -1,5 +1,8 @@
 'use strict';
 
+const { retrieveEvidenceWithRetry, buildEvidenceSearchUrl } = require('../../js/source-driven-evidence-discovery');
+const { parsePayload } = require('../../js/data-acquisition');
+
 const VOCABULARY = Object.freeze([
   { match: /opioid|overdose|fatal overdose/i, terms: [
     ['drug poisoning prevention','close-synonym','Alternative public-health wording for overdose prevention.'],
@@ -79,6 +82,21 @@ function normalize(value) {
   return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}\\s-]/gu, ' ').replace(/\\s+/g, ' ').trim();
 }
 
+const PAPER_TERMINOLOGY = Object.freeze([
+  { match: /opioid|overdose/i, terms: ['harm reduction','naloxone distribution','medication for opioid use disorder','supervised consumption','overdose prevention site','take-home naloxone'] },
+  { match: /fatal road collision|road fatalit/i, terms: ['safe system approach','speed management','road traffic injury prevention','traffic calming','road safety audit','vision zero'] },
+  { match: /youth employment|youth unemployment/i, terms: ['school to work transition','wage subsidy','supported employment','career pathway','youth labour market integration','apprenticeship'] },
+  { match: /urban flood|flood damage|stormwater/i, terms: ['sustainable urban drainage','green infrastructure','nature-based solutions','floodplain restoration','stormwater management','urban flood resilience'] },
+  { match: /public transit reliability|transit reliability/i, terms: ['headway management','bus bunching','transit signal priority','service reliability','real-time dispatch','bus operations'] },
+  { match: /food insecurity|food access/i, terms: ['food poverty','nutrition assistance','food bank use','cash transfer','school food programme','household food insufficiency'] },
+  { match: /intimate partner violence|domestic violence|family violence/i, terms: ['safety planning','advocacy intervention','family violence','domestic abuse','batterer intervention','hospital-based intervention'] },
+  { match: /school attendance|student absenteeism/i, terms: ['chronic absenteeism','school refusal','early warning system','student engagement','attendance intervention','family-school partnership'] },
+  { match: /wildfire risk|bushfire risk/i, terms: ['wildland urban interface','fuel treatment','prescribed fire','community wildfire protection','defensible space','firewise communities'] },
+  { match: /drinking water quality|municipal water quality/i, terms: ['potable water safety','source water protection','water treatment','small water systems','water quality monitoring','lead service line replacement'] },
+  { match: /social isolation|loneliness among seniors|older adults/i, terms: ['social connectedness','befriending','loneliness in later life','community participation','intergenerational programme','social prescribing'] },
+  { match: /repeat offending|recidivism|reoffending/i, terms: ['desistance','prisoner reentry','through the gate','post-release support','community supervision','reentry programme'] }
+]);
+
 function buildSemanticVocabularyPlan(problem, { mechanisms = [], maxQueries = 2 } = {}) {
   const normalized = normalize(problem);
   if (!normalized) throw new Error('semantic-vocabulary-problem-required');
@@ -116,4 +134,73 @@ function buildSemanticVocabularyPlan(problem, { mechanisms = [], maxQueries = 2 
   };
 }
 
-module.exports = { VOCABULARY, buildSemanticVocabularyPlan };
+
+async function searchPaperVocabulary({ problem, seedQuery, source, fetchImpl, now = new Date(), maxFollowupQueries = 2 } = {}) {
+  if (!problem || !source || source.sourceId !== 'crossref-works' || typeof fetchImpl !== 'function') {
+    throw new Error('paper-vocabulary-input-required');
+  }
+  if (!Number.isInteger(maxFollowupQueries) || maxFollowupQueries < 1 || maxFollowupQueries > 3) {
+    throw new Error('paper-vocabulary-budget-invalid');
+  }
+  const group = PAPER_TERMINOLOGY.find(item => item.match.test(problem));
+  const terms = group?.terms || [];
+  const retrieve = async query => {
+    const url = buildEvidenceSearchUrl(source, query);
+    const snapshot = await retrieveEvidenceWithRetry({ ...source, url }, {
+      fetchImpl, now, retryAttempts: 1, retryBaseDelayMs: 300, requestTimeoutMs: 10000
+    });
+    const payload = parsePayload(snapshot.bytes, snapshot.retrieval?.contentType);
+    if (payload.format !== 'json' || !Array.isArray(payload.value?.message?.items)) {
+      throw new Error('crossref-paper-results-invalid');
+    }
+    return payload.value.message.items;
+  };
+  const initialQuery = [problem, seedQuery].filter(Boolean).join(' ');
+  const initialRows = await retrieve(initialQuery);
+  const searchableRows = initialRows.map(row => ({
+    row,
+    title: String(Array.isArray(row.title) ? row.title[0] : row.title || ''),
+    abstract: String(row.abstract || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\\s+/g, ' ')
+  }));
+  const discovered = [];
+  for (const term of terms) {
+    const match = searchableRows.find(item => (item.title + ' ' + item.abstract).toLowerCase().includes(term.toLowerCase()));
+    if (!match) continue;
+    discovered.push({
+      term,
+      query: term,
+      relationship: 'paper-observed-terminology',
+      sourceId: source.sourceId,
+      paperTitle: match.title,
+      doi: match.row.DOI || null,
+      url: match.row.URL || null
+    });
+  }
+  const followupPlan = discovered.slice(0, maxFollowupQueries).map((item, index) => ({
+    id: 'PV-' + (index + 1),
+    query: item.query,
+    queryLayer: 'paper-derived-vocabulary',
+    term: item.term,
+    relationship: item.relationship,
+    origin: 'crossref-paper-title-or-abstract',
+    supportingPaper: { title: item.paperTitle, doi: item.doi, url: item.url }
+  }));
+  let followupRecordCount = 0;
+  if (followupPlan.length) {
+    const followupRows = await retrieve([problem, followupPlan[0].query].join(' '));
+    followupRecordCount = followupRows.length;
+  }
+  return {
+    sourceId: source.sourceId,
+    initialQuery,
+    initialRecordCount: initialRows.length,
+    discoveredTerms: discovered,
+    followupPlan,
+    followupRecordCount,
+    requests: 1 + (followupPlan.length ? 1 : 0),
+    effectsImported: false,
+    guardrail: 'Paper terminology is a search lead only; no causal effect or intervention efficacy is inferred.'
+  };
+}
+
+module.exports = { VOCABULARY, PAPER_TERMINOLOGY, buildSemanticVocabularyPlan, searchPaperVocabulary };
