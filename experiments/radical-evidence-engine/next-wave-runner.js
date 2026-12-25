@@ -1,7 +1,7 @@
 'use strict';
 
 const { buildNextWaveDiscoveryPlans } = require('./next-wave-discovery-streams');
-const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
+const { discoverSourceDrivenInterventions, buildDiscoveryQueryPlan } = require('../../js/source-driven-intervention-discovery');
 const { retrieveEvidenceWithRetry } = require('../../js/source-driven-evidence-discovery');
 const { parsePayload } = require('../../js/data-acquisition');
 const { SOURCE_REGISTRY } = require('../../js/source-registry');
@@ -23,6 +23,43 @@ async function runNextWaveDiscoveryTournament({
     problem, geography, mechanisms, controlledTerms, jurisdictionTerms, citedWorkIds, maxQueries
   });
   const arms = [];
+  // Matched baseline control: same production adapter, source set and per-source query budget.
+  // Without this arm, incremental-yield metrics would be meaningless.
+  const baselinePlan = buildDiscoveryQueryPlan(problem, workspace, maxQueries).slice(0, maxQueries);
+  const baselineDiscovery = await discoverImpl({
+    problem, jurisdiction, workspace,
+    sources: sources.map(source => ({ ...source, queryLimit: maxQueries })),
+    fetchImpl,
+    queryPlanOverride: baselinePlan,
+    disableAutomaticExpansions: true,
+    exhaustQueryPlan: true
+  });
+  const baselineAttempts = (baselineDiscovery.sourceSearches || []).flatMap(source => source.attempts || []);
+  const baselineCandidates = baselineDiscovery.candidates || [];
+  arms.push({
+    id: 'baseline',
+    status: baselineAttempts.length && baselineAttempts.every(item => item.status === 'search-failed')
+      ? 'provider-failed' : baselineCandidates.length ? 'completed-with-candidates'
+      : baselineAttempts.length ? 'executed-empty' : 'planned-not-executed',
+    plannedQueries: baselinePlan.map(item => item.query),
+    plannedQueryCount: baselinePlan.length,
+    executedQueryCount: baselineAttempts.length,
+    failedRequests: baselineAttempts.filter(item => item.status === 'search-failed').length,
+    rateLimitedRequests: baselineAttempts.filter(item => item.failureClass === 'rate-limited').length,
+    sourceDiagnostics: (baselineDiscovery.sourceSearches || []).map(source => ({
+      sourceId: source.sourceId, requests: source.queriesAttempted,
+      failures: source.failedQueryCount, status: source.status,
+      failureClasses: source.failureClasses || {}
+    })),
+    candidates: baselineCandidates.map(candidate => ({
+      id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
+      family: candidate.interventionFamily || [],
+      source: candidate.discovery?.source || null,
+      url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
+    })),
+    uniqueCandidates: baselineCandidates.length,
+    families: [...new Set(baselineCandidates.flatMap(candidate => candidate.interventionFamily || []))].sort()
+  });
   for (const plan of plans) {
     // Backward citation expansion uses Crossref's public DOI metadata record.
     // Forward citing-work lists are not generally public through Crossref Cited-by;
