@@ -1,0 +1,59 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { runNextWaveDiscoveryTournament } = require('./next-wave-runner');
+
+const source = { sourceId: 'fixture-catalogue', queryLimit: 2 };
+const fetchImpl = async () => ({ ok: true, status: 200 });
+
+test('executes non-citation next-wave streams through the discovery adapter and labels every outcome', async () => {
+  const calls = [];
+  const result = await runNextWaveDiscoveryTournament({
+    problem: 'reduce violent crime', geography: 'Ottawa, Canada',
+    mechanisms: ['focused deterrence'],
+    controlledTerms: ['community violence'],
+    jurisdictionTerms: { default: ['serious violence reduction'] },
+    citedWorkIds: ['10.1234/seed'], sources: [source], fetchImpl,
+    discoverImpl: async input => {
+      calls.push(input);
+      const query = input.queryPlanOverride[0].query;
+      const candidates = query.includes('evaluation') ? [] : [{
+        id: 'lead-' + calls.length, name: 'Community violence interruption',
+        canonicalName: 'Community violence interruption',
+        interventionFamily: ['violence-prevention'],
+        discovery: { source: 'fixture-catalogue', externalId: 'https://example.org/record' }
+      }];
+      return {
+        candidates,
+        sourceSearches: [{ sourceId: 'fixture-catalogue', queriesAttempted: input.queryPlanOverride.length,
+          failedQueryCount: 0, status: 'complete', attempts: input.queryPlanOverride.map(item => ({
+            query: item.query, status: 'success', candidatesReturned: candidates.length
+          })) }]
+      };
+    }
+  });
+  assert.equal(calls.length, 4, 'citation-chain is not sent as a fake catalogue query');
+  assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'blocked-no-citation-adapter');
+  assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'completed-with-candidates');
+  assert.equal(result.arms.find(x => x.id === 'evaluation-first').status, 'executed-empty');
+  assert.equal(result.combinedUniqueCandidates, 1);
+  assert.equal(result.duplicateAppearances, 2);
+  assert.ok(calls.every(call => call.disableAutomaticExpansions && call.exhaustQueryPlan));
+});
+
+test('distinguishes absent vocabulary and absent citation seeds from executed-empty searches', async () => {
+  const result = await runNextWaveDiscoveryTournament({
+    problem: 'reduce a novel issue', geography: 'Ottawa, Canada',
+    sources: [source], fetchImpl,
+    discoverImpl: async () => ({ candidates: [], sourceSearches: [] })
+  });
+  assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'no-plan-inputs');
+  assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'blocked-no-citation-adapter');
+  assert.equal(result.arms.find(x => x.id === 'causal-mechanism').status, 'no-plan-inputs');
+});
+
+test('rejects missing source adapter inputs', async () => {
+  await assert.rejects(() => runNextWaveDiscoveryTournament({ problem: 'crime', geography: 'Ottawa' }),
+    /sources-and-fetch-required/);
+});
