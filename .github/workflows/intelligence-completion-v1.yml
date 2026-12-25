@@ -52,6 +52,12 @@ jobs:
           node --test experiments/radical-evidence-engine/03-evidence-graph/ckan.test.js
       - name: Semantic vocabulary discovery regression
         run: node --test experiments/radical-evidence-engine/semantic-vocabulary.test.js
+      - name: Executable next-wave acquisition runner regression
+        timeout-minutes: 2
+        run: |
+          node --test experiments/radical-evidence-engine/next-wave-discovery-streams.test.js
+          node --test experiments/radical-evidence-engine/next-wave-runner.test.js
+          node --check experiments/radical-evidence-engine/next-wave-runner.js
       - name: Combined-stream union and deduplication regression
         timeout-minutes: 2
         run: node --test experiments/radical-evidence-engine/combined-stream-evaluation.test.js
