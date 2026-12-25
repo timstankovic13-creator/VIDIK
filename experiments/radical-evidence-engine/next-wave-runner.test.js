@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const { runNextWaveDiscoveryTournament } = require('./next-wave-runner');
 
 const source = { sourceId: 'fixture-catalogue', queryLimit: 2 };
-const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ message: { reference: [] } }) });
+const jsonResponse = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+const fetchImpl = async () => jsonResponse({ message: { reference: [] } });
 
 test('executes non-citation next-wave streams through the discovery adapter and labels every outcome', async () => {
   const calls = [];
@@ -46,12 +47,12 @@ test('follows real DOI seeds to deposited references without fabricating forward
   const result = await runNextWaveDiscoveryTournament({
     problem: 'reduce violent crime', geography: 'Ottawa, Canada',
     citedWorkIds: ['10.1234/seed'], sources: [source],
-    fetchImpl: async url => ({ ok: true, status: 200, json: async () => ({ message: {
+    fetchImpl: async url => jsonResponse({ message: {
       DOI: '10.1234/seed', reference: [
         { DOI: '10.5678/ref-a', 'article-title': 'Focused deterrence evaluation' },
         { unstructured: 'Author (2020). Community violence prevention.' }
       ]
-    } }) }),
+    } }),
     discoverImpl: async () => ({ candidates: [], sourceSearches: [] })
   });
   const citation = result.arms.find(x => x.id === 'citation-chain');
