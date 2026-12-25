@@ -50,6 +50,9 @@ jobs:
           node --test experiments/radical-evidence-engine/02-mechanism-first/planner.test.js
           node --test experiments/radical-evidence-engine/retrieval-tournament.integration.test.js
           node --test experiments/radical-evidence-engine/03-evidence-graph/ckan.test.js
+      - name: Adaptive retrieval planning regression
+        timeout-minutes: 2
+        run: node --test experiments/radical-evidence-engine/adaptive-retrieval.test.js
       - name: Candidate scope and evidence triage regression
         timeout-minutes: 2
         run: node --test experiments/radical-evidence-engine/candidate-scope-audit.test.js
