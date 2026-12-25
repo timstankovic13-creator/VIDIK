@@ -49,7 +49,7 @@ test('distinguishes absent vocabulary and absent citation seeds from executed-em
     discoverImpl: async () => ({ candidates: [], sourceSearches: [] })
   });
   assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'no-plan-inputs');
-  assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'blocked-no-citation-adapter');
+  assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'no-seed-works');
   assert.equal(result.arms.find(x => x.id === 'causal-mechanism').status, 'no-plan-inputs');
 });
 
