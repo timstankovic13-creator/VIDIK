@@ -9,6 +9,8 @@ const { compareArms } = require('./05-search-tournament/tournament');
 const verifyClaims = require('./06-decision-verification/verify');
 const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
+const { SOURCE_REGISTRY } = require('../../js/source-registry');
+const { buildSemanticVocabularyPlan, searchPaperVocabulary } = require('./semantic-vocabulary');
 const { buildSemanticVocabularyPlan } = require('./semantic-vocabulary');
 
 async function runEvidencePipeline({
@@ -104,6 +106,13 @@ async function runRetrievalTournament({
   const interventionPlan = planInterventionFirst({ problem, geography });
   const mechanismPlan = planMechanisms({ problem, geography, mechanisms });
   const semanticPlan = buildSemanticVocabularyPlan(problem, { mechanisms, maxQueries: queriesPerSource });
+  const crossrefSource = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');
+  let paperVocabulary;
+  try {
+    paperVocabulary = await searchPaperVocabulary({ problem, seedQuery: semanticPlan.queries[0]?.query, source: crossrefSource, fetchImpl, maxFollowupQueries: queriesPerSource });
+  } catch (error) {
+    paperVocabulary = { sourceId: 'crossref-works', initialRecordCount: 0, discoveredTerms: [], followupPlan: [], requests: 1, error: String(error?.message || error), effectsImported: false };
+  }
   const baselinePlan = baseline(problem, workspace, queriesPerSource).slice(0, queriesPerSource);
   const arms = [
     { id: 'baseline', plan: baselinePlan },
@@ -113,7 +122,8 @@ async function runRetrievalTournament({
       ...interventionPlan.slice(0, 1).map(x => ({ query: x.query, queryLayer: 'hybrid:intervention' })),
       ...mechanismPlan.slice(0, Math.max(0, queriesPerSource - 1)).map(x => ({ query: x.query, queryLayer: 'hybrid:mechanism' }))
     ] },
-    { id: 'semantic-vocabulary', plan: semanticPlan.queries.map(item => ({ ...item })) }
+    { id: 'semantic-vocabulary', plan: semanticPlan.queries.map(item => ({ ...item })) },
+    { id: 'paper-derived-vocabulary', plan: paperVocabulary.followupPlan.map(item => ({ ...item })) }
   ];
   const results = [];
   for (const arm of arms) {
@@ -128,7 +138,7 @@ async function runRetrievalTournament({
     results.push({
       id: arm.id,
       plannedQueries: arm.plan.map(item => item.query),
-      plannedQueryMetadata: arm.plan.map(item => ({ query: item.query, queryLayer: item.queryLayer, relationship: item.relationship || null, rationale: item.rationale || null, origin: item.origin || null })),
+      plannedQueryMetadata: arm.plan.map(item => ({ query: item.query, queryLayer: item.queryLayer, relationship: item.relationship || null, rationale: item.rationale || null, origin: item.origin || null, supportingPaper: item.supportingPaper || null })),
       requestCount: attempts.length,
       failedRequests: attempts.filter(item => item.status === 'search-failed').length,
       rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
