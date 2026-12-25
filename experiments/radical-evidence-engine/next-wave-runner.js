@@ -25,7 +25,7 @@ async function runNextWaveDiscoveryTournament({
     // Do not send pseudo-query syntax through catalogue search adapters.
     if (plan.id === 'citation-chain') {
       arms.push({
-        id: plan.id, status: 'blocked-no-citation-adapter',
+        id: plan.id, status: plan.queries.length ? 'blocked-no-citation-adapter' : 'no-seed-works',
         plannedQueries: plan.queries.map(item => item.query),
         plannedQueryCount: plan.queries.length, executedQueryCount: 0,
         seedCount: plan.queries.reduce((n, item) => n + item.seedIds.length, 0),
