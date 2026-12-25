@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, experiment/radical-evidence-engine-2026-12-24]
   push:
-    branches: [main, intelligence-completion-v1]
+    branches: [main, intelligence-completion-v1, experiment/semantic-vocabulary-discovery-2026-12-24]
 concurrency:
   group: vidik-intelligence-completion-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
