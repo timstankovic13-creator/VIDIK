@@ -1,0 +1,108 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { SOURCE_REGISTRY } = require('../../js/source-registry');
+const { runNextWaveDiscoveryTournament } = require('./next-wave-runner');
+
+// Fresh municipal prompts deliberately separate from the existing 12-case holdout.
+// These are acquisition tests only; returned catalogue records remain unverified leads.
+const CASES = [
+  { problem: 'reduce road salt runoff into freshwater', geography: 'Ottawa, Canada',
+    mechanisms: ['salt application optimization', 'runoff capture'],
+    controlledTerms: ['road deicing', 'chloride pollution'],
+    jurisdictionTerms: { default: ['winter road maintenance', 'salt management'] } },
+  { problem: 'reduce construction and demolition waste', geography: 'Ontario, Canada',
+    mechanisms: ['material reuse', 'construction waste diversion'],
+    controlledTerms: ['construction waste management', 'building material recovery'],
+    jurisdictionTerms: { default: ['C and D waste diversion', 'demolition material recovery'] } },
+  { problem: 'reduce extreme urban heat exposure', geography: 'Ottawa, Canada',
+    mechanisms: ['urban canopy cooling', 'cool roofs and surfaces'],
+    controlledTerms: ['urban heat island mitigation', 'heat adaptation'],
+    jurisdictionTerms: { default: ['urban forestry', 'heat resilience'] } },
+  { problem: 'improve public library access in underserved neighbourhoods', geography: 'Ontario, Canada',
+    mechanisms: ['mobile library services', 'extended service access'],
+    controlledTerms: ['library outreach services', 'mobile library'],
+    jurisdictionTerms: { default: ['community library access', 'library service equity'] } },
+  { problem: 'reduce basement flooding from intense rainfall', geography: 'Ottawa, Canada',
+    mechanisms: ['foundation drainage protection', 'stormwater retention'],
+    controlledTerms: ['basement flood prevention', 'urban stormwater management'],
+    jurisdictionTerms: { default: ['backwater valve assistance', 'lot-level stormwater'] } },
+  { problem: 'improve employment access for recent immigrants', geography: 'Ontario, Canada',
+    mechanisms: ['credential recognition', 'employment bridging'],
+    controlledTerms: ['foreign credential recognition', 'employment integration'],
+    jurisdictionTerms: { default: ['bridging programs', 'newcomer employment services'] } }
+];
+
+const SOURCE_IDS = ['ca-program-discovery', 'ca-ontario-program-discovery'];
+const MAX_QUERIES = 1;
+
+function armSummary(arm, baselineNames) {
+  const names = [...new Set((arm.candidates || []).map(candidate =>
+    String(candidate.canonicalName || candidate.name || '').trim().toLowerCase()).filter(Boolean))];
+  const incremental = names.filter(name => !baselineNames.has(name));
+  return {
+    id: arm.id, status: arm.status,
+    plannedQueries: arm.plannedQueryCount, executedQueries: arm.executedQueryCount,
+    failedRequests: arm.failedRequests || 0, rateLimitedRequests: arm.rateLimitedRequests || 0,
+    uniqueCandidates: names.length, incrementalUniqueCandidates: incremental.length,
+    families: arm.families || [],
+    incrementalCandidateNames: incremental
+  };
+}
+
+async function main() {
+  const sources = SOURCE_IDS.map(id => SOURCE_REGISTRY.find(source => source.sourceId === id)).filter(Boolean);
+  if (sources.length !== SOURCE_IDS.length) throw new Error('next-wave-holdout-source-registry-entry-missing');
+  const reports = [];
+  for (let index = 0; index < CASES.length; index += 1) {
+    const scenario = CASES[index];
+    const tournament = await runNextWaveDiscoveryTournament({
+      ...scenario, jurisdiction: 'CA', workspace: 'municipal',
+      sources, fetchImpl: globalThis.fetch, maxQueries: MAX_QUERIES
+    });
+    const baseline = tournament.arms.find(arm => arm.id === 'baseline');
+    const baselineNames = new Set((baseline?.candidates || []).map(candidate =>
+      String(candidate.canonicalName || candidate.name || '').trim().toLowerCase()).filter(Boolean));
+    const arms = tournament.arms.map(arm => armSummary(arm, baselineNames));
+    const report = {
+      index: index + 1, problem: scenario.problem, geography: scenario.geography,
+      baselineCandidateCount: baselineNames.size, arms,
+      combinedUniqueCandidates: tournament.combinedUniqueCandidates,
+      combinedIncrementalUniqueCandidates: tournament.combinedIncrementalUniqueCandidates,
+      duplicateAppearances: tournament.duplicateAppearances,
+      citationChainStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.status || 'missing'
+    };
+    reports.push(report);
+    console.log('NEXT_WAVE_HOLDOUT_CASE ' + JSON.stringify(report));
+  }
+  const armIds = [...new Set(reports.flatMap(report => report.arms.map(arm => arm.id)))];
+  const summary = {
+    cases: reports.length,
+    sourceIds: SOURCE_IDS,
+    maxQueriesPerSourcePerArm: MAX_QUERIES,
+    totalPlannedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.plannedQueries * SOURCE_IDS.length, 0), 0),
+    totalExecutedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.executedQueries, 0), 0),
+    totalFailedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.failedRequests, 0), 0),
+    totalRateLimitedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.rateLimitedRequests, 0), 0),
+    casesWithIncrementalCandidates: reports.filter(report => report.combinedIncrementalUniqueCandidates > 0).length,
+    incrementalUniqueCandidates: reports.reduce((n, report) => n + report.combinedIncrementalUniqueCandidates, 0),
+    duplicateAppearances: reports.reduce((n, report) => n + report.duplicateAppearances, 0),
+    armIds,
+    citationChainCasesWithSeeds: reports.filter(report => report.citationChainStatus !== 'no-seed-works').length,
+    independentlyVerifiedClaims: 0,
+    interpretation: 'Discovery yield only. Candidates are not verified evidence or causal claims. Citation-chain has no DOI seeds in this holdout and is reported as untested.'
+  };
+  const output = {
+    schemaVersion: 'vidik.next-wave-independent-holdout.v1',
+    generatedAt: new Date().toISOString(), summary, reports
+  };
+  fs.mkdirSync(path.join(process.cwd(), 'artifacts'), { recursive: true });
+  fs.writeFileSync(path.join(process.cwd(), 'artifacts', 'next-wave-independent-holdout.json'), JSON.stringify(output, null, 2));
+  console.log('NEXT_WAVE_HOLDOUT_SUMMARY ' + JSON.stringify(summary));
+}
+
+main().catch(error => {
+  console.error('NEXT_WAVE_HOLDOUT_FAILED', error);
+  process.exitCode = 1;
+});
