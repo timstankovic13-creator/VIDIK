@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { SOURCE_REGISTRY } = require('../../js/source-registry');
 const { runRetrievalTournament } = require('./pipeline');
+const { compareCombinedStreams } = require('./combined-stream-evaluation');
 
 const CASES = [
   { problem: 'reduce violent crime', geography: 'Ottawa, Canada', mechanisms: ['retaliation risk', 'youth opportunity'] },
@@ -32,7 +33,14 @@ async function main() {
       }))
     }));
   }
-  const output = { schemaVersion: 'vidik.live-retrieval-tournament.v1', generatedAt: new Date().toISOString(), reports };
+  const combinedComparisons = reports.map(report => ({
+    problem: report.problem,
+    comparison: compareCombinedStreams(report.arms)
+  }));
+  for (const item of combinedComparisons) {
+    console.log('COMBINED_STREAM_COMPARISON ' + JSON.stringify({ problem: item.problem, ...item.comparison }));
+  }
+  const output = { schemaVersion: 'vidik.live-retrieval-tournament.v2', generatedAt: new Date().toISOString(), reports, combinedComparisons };
   fs.mkdirSync(path.join(process.cwd(), 'artifacts'), { recursive: true });
   fs.writeFileSync(path.join(process.cwd(), 'artifacts', 'live-retrieval-tournament.json'), JSON.stringify(output, null, 2));
   const totals = {};
