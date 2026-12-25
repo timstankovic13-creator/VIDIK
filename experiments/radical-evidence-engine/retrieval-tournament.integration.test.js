@@ -49,7 +49,8 @@ test('retrieval tournament executes six independent query arms within bounded bu
   assert.ok(result.arms.every(arm => arm.failedRequests === 0));
   assert.ok(new Set(requested).size > 2, 'arms must issue genuinely different source queries');
   assert.ok(result.arms.some(arm => arm.uniqueVsBaseline > 0), 'test fixture must demonstrate strategy-specific discoveries');
-  assert.ok(result.arms.every(arm => arm.relevanceAcceptanceProxy === 1));
+  assert.ok(result.arms.every(arm => arm.rejectedByRelevance === 0), 'no candidate may bypass or fail the production relevance gate');
+  assert.ok(result.arms.every(arm => arm.relevanceAcceptanceProxy === null || arm.relevanceAcceptanceProxy === 1), 'an arm with no extracted candidates has no measurable acceptance rate');
   assert.ok(result.evidenceAtoms.every(atom => atom.claimType === 'program-description' && atom.effectEstimate === null));
   assert.ok(result.verification.every(claim => claim.status === 'needs-independent-verification'));
   assert.equal(result.graph.failures.length, 0);
