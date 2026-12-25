@@ -10,6 +10,7 @@ const verifyClaims = require('./06-decision-verification/verify');
 const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
 const { auditCandidate } = require('./candidate-scope-audit');
+const { planAdaptiveRetrieval } = require('./adaptive-retrieval');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
@@ -188,8 +189,10 @@ async function runRetrievalTournament({
     arm.uniqueVsBaseline = [...names].filter(name => !baselineNames.has(name)).length;
     arm.overlapWithBaseline = [...names].filter(name => baselineNames.has(name)).length;
   }
+  const adaptivePlan = planAdaptiveRetrieval({ problem, geography, arms: results, sources, maxQueries: 4 });
   return {
-    schemaVersion: 'vidik.retrieval-tournament.v1',
+    schemaVersion: 'vidik.retrieval-tournament.v2',
+    adaptivePlan,
     problem, geography, jurisdiction, queriesPerSource,
     sourceIds: sources.map(source => source.sourceId),
     arms: results,
