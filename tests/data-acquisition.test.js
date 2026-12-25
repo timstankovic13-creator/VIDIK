@@ -176,6 +176,26 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   });
   assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
 
+  const noHeaderCooldownState = new Map();
+  let noHeaderFetchCalls = 0;
+  const noHeaderOntarioSource = { ...rateLimitedSource, sourceId: 'ca-ontario-program-discovery', url: 'https://data.ontario.ca/api/3/action/package_search' };
+  const noHeaderFetch = async () => {
+    noHeaderFetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: () => null }, text: async () => '', arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  await assert.rejects(Acquisition.retrieve(noHeaderOntarioSource, { fetchImpl: noHeaderFetch, providerCooldowns: noHeaderCooldownState }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, 15000, '429 without Retry-After must receive the bounded fallback cooldown');
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(noHeaderOntarioSource, { fetchImpl: noHeaderFetch, providerCooldowns: noHeaderCooldownState }), error => {
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.equal(error.status, 429);
+    assert.ok(error.retryAfterMs > 0);
+    return true;
+  });
+  assert.equal(noHeaderFetchCalls, 1, 'a 429 without Retry-After must suppress repeated upstream calls');
+
   let wrappedFetchCalls = 0;
   const wrappedFetch = async () => {
     wrappedFetchCalls += 1;
