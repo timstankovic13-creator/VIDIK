@@ -161,8 +161,24 @@ async function runRetrievalTournament({
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
       sourceDiagnostics: discovery.sourceSearches.map(source => ({
-        sourceId: source.sourceId, requests: source.queriesAttempted,
-        failures: source.failedQueryCount, status: source.status
+        sourceId: source.sourceId,
+        requests: source.queriesAttempted,
+        failures: source.failedQueryCount,
+        status: source.status,
+        failureClasses: source.failureClasses || {},
+        failureStages: source.failureStages || {},
+        failureAttempts: (source.attempts || [])
+          .filter(attempt => attempt.status === 'search-failed')
+          .map(attempt => ({
+            query: attempt.query,
+            queryLayer: attempt.queryLayer || null,
+            failureClass: attempt.failureClass || null,
+            failureStage: attempt.failureStage || null,
+            failureStatus: attempt.failureStatus || null,
+            providerReason: attempt.providerReason || null,
+            failureReason: attempt.failureReason || null,
+            retryAfterMs: Number.isFinite(attempt.retryAfterMs) ? attempt.retryAfterMs : null
+          }))
       }))
     });
   }
