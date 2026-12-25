@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { runNextWaveDiscoveryTournament } = require('./next-wave-runner');
 
 const source = { sourceId: 'fixture-catalogue', queryLimit: 2 };
-const fetchImpl = async () => ({ ok: true, status: 200 });
+const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ message: { reference: [] } }) });
 
 test('executes non-citation next-wave streams through the discovery adapter and labels every outcome', async () => {
   const calls = [];
@@ -34,7 +34,7 @@ test('executes non-citation next-wave streams through the discovery adapter and 
     }
   });
   assert.equal(calls.length, 4, 'citation-chain is not sent as a fake catalogue query');
-  assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'blocked-no-citation-adapter');
+  assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'executed-empty');
   assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'completed-with-candidates');
   assert.equal(result.arms.find(x => x.id === 'evaluation-first').status, 'executed-empty');
   assert.equal(result.combinedUniqueCandidates, 1);
