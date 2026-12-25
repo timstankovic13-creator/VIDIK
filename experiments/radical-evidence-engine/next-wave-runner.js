@@ -32,7 +32,7 @@ async function runNextWaveDiscoveryTournament({
         .slice(0, maxQueries);
       if (!seeds.length) {
         arms.push({ id: plan.id, status: 'no-seed-works', plannedQueries: [], plannedQueryCount: 0,
-          executedQueryCount: 0, seedCount: 0, references: [], referenceCount: 0,
+          executedQueryCount: 0, seedCount: 0, references: [], referenceCount: 0, candidates: [], uniqueCandidates: 0, families: [],
           forwardCitationStatus: 'not-available-through-public-crossref-api', failedRequests: 0 });
         continue;
       }
@@ -73,6 +73,7 @@ async function runNextWaveDiscoveryTournament({
         plannedQueryCount: seeds.length, executedQueryCount: seeds.length,
         seedCount: seeds.length, referenceCount: uniqueReferences.length,
         references: uniqueReferences, failedRequests: failures.length, failures,
+        candidates: [], uniqueCandidates: 0, families: [],
         forwardCitationStatus: 'not-available-through-public-crossref-api'
       });
       continue;
@@ -125,7 +126,7 @@ async function runNextWaveDiscoveryTournament({
   const baseline = new Set();
   const allNames = new Map();
   for (const arm of arms) {
-    for (const candidate of arm.candidates) {
+    for (const candidate of (arm.candidates || [])) {
       const name = stableName(candidate);
       if (!name) continue;
       if (!allNames.has(name)) allNames.set(name, new Set());
@@ -134,7 +135,7 @@ async function runNextWaveDiscoveryTournament({
     if (arm.id === 'baseline') for (const candidate of arm.candidates) baseline.add(stableName(candidate));
   }
   const combinedUniqueCandidates = allNames.size;
-  const duplicateAppearances = arms.reduce((n, arm) => n + arm.candidates.length, 0) - combinedUniqueCandidates;
+  const duplicateAppearances = arms.reduce((n, arm) => n + (arm.candidates || []).length, 0) - combinedUniqueCandidates;
   return {
     schemaVersion: 'vidik.next-wave-discovery-tournament.v1',
     problem, geography, jurisdiction, maxQueries,
