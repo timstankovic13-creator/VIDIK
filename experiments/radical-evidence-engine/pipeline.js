@@ -9,6 +9,7 @@ const { compareArms } = require('./05-search-tournament/tournament');
 const verifyClaims = require('./06-decision-verification/verify');
 const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
+const { auditCandidate } = require('./candidate-scope-audit');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
@@ -145,6 +146,7 @@ async function runRetrievalTournament({
         source: candidate.discovery?.source || null,
         datasetId: candidate.discovery?.datasetId || null,
         discoveryText: candidate.discoveryText || candidate.description || candidate.name,
+        scopeAudit: auditCandidate(candidate, { problem, geography }),
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
       sourceDiagnostics: discovery.sourceSearches.map(source => ({
