@@ -34,13 +34,15 @@ test('executes non-citation next-wave streams through the discovery adapter and 
       };
     }
   });
-  assert.equal(calls.length, 4, 'citation-chain is not sent as a fake catalogue query');
+  assert.equal(calls.length, 5, 'baseline plus four non-citation streams execute; citation-chain is not sent as a fake catalogue query');
   assert.equal(result.arms.find(x => x.id === 'citation-chain').status, 'executed-empty');
   assert.ok(result.arms.every(arm => Array.isArray(arm.candidates)), 'every arm must expose a candidate array for union/deduplication');
   assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'completed-with-candidates');
   assert.equal(result.arms.find(x => x.id === 'evaluation-first').status, 'executed-empty');
+  assert.equal(result.arms[0].id, 'baseline');
   assert.equal(result.combinedUniqueCandidates, 1);
-  assert.equal(result.duplicateAppearances, 2);
+  assert.equal(result.duplicateAppearances, 3);
+  assert.equal(result.combinedIncrementalUniqueCandidates, 0, 'the matched baseline candidate must not be counted as incremental');
   assert.ok(calls.every(call => call.disableAutomaticExpansions && call.exhaustQueryPlan));
 });
 
