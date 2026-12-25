@@ -2,7 +2,7 @@ name: VIDIK Intelligence Completion v1
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, experiment/radical-evidence-engine-2026-12-24]
   push:
     branches: [main, intelligence-completion-v1]
 concurrency:
@@ -50,6 +50,12 @@ jobs:
           node --test experiments/radical-evidence-engine/02-mechanism-first/planner.test.js
           node --test experiments/radical-evidence-engine/retrieval-tournament.integration.test.js
           node --test experiments/radical-evidence-engine/03-evidence-graph/ckan.test.js
+      - name: Adaptive retrieval planning regression
+        timeout-minutes: 2
+        run: node --test experiments/radical-evidence-engine/adaptive-retrieval.test.js
+      - name: Candidate scope and evidence triage regression
+        timeout-minutes: 2
+        run: node --test experiments/radical-evidence-engine/candidate-scope-audit.test.js
       - name: Combined-stream union and deduplication regression
         timeout-minutes: 2
         run: node --test experiments/radical-evidence-engine/combined-stream-evaluation.test.js
