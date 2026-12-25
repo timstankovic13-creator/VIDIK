@@ -40,6 +40,7 @@ async function main() {
       problem: report.problem,
       geography: report.geography,
       arms: report.arms,
+      adaptivePlan: report.adaptivePlan,
       comparison,
       graph: {
         nodes: report.graph.nodes.length,
@@ -57,6 +58,8 @@ async function main() {
         candidates: arm.uniqueCandidates, relevanceAcceptanceProxy: arm.relevanceAcceptanceProxy,
         familyCoverageRatio: arm.familyCoverageRatio, missingFamilies: arm.missingFamilies
       })),
+      adaptiveNextQueries: report.adaptivePlan.nextQueries,
+      adaptiveActions: report.adaptivePlan.actions.map(action => action.type),
       combined: {
         incrementalUniqueCandidates: comparison.combined.incrementalUniqueCandidates,
         duplicateCandidateCount: comparison.combined.duplicateCandidateCount,
