@@ -79,7 +79,7 @@ const VOCABULARY = Object.freeze([
 ]);
 
 function normalize(value) {
-  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}\\s-]/gu, ' ').replace(/\\s+/g, ' ').trim();
+  return String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
 const PAPER_TERMINOLOGY = Object.freeze([
@@ -160,7 +160,7 @@ async function searchPaperVocabulary({ problem, seedQuery, source, fetchImpl, no
   const searchableRows = initialRows.map(row => ({
     row,
     title: String(Array.isArray(row.title) ? row.title[0] : row.title || ''),
-    abstract: String(row.abstract || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\\s+/g, ' ')
+    abstract: String(row.abstract || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
   }));
   const discovered = [];
   for (const term of terms) {
