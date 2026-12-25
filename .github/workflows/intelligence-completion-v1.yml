@@ -58,6 +58,19 @@ jobs:
           node --test experiments/radical-evidence-engine/next-wave-discovery-streams.test.js
           node --test experiments/radical-evidence-engine/next-wave-runner.test.js
           node --check experiments/radical-evidence-engine/next-wave-runner.js
+      - name: Next-wave independent live holdout
+        timeout-minutes: 15
+        run: |
+          node --check experiments/radical-evidence-engine/run-next-wave-independent-holdout.js
+          node experiments/radical-evidence-engine/run-next-wave-independent-holdout.js
+      - name: Preserve next-wave independent live holdout
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-next-wave-independent-holdout
+          path: artifacts/next-wave-independent-holdout.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Combined-stream union and deduplication regression
         timeout-minutes: 2
         run: node --test experiments/radical-evidence-engine/combined-stream-evaluation.test.js
