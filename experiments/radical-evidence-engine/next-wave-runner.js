@@ -21,15 +21,55 @@ async function runNextWaveDiscoveryTournament({
   });
   const arms = [];
   for (const plan of plans) {
-    // Citation expansion needs a provider-native cited-by/references endpoint.
-    // Do not send pseudo-query syntax through catalogue search adapters.
+    // Backward citation expansion uses Crossref's public DOI metadata record.
+    // Forward citing-work lists are not generally public through Crossref Cited-by;
+    // do not pretend a citation count is a list of citing papers.
     if (plan.id === 'citation-chain') {
+      const seeds = [...new Set(citedWorkIds.map(value => String(value || '').trim()).filter(Boolean))]
+        .slice(0, maxQueries);
+      if (!seeds.length) {
+        arms.push({ id: plan.id, status: 'no-seed-works', plannedQueries: [], plannedQueryCount: 0,
+          executedQueryCount: 0, seedCount: 0, references: [], referenceCount: 0,
+          forwardCitationStatus: 'not-available-through-public-crossref-api', failedRequests: 0 });
+        continue;
+      }
+      const references = [];
+      const failures = [];
+      for (const doi of seeds) {
+        try {
+          const response = await fetchImpl('https://api.crossref.org/works/' + encodeURIComponent(doi), {
+            headers: { accept: 'application/json' }
+          });
+          if (!response?.ok) throw new Error('crossref-http-' + (response?.status || 'unknown'));
+          const payload = await response.json();
+          const message = payload?.message;
+          if (!message || typeof message !== 'object') throw new Error('crossref-work-record-invalid');
+          for (const reference of Array.isArray(message.reference) ? message.reference : []) {
+            references.push({
+              seedDoi: doi,
+              doi: reference.DOI || reference.doi || null,
+              unstructured: reference.unstructured || null,
+              articleTitle: reference['article-title'] || null,
+              year: reference.year || null,
+              sourceId: 'crossref-works'
+            });
+          }
+        } catch (error) {
+          failures.push({ seedDoi: doi, reason: String(error?.message || error) });
+        }
+      }
+      const uniqueReferences = [...new Map(references.map(item =>
+        [String(item.doi || item.unstructured || item.articleTitle || '').toLowerCase(), item]
+      ).filter(([key]) => key)).values()];
       arms.push({
-        id: plan.id, status: plan.queries.length ? 'blocked-no-citation-adapter' : 'no-seed-works',
-        plannedQueries: plan.queries.map(item => item.query),
-        plannedQueryCount: plan.queries.length, executedQueryCount: 0,
-        seedCount: plan.queries.reduce((n, item) => n + item.seedIds.length, 0),
-        candidates: [], uniqueCandidates: 0, families: [], failedRequests: 0
+        id: plan.id,
+        status: failures.length === seeds.length ? 'provider-failed'
+          : uniqueReferences.length ? 'completed-with-references' : 'executed-empty',
+        plannedQueries: seeds.map(doi => 'crossref-work-record:' + doi),
+        plannedQueryCount: seeds.length, executedQueryCount: seeds.length,
+        seedCount: seeds.length, referenceCount: uniqueReferences.length,
+        references: uniqueReferences, failedRequests: failures.length, failures,
+        forwardCitationStatus: 'not-available-through-public-crossref-api'
       });
       continue;
     }
