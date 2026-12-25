@@ -1,7 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildSemanticVocabularyPlan } = require('./semantic-vocabulary');
+const { buildSemanticVocabularyPlan, searchPaperVocabulary } = require('./semantic-vocabulary');
+const { SOURCE_REGISTRY } = require('../../js/source-registry');
 
 test('generates alternative terminology for an unseen holdout problem', () => {
   const plan = buildSemanticVocabularyPlan('reduce intimate partner violence', { maxQueries: 2 });
@@ -25,4 +26,29 @@ test('enforces bounded query budget and rejects empty prompts', () => {
 test('returns no invented synonyms for an unmapped problem', () => {
   const plan = buildSemanticVocabularyPlan('reduce an unlisted municipal issue');
   assert.deepEqual(plan.queries, []);
+});
+
+test('mines alternative terminology from Crossref paper abstracts and searches a follow-up phrase', async () => {
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'crossref-works');
+  const calls = [];
+  const fetchImpl = async url => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ message: { items: [{
+      DOI: '10.1234/example.1',
+      title: ['Community interventions for intimate partner violence'],
+      abstract: 'This evaluation examines safety planning and advocacy intervention services for survivors.'
+    }] } }), { headers: { 'content-type': 'application/json' } });
+  };
+  const result = await searchPaperVocabulary({
+    problem: 'reduce intimate partner violence',
+    seedQuery: 'domestic abuse prevention',
+    source,
+    fetchImpl
+  });
+  assert.equal(result.initialRecordCount, 1);
+  assert.ok(result.discoveredTerms.some(item => item.term === 'safety planning'));
+  assert.equal(result.followupPlan[0].query, 'safety planning');
+  assert.equal(result.requests, 2);
+  assert.equal(calls.length, 2);
+  assert.equal(result.effectsImported, false);
 });
