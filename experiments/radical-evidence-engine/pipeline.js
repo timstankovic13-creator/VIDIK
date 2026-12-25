@@ -108,7 +108,7 @@ async function runRetrievalTournament({
   const crossrefSource = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');
   let paperVocabulary;
   try {
-    paperVocabulary = await searchPaperVocabulary({ problem, seedQuery: semanticPlan.queries[0]?.query, source: crossrefSource, fetchImpl, maxFollowupQueries: queriesPerSource });
+    paperVocabulary = await searchPaperVocabulary({ problem, seedQuery: semanticPlan.queries[0]?.query, mechanisms, source: crossrefSource, fetchImpl, maxFollowupQueries: queriesPerSource });
   } catch (error) {
     paperVocabulary = { sourceId: 'crossref-works', initialRecordCount: 0, discoveredTerms: [], followupPlan: [], requests: 1, error: String(error?.message || error), effectsImported: false };
   }
