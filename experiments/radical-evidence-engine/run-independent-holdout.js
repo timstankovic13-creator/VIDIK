@@ -73,6 +73,8 @@ async function main() {
     totalFailedRequests: reports.reduce((n, item) => n + item.comparison.combined.failedRequests, 0),
     casesWithIncrementalDiscovery: reports.filter(item => item.comparison.combined.incrementalUniqueCandidates > 0).length,
     incrementalUniqueCandidates: reports.reduce((n, item) => n + item.comparison.combined.incrementalUniqueCandidates, 0),
+    flaggedCandidatesForReview: reports.reduce((n, item) => n + item.arms.reduce((m, arm) => m + arm.candidates.filter(candidate => candidate.scopeAudit?.flags?.length).length, 0), 0),
+    highPriorityScopeFlags: reports.reduce((n, item) => n + item.arms.reduce((m, arm) => m + arm.candidates.filter(candidate => candidate.scopeAudit?.reviewPriority === 'high').length, 0), 0),
     duplicateCandidateAppearances: reports.reduce((n, item) => n + item.comparison.combined.duplicateCandidateCount, 0),
     independentlyVerifiedClaims: reports.reduce((n, item) => n + Number(item.verificationSummary.independentlyVerified || 0), 0),
     evidenceAtomsAwaitingVerification: reports.reduce((n, item) => n + Number(item.verificationSummary.awaitingIndependentVerification || 0), 0),
