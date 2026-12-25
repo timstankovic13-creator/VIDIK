@@ -1,5 +1,7 @@
 name: VIDIK Next-Wave Discovery Experiment
 on:
+  push:
+    branches: [experiment/next-wave-executable-runner-2026-12-25]
   pull_request:
     branches: [experiment/next-wave-discovery-streams-2026-12-24]
     paths:
