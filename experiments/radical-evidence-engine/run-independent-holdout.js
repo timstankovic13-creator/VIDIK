@@ -40,6 +40,7 @@ async function main() {
       problem: report.problem,
       geography: report.geography,
       arms: report.arms,
+      paperVocabulary: report.paperVocabulary,
       comparison,
       graph: {
         nodes: report.graph.nodes.length,
@@ -57,6 +58,7 @@ async function main() {
         candidates: arm.uniqueCandidates, relevanceAcceptanceProxy: arm.relevanceAcceptanceProxy,
         familyCoverageRatio: arm.familyCoverageRatio, missingFamilies: arm.missingFamilies
       })),
+      paperVocabulary: { discoveredTerms: report.paperVocabulary.discoveredTerms.length, requests: report.paperVocabulary.requests, error: report.paperVocabulary.error || null },
       combined: {
         incrementalUniqueCandidates: comparison.combined.incrementalUniqueCandidates,
         duplicateCandidateCount: comparison.combined.duplicateCandidateCount,
