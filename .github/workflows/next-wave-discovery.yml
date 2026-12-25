@@ -1,0 +1,24 @@
+name: VIDIK Next-Wave Discovery Experiment
+on:
+  pull_request:
+    branches: [experiment/next-wave-discovery-streams-2026-12-24]
+    paths:
+      - 'experiments/radical-evidence-engine/next-wave-*'
+      - '.github/workflows/next-wave-discovery.yml'
+  workflow_dispatch:
+concurrency:
+  group: vidik-next-wave-discovery-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  focused-next-wave:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Validate next-wave planners and executable runner
+        run: |
+          node --test experiments/radical-evidence-engine/next-wave-discovery-streams.test.js
+          node --test experiments/radical-evidence-engine/next-wave-runner.test.js
+          node --check experiments/radical-evidence-engine/next-wave-runner.js
