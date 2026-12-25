@@ -54,8 +54,8 @@ test('Insight Quality fast contracts gate PR checks while live 100-problem captu
 
 test('experimental PR branches use pull_request gates without duplicate push-triggered certification', () => {
   const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
-  const push = workflow.match(/^  push:\\s*\\n    branches: \\[([^\\]]+)\\]/m);
-  const pullRequest = workflow.match(/^  pull_request:\\s*\\n    branches: \\[([^\\]]+)\\]/m);
+  const push = workflow.match(/^  push:\s*\n    branches: \[([^\]]+)\]/m);
+  const pullRequest = workflow.match(/^  pull_request:\s*\n    branches: \[([^\]]+)\]/m);
   assert.ok(push && pullRequest, 'canonical workflow must declare explicit push and pull_request branches');
   const pushBranches = push[1].split(',').map(value => value.trim());
   const prBranches = pullRequest[1].split(',').map(value => value.trim());
