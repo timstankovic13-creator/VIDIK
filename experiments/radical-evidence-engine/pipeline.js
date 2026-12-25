@@ -11,7 +11,6 @@ const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
 const { SOURCE_REGISTRY } = require('../../js/source-registry');
 const { buildSemanticVocabularyPlan, searchPaperVocabulary } = require('./semantic-vocabulary');
-const { buildSemanticVocabularyPlan } = require('./semantic-vocabulary');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
