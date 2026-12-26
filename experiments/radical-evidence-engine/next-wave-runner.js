@@ -10,6 +10,16 @@ function stableName(candidate) {
   return String(candidate.canonicalName || candidate.name || '').trim().toLowerCase();
 }
 
+function classifyResponseBody(body) {
+  const text = String(body || '').toLowerCase();
+  if (/conflict/.test(text)) return 'conflict';
+  if (/too many requests|rate.?limit/.test(text)) return 'rate-limit';
+  if (/cloudflare|bad gateway|gateway timeout|upstream/.test(text)) return 'upstream-gateway';
+  if (/access denied|forbidden|captcha/.test(text)) return 'access-control';
+  if (/not found/.test(text)) return 'not-found';
+  return text ? 'nonempty-unclassified' : null;
+}
+
 function createDiagnosticFetch(fetchImpl, diagnostics) {
   return async function diagnosticFetch(input, init = {}) {
     const startedAt = Date.now();
@@ -55,7 +65,7 @@ function createDiagnosticFetch(fetchImpl, diagnostics) {
       retryAfter: response.headers?.get?.('retry-after') || null,
       requestId: response.headers?.get?.('x-request-id') || response.headers?.get?.('request-id') || null,
       elapsedMs: Math.max(0, Date.now() - startedAt),
-      bodySnippet
+      bodyCategory: classifyResponseBody(bodySnippet)
     });
     return response;
   };
@@ -266,4 +276,4 @@ async function runNextWaveDiscoveryTournament({
   };
 }
 
-module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch };
+module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch, classifyResponseBody };
