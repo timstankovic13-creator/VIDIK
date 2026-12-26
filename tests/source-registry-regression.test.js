@@ -14,7 +14,7 @@ test('intervention discovery registry spans multiple official catalogues', () =>
   assert.ok(sources.length >= 5);
   assert.ok(sources.some(source => source.sourceId === 'ca-ontario-program-discovery'));
   assert.ok(sources.some(source => source.sourceId === 'uk-open-data-program-discovery'));
-  assert.ok(sources.some(source => source.sourceId === 'au-open-data-program-discovery'));
+  assert.equal(sources.some(source => source.sourceId === 'au-open-data-program-discovery'), false, 'the repeatedly failing Australian federal catalogue must remain disabled until revalidated');
 });
 
 test('Ontario CKAN discovery uses the documented language-prefixed API route and conservative pacing', () => {
