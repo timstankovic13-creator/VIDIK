@@ -82,3 +82,33 @@ test('rejects missing source adapter inputs', async () => {
   await assert.rejects(() => runNextWaveDiscoveryTournament({ problem: 'crime', geography: 'Ottawa' }),
     /sources-and-fetch-required/);
 });
+
+
+test('preserves record, extraction, relevance and provider failure diagnostics per source query', async () => {
+  const result = await runNextWaveDiscoveryTournament({
+    problem: 'reduce road salt runoff', geography: 'Ottawa, Canada',
+    controlledTerms: ['road deicing'], sources: [source], fetchImpl,
+    discoverImpl: async input => ({
+      candidates: [],
+      sourceSearches: [{
+        sourceId: 'fixture-catalogue', queriesAttempted: 1, failedQueryCount: 0,
+        status: 'searched-empty', failureClasses: {},
+        attempts: [{
+          query: input.queryPlanOverride[0].query, queryLayer: 'fixture',
+          status: 'searched-empty', recordsConsidered: 12, licenseRejectedRecords: 1,
+          extractedCandidates: 3, rejectedByRelevance: 3,
+          rejectedCandidateSamples: [{ name: 'Unrelated catalogue item' }],
+          extractionDiagnostics: { recordsSeen: 12, recordsWithCandidates: 3 },
+          candidatesReturned: 0, pagesFetched: 1, paginationComplete: true
+        }]
+      }]
+    })
+  });
+  const attempt = result.arms.find(arm => arm.id === 'baseline').sourceDiagnostics[0].attempts[0];
+  assert.equal(attempt.recordsConsidered, 12);
+  assert.equal(attempt.licenseRejectedRecords, 1);
+  assert.equal(attempt.extractedCandidates, 3);
+  assert.equal(attempt.rejectedByRelevance, 3);
+  assert.equal(attempt.rejectedCandidateSamples[0].name, 'Unrelated catalogue item');
+  assert.equal(attempt.extractionDiagnostics.recordsSeen, 12);
+});
