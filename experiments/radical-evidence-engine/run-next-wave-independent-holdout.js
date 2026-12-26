@@ -84,7 +84,10 @@ async function main() {
       combinedUniqueCandidates: tournament.combinedUniqueCandidates,
       combinedIncrementalUniqueCandidates: tournament.combinedIncrementalUniqueCandidates,
       duplicateAppearances: tournament.duplicateAppearances,
-      citationChainStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.status || 'missing'
+      citationChainStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.status || 'missing',
+      citationChainSeedCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedCount || 0,
+      citationChainReferenceCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.referenceCount || 0,
+      citationChainFailedRequests: tournament.arms.find(arm => arm.id === 'citation-chain')?.failedRequests || 0
     };
     reports.push(report);
     console.log('NEXT_WAVE_HOLDOUT_CASE ' + JSON.stringify(report));
@@ -106,7 +109,11 @@ async function main() {
     incrementalUniqueCandidates: reports.reduce((n, report) => n + report.combinedIncrementalUniqueCandidates, 0),
     duplicateAppearances: reports.reduce((n, report) => n + report.duplicateAppearances, 0),
     armIds,
-    citationChainCasesWithSeeds: reports.filter(report => report.citationChainStatus !== 'no-seed-works').length,
+    citationChainCasesWithSeeds: reports.filter(report => report.citationChainSeedCount > 0).length,
+    citationChainCasesWithReferences: reports.filter(report => report.citationChainReferenceCount > 0).length,
+    citationChainSeedRequests: reports.reduce((n, report) => n + report.citationChainSeedCount, 0),
+    citationChainReferencesRetrieved: reports.reduce((n, report) => n + report.citationChainReferenceCount, 0),
+    citationChainFailedRequests: reports.reduce((n, report) => n + report.citationChainFailedRequests, 0),
     independentlyVerifiedClaims: 0,
     interpretation: reports.some(report => report.citationChainStatus === 'completed-with-references')
       ? 'Discovery yield only. Candidates are not verified evidence or causal claims. Citation-chain executed only for seeded cases; cases without DOI seeds remain untested.'
