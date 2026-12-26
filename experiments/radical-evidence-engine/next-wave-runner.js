@@ -10,6 +10,36 @@ function stableName(candidate) {
   return String(candidate.canonicalName || candidate.name || '').trim().toLowerCase();
 }
 
+function summarizeAttempts(sourceSearches = []) {
+  return sourceSearches.map(source => ({
+    sourceId: source.sourceId,
+    requests: source.queriesAttempted,
+    failures: source.failedQueryCount,
+    status: source.status,
+    failureClasses: source.failureClasses || {},
+    attempts: (source.attempts || []).map(attempt => ({
+      query: attempt.query,
+      queryLayer: attempt.queryLayer || null,
+      status: attempt.status,
+      failureStage: attempt.failureStage || null,
+      failureClass: attempt.failureClass || null,
+      failureStatus: attempt.failureStatus || null,
+      providerReason: attempt.providerReason || null,
+      failureReason: attempt.failureReason || null,
+      retryAfterMs: Number.isFinite(attempt.retryAfterMs) ? attempt.retryAfterMs : null,
+      recordsConsidered: attempt.recordsConsidered || 0,
+      licenseRejectedRecords: attempt.licenseRejectedRecords || 0,
+      extractedCandidates: attempt.extractedCandidates || 0,
+      rejectedByRelevance: attempt.rejectedByRelevance || 0,
+      rejectedCandidateSamples: attempt.rejectedCandidateSamples || [],
+      extractionDiagnostics: attempt.extractionDiagnostics || null,
+      candidatesReturned: attempt.candidatesReturned || 0,
+      pagesFetched: attempt.pagesFetched || 0,
+      paginationComplete: attempt.paginationComplete ?? null
+    }))
+  }));
+}
+
 async function runNextWaveDiscoveryTournament({
   problem, geography, jurisdiction = 'CA', workspace = 'municipal',
   mechanisms = [], controlledTerms = [], jurisdictionTerms = {},
@@ -46,11 +76,7 @@ async function runNextWaveDiscoveryTournament({
     executedQueryCount: baselineAttempts.length,
     failedRequests: baselineAttempts.filter(item => item.status === 'search-failed').length,
     rateLimitedRequests: baselineAttempts.filter(item => item.failureClass === 'rate-limited').length,
-    sourceDiagnostics: (baselineDiscovery.sourceSearches || []).map(source => ({
-      sourceId: source.sourceId, requests: source.queriesAttempted,
-      failures: source.failedQueryCount, status: source.status,
-      failureClasses: source.failureClasses || {}
-    })),
+    sourceDiagnostics: summarizeAttempts(baselineDiscovery.sourceSearches || []),
     candidates: baselineCandidates.map(candidate => ({
       id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
       family: candidate.interventionFamily || [],
@@ -146,11 +172,7 @@ async function runNextWaveDiscoveryTournament({
       executedQueryCount: attempts.length,
       failedRequests,
       rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
-      sourceDiagnostics: (discovery.sourceSearches || []).map(source => ({
-        sourceId: source.sourceId, requests: source.queriesAttempted,
-        failures: source.failedQueryCount, status: source.status,
-        failureClasses: source.failureClasses || {}
-      })),
+      sourceDiagnostics: summarizeAttempts(discovery.sourceSearches || []),
       candidates: candidates.map(candidate => ({
         id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
