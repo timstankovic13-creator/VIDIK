@@ -112,3 +112,31 @@ test('preserves record, extraction, relevance and provider failure diagnostics p
   assert.equal(attempt.rejectedCandidateSamples[0].name, 'Unrelated catalogue item');
   assert.equal(attempt.extractionDiagnostics.recordsSeen, 12);
 });
+
+test('captures bounded HTTP error response diagnostics without logging query values', async () => {
+  const responseFetch = async url => new Response('upstream conflict: request rejected', {
+    status: 409,
+    headers: { 'content-type': 'text/plain', 'x-request-id': 'req-test-409' }
+  });
+  const result = await runNextWaveDiscoveryTournament({
+    problem: 'reduce road salt runoff', geography: 'Ottawa, Canada',
+    sources: [source], fetchImpl: responseFetch,
+    discoverImpl: async input => {
+      await input.fetchImpl('https://catalogue.example/api/search?q=private+query');
+      return { candidates: [], sourceSearches: [{
+        sourceId: 'fixture-catalogue', queriesAttempted: 1, failedQueryCount: 1,
+        status: 'search-failed', failureClasses: { 'upstream-4xx': 1 },
+        attempts: [{ query: input.queryPlanOverride[0].query, status: 'search-failed',
+          failureClass: 'upstream-4xx', failureStatus: 409, failureReason: 'upstream-http:409' }]
+      }] };
+    }
+  });
+  const diagnostic = result.arms.find(arm => arm.id === 'baseline').transportDiagnostics[0];
+  assert.equal(diagnostic.status, 409);
+  assert.equal(diagnostic.contentType, 'text/plain');
+  assert.equal(diagnostic.requestId, 'req-test-409');
+  assert.match(diagnostic.bodySnippet, /upstream conflict/);
+  assert.deepEqual(diagnostic.queryKeys, ['q']);
+  assert.equal(JSON.stringify(diagnostic).includes('private query'), false);
+  assert.ok(diagnostic.elapsedMs >= 0);
+});
