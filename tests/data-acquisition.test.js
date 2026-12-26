@@ -167,14 +167,14 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
     assert.equal(error.status, 429);
     assert.equal(error.retryAfterMs, 120000);
-    assert.equal(error.providerReason, 'daily budget exhausted');
+    assert.equal(error.providerReason, 'provider-rate-limit');
     return true;
   });
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
     assert.equal(error.message, 'provider-cooldown-active');
     assert.equal(error.status, 429);
     assert.ok(error.retryAfterMs > 0);
-    assert.equal(error.providerReason, 'daily budget exhausted');
+    assert.equal(error.providerReason, 'provider-rate-limit');
     return true;
   });
   assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
