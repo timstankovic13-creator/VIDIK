@@ -18,7 +18,7 @@ function createDiagnosticFetch(fetchImpl, diagnostics) {
     if (!response.ok && typeof response.clone === 'function') {
       try {
         bodySnippet = String(await response.clone().text())
-          .replace(/(authorization|api[_-]?key|token|password)(\\s*[:=]\\s*)[^\\s,;]+/gi, '$1$2[redacted]')
+          .replace(/(authorization|api[_-]?key|token|password)(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[redacted]')
           .slice(0, 512);
       } catch (_) {}
     }
