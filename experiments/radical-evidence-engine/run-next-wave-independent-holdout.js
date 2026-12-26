@@ -94,6 +94,8 @@ async function main() {
     cases: reports.length,
     positiveControlCases: reports.filter(report => report.caseType === 'positive-control').length,
     positiveControlPassed: reports.filter(report => report.caseType === 'positive-control').every(report => report.baselineCandidateCount > 0),
+    positiveControlBaselineCandidates: reports.filter(report => report.caseType === 'positive-control').reduce((n, report) => n + report.baselineCandidateCount, 0),
+    positiveControlIncrementalCandidates: reports.filter(report => report.caseType === 'positive-control').reduce((n, report) => n + report.combinedIncrementalUniqueCandidates, 0),
     sourceIds: SOURCE_IDS,
     maxQueriesPerSourcePerArm: Math.max(...reports.map(report => report.maxQueriesPerSourcePerArm)),
     totalPlannedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.plannedQueryCount * (arm.id === 'citation-chain' ? 1 : SOURCE_IDS.length), 0), 0),
@@ -106,7 +108,9 @@ async function main() {
     armIds,
     citationChainCasesWithSeeds: reports.filter(report => report.citationChainStatus !== 'no-seed-works').length,
     independentlyVerifiedClaims: 0,
-    interpretation: 'Discovery yield only. Candidates are not verified evidence or causal claims. Citation-chain has no DOI seeds in this holdout and is reported as untested.'
+    interpretation: reports.some(report => report.citationChainStatus === 'completed-with-references')
+      ? 'Discovery yield only. Candidates are not verified evidence or causal claims. Citation-chain executed only for seeded cases; cases without DOI seeds remain untested.'
+      : 'Discovery yield only. Candidates are not verified evidence or causal claims. Citation-chain had no DOI seeds and is reported as untested.'
   };
   const output = {
     schemaVersion: 'vidik.next-wave-independent-holdout.v1',
