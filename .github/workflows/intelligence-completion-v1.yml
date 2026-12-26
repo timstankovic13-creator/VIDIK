@@ -18,6 +18,18 @@ jobs:
       OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v5
+      - name: Report provider credential readiness (values never printed)
+        env:
+          DATAGOV_API_KEY: ${{ secrets.DATAGOV_API_KEY }}
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+          OPENAIRE_API_TOKEN: ${{ secrets.OPENAIRE_API_TOKEN }}
+        run: |
+          node - <<'NODE'
+          for (const name of ['DATAGOV_API_KEY', 'OPENALEX_API_KEY', 'CROSSREF_MAILTO', 'OPENAIRE_API_TOKEN']) {
+            console.log(name + '=' + (process.env[name] ? 'configured' : 'missing'));
+          }
+          NODE
       - uses: actions/setup-node@v5
         with:
           node-version: 24
