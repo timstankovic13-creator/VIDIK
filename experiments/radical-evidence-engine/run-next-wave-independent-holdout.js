@@ -31,7 +31,14 @@ const CASES = [
   { problem: 'improve employment access for recent immigrants', geography: 'Ontario, Canada',
     mechanisms: ['credential recognition', 'employment bridging'],
     controlledTerms: ['foreign credential recognition', 'employment integration'],
-    jurisdictionTerms: { default: ['bridging programs', 'newcomer employment services'] } }
+    jurisdictionTerms: { default: ['bridging programs', 'newcomer employment services'] } },
+  // Positive control: this exact problem produced candidates in the earlier independent
+  // 12-case live holdout. A failure here points to a shared acquisition/extraction issue.
+  { problem: 'improve municipal drinking water quality', geography: 'Ontario, Canada',
+    mechanisms: ['drinking water treatment', 'source water protection'],
+    controlledTerms: ['potable water safety', 'drinking water treatment'],
+    jurisdictionTerms: { default: ['municipal water treatment', 'source water protection'] },
+    maxQueries: 2, positiveControl: true }
 ];
 
 const SOURCE_IDS = ['ca-program-discovery', 'ca-ontario-program-discovery'];
@@ -43,7 +50,9 @@ function armSummary(arm, baselineNames) {
   const incremental = names.filter(name => !baselineNames.has(name));
   return {
     id: arm.id, status: arm.status,
-    plannedQueries: arm.plannedQueryCount, executedQueries: arm.executedQueryCount,
+    plannedQueries: arm.plannedQueries || [],
+    plannedQueryCount: arm.plannedQueryCount, executedQueries: arm.executedQueryCount,
+    sourceDiagnostics: arm.sourceDiagnostics || [],
     failedRequests: arm.failedRequests || 0, rateLimitedRequests: arm.rateLimitedRequests || 0,
     uniqueCandidates: names.length, incrementalUniqueCandidates: incremental.length,
     families: arm.families || [],
@@ -59,7 +68,7 @@ async function main() {
     const scenario = CASES[index];
     const tournament = await runNextWaveDiscoveryTournament({
       ...scenario, jurisdiction: 'CA', workspace: 'municipal',
-      sources, fetchImpl: globalThis.fetch, maxQueries: MAX_QUERIES
+      sources, fetchImpl: globalThis.fetch, maxQueries: scenario.maxQueries || MAX_QUERIES
     });
     const baseline = tournament.arms.find(arm => arm.id === 'baseline');
     const baselineNames = new Set((baseline?.candidates || []).map(candidate =>
@@ -67,6 +76,8 @@ async function main() {
     const arms = tournament.arms.map(arm => armSummary(arm, baselineNames));
     const report = {
       index: index + 1, problem: scenario.problem, geography: scenario.geography,
+      caseType: scenario.positiveControl ? 'positive-control' : 'independent-holdout',
+      maxQueriesPerSourcePerArm: scenario.maxQueries || MAX_QUERIES,
       baselineCandidateCount: baselineNames.size, arms,
       combinedUniqueCandidates: tournament.combinedUniqueCandidates,
       combinedIncrementalUniqueCandidates: tournament.combinedIncrementalUniqueCandidates,
@@ -79,6 +90,8 @@ async function main() {
   const armIds = [...new Set(reports.flatMap(report => report.arms.map(arm => arm.id)))];
   const summary = {
     cases: reports.length,
+    positiveControlCases: reports.filter(report => report.caseType === 'positive-control').length,
+    positiveControlPassed: reports.filter(report => report.caseType === 'positive-control').every(report => report.baselineCandidateCount > 0),
     sourceIds: SOURCE_IDS,
     maxQueriesPerSourcePerArm: MAX_QUERIES,
     totalPlannedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.plannedQueries * SOURCE_IDS.length, 0), 0),
