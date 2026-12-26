@@ -19,7 +19,7 @@ assert.equal(core.requestIntervalMs, 2000, 'CORE requests must remain bounded by
 assert.match(core.licensePolicy, /commercial-approval-required/i, 'CORE must retain the commercial-use approval boundary');
 assert(crime.some(source => source.sourceId === 'core-works'), 'CORE must be discoverable as an international literature source');
 const ontarioPrograms = SOURCE_REGISTRY.find(source => source.sourceId === 'ca-ontario-program-discovery');
-assert.equal(ontarioPrograms.requestIntervalMs, 1000, 'Ontario catalogue queries must be paced conservatively after observed 429/5xx responses');
+assert.equal(ontarioPrograms.requestIntervalMs, 3000, 'Ontario catalogue queries must use the hardened 3-second interval after observed 429/5xx responses');
 const pubmed = SOURCE_REGISTRY.find(source => source.sourceId === 'pubmed-eutils');
 assert.equal(pubmed.jurisdiction, 'international', 'PubMed must not be incorrectly restricted to US jurisdiction');
 assert.equal(pubmed.requestIntervalMs, 1000, 'PubMed must remain below NCBI default request rate');
