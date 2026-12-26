@@ -85,13 +85,16 @@ async function runNextWaveDiscoveryTournament({
     problem, geography, mechanisms, controlledTerms, jurisdictionTerms, citedWorkIds, maxQueries
   });
   const arms = [];
+  const transportDiagnostics = [];
+  const diagnosticFetch = createDiagnosticFetch(fetchImpl, transportDiagnostics);
   // Matched baseline control: same production adapter, source set and per-source query budget.
   // Without this arm, incremental-yield metrics would be meaningless.
   const baselinePlan = buildDiscoveryQueryPlan(problem, workspace, maxQueries).slice(0, maxQueries);
-  const baselineTransportStart = transportDiagnostics.length;\n  const baselineDiscovery = await discoverImpl({
+  const baselineTransportStart = transportDiagnostics.length;
+  const baselineDiscovery = await discoverImpl({
     problem, jurisdiction, workspace,
     sources: sources.map(source => ({ ...source, queryLimit: maxQueries })),
-    fetchImpl,
+    fetchImpl: diagnosticFetch,
     queryPlanOverride: baselinePlan,
     disableAutomaticExpansions: true,
     exhaustQueryPlan: true
@@ -108,7 +111,8 @@ async function runNextWaveDiscoveryTournament({
     executedQueryCount: baselineAttempts.length,
     failedRequests: baselineAttempts.filter(item => item.status === 'search-failed').length,
     rateLimitedRequests: baselineAttempts.filter(item => item.failureClass === 'rate-limited').length,
-    sourceDiagnostics: summarizeAttempts(baselineDiscovery.sourceSearches || []),\n    transportDiagnostics: transportDiagnostics.slice(baselineTransportStart),
+    sourceDiagnostics: summarizeAttempts(baselineDiscovery.sourceSearches || []),
+    transportDiagnostics: transportDiagnostics.slice(baselineTransportStart),
     candidates: baselineCandidates.map(candidate => ({
       id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
       family: candidate.interventionFamily || [],
@@ -133,6 +137,7 @@ async function runNextWaveDiscoveryTournament({
       }
       const references = [];
       const failures = [];
+      const citationTransportStart = transportDiagnostics.length;
       const crossrefSource = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');
       for (const doi of seeds) {
         try {
@@ -167,7 +172,8 @@ async function runNextWaveDiscoveryTournament({
         plannedQueries: seeds.map(doi => 'crossref-work-record:' + doi),
         plannedQueryCount: seeds.length, executedQueryCount: seeds.length,
         seedCount: seeds.length, referenceCount: uniqueReferences.length,
-        references: uniqueReferences, failedRequests: failures.length, failures,\n        transportDiagnostics: transportDiagnostics.slice(citationTransportStart),
+        references: uniqueReferences, failedRequests: failures.length, failures,
+        transportDiagnostics: transportDiagnostics.slice(citationTransportStart),
         candidates: [], uniqueCandidates: 0, families: [],
         forwardCitationStatus: 'not-available-through-public-crossref-api'
       });
@@ -182,8 +188,9 @@ async function runNextWaveDiscoveryTournament({
       continue;
     }
     const armSources = sources.map(source => ({ ...source, queryLimit: maxQueries }));
+    const armTransportStart = transportDiagnostics.length;
     const discovery = await discoverImpl({
-      problem, jurisdiction, workspace, sources: armSources, fetchImpl,
+      problem, jurisdiction, workspace, sources: armSources, fetchImpl: diagnosticFetch,
       queryPlanOverride: plan.queries.map(item => ({
         query: item.query, queryLayer: item.queryLayer,
         rationale: item.rationale, requiresSeed: item.requiresSeed
@@ -204,7 +211,8 @@ async function runNextWaveDiscoveryTournament({
       executedQueryCount: attempts.length,
       failedRequests,
       rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
-      sourceDiagnostics: summarizeAttempts(discovery.sourceSearches || []),\n      transportDiagnostics: transportDiagnostics.slice(armTransportStart),
+      sourceDiagnostics: summarizeAttempts(discovery.sourceSearches || []),
+      transportDiagnostics: transportDiagnostics.slice(armTransportStart),
       candidates: candidates.map(candidate => ({
         id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
