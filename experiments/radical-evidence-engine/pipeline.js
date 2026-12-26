@@ -9,6 +9,8 @@ const { compareArms } = require('./05-search-tournament/tournament');
 const verifyClaims = require('./06-decision-verification/verify');
 const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
+const { SOURCE_REGISTRY } = require('../../js/source-registry');
+const { buildSemanticVocabularyPlan, searchPaperVocabulary } = require('./semantic-vocabulary');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
@@ -89,7 +91,7 @@ async function runEvidencePipeline({
 }
 
 
-// Runs four genuinely independent query plans through the production source adapters.
+// Runs six genuinely independent query plans through the production source adapters.
 // Each arm receives the same source set, query budget, relevance filter and timeout policy.
 // Automatic family/literature expansions are disabled so one arm cannot borrow another's work.
 async function runRetrievalTournament({
@@ -102,6 +104,14 @@ async function runRetrievalTournament({
   const baseline = require('../../js/source-driven-intervention-discovery').buildDiscoveryQueryPlan;
   const interventionPlan = planInterventionFirst({ problem, geography });
   const mechanismPlan = planMechanisms({ problem, geography, mechanisms });
+  const semanticPlan = buildSemanticVocabularyPlan(problem, { mechanisms, maxQueries: queriesPerSource });
+  const crossrefSource = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');
+  let paperVocabulary;
+  try {
+    paperVocabulary = await searchPaperVocabulary({ problem, seedQuery: semanticPlan.queries[0]?.query, source: crossrefSource, fetchImpl, maxFollowupQueries: queriesPerSource });
+  } catch (error) {
+    paperVocabulary = { sourceId: 'crossref-works', initialRecordCount: 0, discoveredTerms: [], followupPlan: [], requests: 1, error: String(error?.message || error), effectsImported: false };
+  }
   const baselinePlan = baseline(problem, workspace, queriesPerSource).slice(0, queriesPerSource);
   const arms = [
     { id: 'baseline', plan: baselinePlan },
@@ -110,7 +120,9 @@ async function runRetrievalTournament({
     { id: 'hybrid', plan: [
       ...interventionPlan.slice(0, 1).map(x => ({ query: x.query, queryLayer: 'hybrid:intervention' })),
       ...mechanismPlan.slice(0, Math.max(0, queriesPerSource - 1)).map(x => ({ query: x.query, queryLayer: 'hybrid:mechanism' }))
-    ] }
+    ] },
+    { id: 'semantic-vocabulary', plan: semanticPlan.queries.map(item => ({ ...item })) },
+    { id: 'paper-derived-vocabulary', plan: paperVocabulary.followupPlan.map(item => ({ ...item })) }
   ];
   const results = [];
   for (const arm of arms) {
@@ -125,6 +137,7 @@ async function runRetrievalTournament({
     results.push({
       id: arm.id,
       plannedQueries: arm.plan.map(item => item.query),
+      plannedQueryMetadata: arm.plan.map(item => ({ query: item.query, queryLayer: item.queryLayer, relationship: item.relationship || null, rationale: item.rationale || null, origin: item.origin || null, supportingPaper: item.supportingPaper || null })),
       requestCount: attempts.length,
       failedRequests: attempts.filter(item => item.status === 'search-failed').length,
       rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
@@ -148,8 +161,24 @@ async function runRetrievalTournament({
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
       sourceDiagnostics: discovery.sourceSearches.map(source => ({
-        sourceId: source.sourceId, requests: source.queriesAttempted,
-        failures: source.failedQueryCount, status: source.status
+        sourceId: source.sourceId,
+        requests: source.queriesAttempted,
+        failures: source.failedQueryCount,
+        status: source.status,
+        failureClasses: source.failureClasses || {},
+        failureStages: source.failureStages || {},
+        failureAttempts: (source.attempts || [])
+          .filter(attempt => attempt.status === 'search-failed')
+          .map(attempt => ({
+            query: attempt.query,
+            queryLayer: attempt.queryLayer || null,
+            failureClass: attempt.failureClass || null,
+            failureStage: attempt.failureStage || null,
+            failureStatus: attempt.failureStatus || null,
+            providerReason: attempt.providerReason || null,
+            failureReason: attempt.failureReason || null,
+            retryAfterMs: Number.isFinite(attempt.retryAfterMs) ? attempt.retryAfterMs : null
+          }))
       }))
     });
   }
@@ -190,6 +219,7 @@ async function runRetrievalTournament({
     schemaVersion: 'vidik.retrieval-tournament.v1',
     problem, geography, jurisdiction, queriesPerSource,
     sourceIds: sources.map(source => source.sourceId),
+    paperVocabulary,
     arms: results,
     graph: { nodes: graphBySource.flatMap(item => item.nodes), edges: graphBySource.flatMap(item => item.edges), failures: graphBySource.flatMap(item => item.failures), sources: graphBySource },
     evidenceAtoms,

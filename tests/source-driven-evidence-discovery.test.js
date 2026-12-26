@@ -23,7 +23,7 @@ test('evidence discovery searches independent sources per candidate and imports 
 });
 
 
-test('evidence retrieval retries transient rate limits with bounded exponential backoff', async () => {
+test('evidence retrieval retries transient 5xx failures with bounded exponential backoff', async () => {
   const source = {
     sourceId: 'openalex-works',
     url: 'https://api.openalex.org/works',
@@ -40,13 +40,13 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
     sleep: async ms => delays.push(ms),
     fetchImpl: async () => {
       attempts += 1;
-      if (attempts < 3) return { ok: false, status: 429, headers: { get: () => null } };
+      if (attempts < 3) return { ok: false, status: 503, headers: { get: () => null } };
       return response({ results: [] });
     }
   });
   assert.equal(run.retrieval.status, 200);
   assert.equal(attempts, 3);
-  assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
+  assert.deepEqual(delays, [20, 40], 'transient 5xx retries use bounded exponential backoff');
 });
 
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
@@ -446,4 +446,28 @@ test('free providers continue when OpenAlex is rate-limited and merge duplicate 
   assert.deepEqual(result.evidenceLeads[0].sourceIds.sort(), ['crossref-works', 'europe-pmc']);
   assert.equal(result.recommendationEligible, false);
   assert.equal(result.effectsImported, false);
+});
+
+
+test('evidence retrieval respects provider cooldown after a 429 without Retry-After', async () => {
+  const source = {
+    sourceId: 'openalex-works', url: 'https://api.openalex.org/works',
+    provider: 'OpenAlex', jurisdiction: 'international',
+    domain: 'causal-evidence', tier: 'independent_causal_research'
+  };
+  let attempts = 0;
+  await assert.rejects(EvidenceDriven.retrieveEvidenceWithRetry(source, {
+    retryAttempts: 2,
+    sleep: async () => {},
+    fetchImpl: async () => {
+      attempts += 1;
+      return { ok: false, status: 429, headers: { get: () => null } };
+    }
+  }), error => {
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.equal(error.status, 429);
+    assert.ok(error.retryAfterMs > 0);
+    return true;
+  });
+  assert.equal(attempts, 1, 'the retry layer must not send another request while the provider cooldown is active');
 });
