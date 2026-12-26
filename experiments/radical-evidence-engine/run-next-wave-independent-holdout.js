@@ -38,6 +38,8 @@ const CASES = [
     mechanisms: ['drinking water treatment', 'source water protection'],
     controlledTerms: ['potable water safety', 'drinking water treatment'],
     jurisdictionTerms: { default: ['municipal water treatment', 'source water protection'] },
+    // Verified DOI seed for a peer-reviewed review of source-water quality and treatment costs.
+    citedWorkIds: ['10.1016/j.ecolecon.2018.04.014'],
     positiveControl: true }
 ];
 
