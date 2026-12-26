@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { SOURCE_REGISTRY, sourceRegistry, validateRegistry } = require('../js/source-registry');
+const { retrieveCkanSearch } = require('../js/source-driven-intervention-discovery');
 
 test('all governed sources validate', () => {
   const results = validateRegistry();
@@ -26,4 +27,43 @@ test('Ontario CKAN discovery uses the documented language-prefixed API route and
   assert.ok(source);
   assert.equal(source.url, 'https://data.ontario.ca/en/api/3/action/package_search?q=');
   assert.equal(source.requestIntervalMs, 3000);
+});
+
+
+test('Ontario CKAN retries a transient localized-route failure on the root API route', async () => {
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
+  const requested = [];
+  const fetchImpl = async url => {
+    requested.push(String(url));
+    if (String(url).includes('/en/api/3/action/')) return {
+      ok: false, status: 409,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      text: async () => JSON.stringify({ error: { message: 'SOLR returned an error running query: private query detail' } })
+    };
+    return {
+      ok: true, status: 200,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => Buffer.from(JSON.stringify({ success: true, result: { results: [] } }))
+    };
+  };
+  const snapshot = await retrieveCkanSearch({
+    source, query: 'violent crime program', fetchImpl,
+    options: { providerRequestSlot: async () => () => {} }
+  });
+  assert.equal(requested.length, 2);
+  assert.match(requested[0], /\/en\/api\/3\/action\/package_search/);
+  assert.match(requested[1], /\/api\/3\/action\/package_search/);
+  assert.equal(snapshot.retrieval.endpointFallback.primaryStatus, 409);
+});
+
+test('Ontario CKAN does not retry permanent client errors on an alternate route', async () => {
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
+  let requests = 0;
+  await assert.rejects(retrieveCkanSearch({
+    source, query: 'violent crime', fetchImpl: async () => {
+      requests += 1;
+      return { ok: false, status: 400, headers: { get: () => 'application/json' }, text: async () => '{"error":"bad request"}' };
+    }, options: { providerRequestSlot: async () => () => {} }
+  }), /upstream-http:400/);
+  assert.equal(requests, 1);
 });
