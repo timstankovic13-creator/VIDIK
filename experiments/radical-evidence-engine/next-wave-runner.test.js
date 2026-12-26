@@ -135,10 +135,11 @@ test('captures bounded HTTP error response diagnostics without logging query val
   assert.equal(diagnostic.status, 409);
   assert.equal(diagnostic.contentType, 'text/plain');
   assert.equal(diagnostic.requestId, 'req-test-409');
-  assert.match(diagnostic.bodySnippet, /upstream conflict/);
+  assert.equal(diagnostic.bodyCategory, 'conflict');
+  assert.equal(Object.hasOwn(diagnostic, 'bodySnippet'), false);
   assert.deepEqual(diagnostic.queryKeys, ['q']);
   assert.equal(JSON.stringify(diagnostic).includes('private query'), false);
-  assert.equal(diagnostic.bodySnippet.includes('token=secret'), false);
+  assert.equal(JSON.stringify(diagnostic).includes('token=secret'), false);
   assert.ok(diagnostic.elapsedMs >= 0);
 });
 
@@ -171,4 +172,12 @@ test('omits non-allowlisted transport error codes from diagnostics', async () =>
   await assert.rejects(() => diagnosticFetch('https://catalogue.example/api/search'));
   assert.equal(diagnostics[0].transportError.code, null);
   assert.equal(JSON.stringify(diagnostics).includes('do-not-log'), false);
+});
+
+test('classifies provider response bodies without retaining their text', () => {
+  const { classifyResponseBody } = require('./next-wave-runner');
+  assert.equal(classifyResponseBody('upstream conflict: request rejected'), 'conflict');
+  assert.equal(classifyResponseBody('429 too many requests'), 'rate-limit');
+  assert.equal(classifyResponseBody('502 Bad Gateway'), 'upstream-gateway');
+  assert.equal(classifyResponseBody(''), null);
 });
