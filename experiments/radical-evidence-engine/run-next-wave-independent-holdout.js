@@ -96,7 +96,7 @@ async function main() {
     positiveControlPassed: reports.filter(report => report.caseType === 'positive-control').every(report => report.baselineCandidateCount > 0),
     sourceIds: SOURCE_IDS,
     maxQueriesPerSourcePerArm: Math.max(...reports.map(report => report.maxQueriesPerSourcePerArm)),
-    totalPlannedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.plannedQueryCount * SOURCE_IDS.length, 0), 0),
+    totalPlannedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.plannedQueryCount * (arm.id === 'citation-chain' ? 1 : SOURCE_IDS.length), 0), 0),
     totalExecutedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.executedQueries, 0), 0),
     totalFailedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.failedRequests, 0), 0),
     totalRateLimitedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.rateLimitedRequests, 0), 0),
