@@ -10,6 +10,38 @@ function stableName(candidate) {
   return String(candidate.canonicalName || candidate.name || '').trim().toLowerCase();
 }
 
+function createDiagnosticFetch(fetchImpl, diagnostics) {
+  return async function diagnosticFetch(input, init = {}) {
+    const startedAt = Date.now();
+    const response = await fetchImpl(input, init);
+    let bodySnippet = null;
+    if (!response.ok && typeof response.clone === 'function') {
+      try {
+        bodySnippet = String(await response.clone().text())
+          .replace(/(authorization|api[_-]?key|token|password)(\\s*[:=]\\s*)[^\\s,;]+/gi, '$1$2[redacted]')
+          .slice(0, 512);
+      } catch (_) {}
+    }
+    let request;
+    try {
+      const parsed = new URL(String(input));
+      request = { origin: parsed.origin, pathname: parsed.pathname, queryKeys: [...parsed.searchParams.keys()].sort() };
+    } catch (_) {
+      request = { origin: null, pathname: null, queryKeys: [] };
+    }
+    diagnostics.push({
+      ...request,
+      status: Number.isFinite(Number(response.status)) ? Number(response.status) : null,
+      contentType: response.headers?.get?.('content-type') || null,
+      retryAfter: response.headers?.get?.('retry-after') || null,
+      requestId: response.headers?.get?.('x-request-id') || response.headers?.get?.('request-id') || null,
+      elapsedMs: Math.max(0, Date.now() - startedAt),
+      bodySnippet
+    });
+    return response;
+  };
+}
+
 function summarizeAttempts(sourceSearches = []) {
   return sourceSearches.map(source => ({
     sourceId: source.sourceId,
@@ -56,7 +88,7 @@ async function runNextWaveDiscoveryTournament({
   // Matched baseline control: same production adapter, source set and per-source query budget.
   // Without this arm, incremental-yield metrics would be meaningless.
   const baselinePlan = buildDiscoveryQueryPlan(problem, workspace, maxQueries).slice(0, maxQueries);
-  const baselineDiscovery = await discoverImpl({
+  const baselineTransportStart = transportDiagnostics.length;\n  const baselineDiscovery = await discoverImpl({
     problem, jurisdiction, workspace,
     sources: sources.map(source => ({ ...source, queryLimit: maxQueries })),
     fetchImpl,
@@ -76,7 +108,7 @@ async function runNextWaveDiscoveryTournament({
     executedQueryCount: baselineAttempts.length,
     failedRequests: baselineAttempts.filter(item => item.status === 'search-failed').length,
     rateLimitedRequests: baselineAttempts.filter(item => item.failureClass === 'rate-limited').length,
-    sourceDiagnostics: summarizeAttempts(baselineDiscovery.sourceSearches || []),
+    sourceDiagnostics: summarizeAttempts(baselineDiscovery.sourceSearches || []),\n    transportDiagnostics: transportDiagnostics.slice(baselineTransportStart),
     candidates: baselineCandidates.map(candidate => ({
       id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
       family: candidate.interventionFamily || [],
@@ -107,7 +139,7 @@ async function runNextWaveDiscoveryTournament({
           if (!crossrefSource) throw new Error('crossref-source-registry-entry-missing');
           const snapshot = await retrieveEvidenceWithRetry({
             ...crossrefSource, url: 'https://api.crossref.org/works/' + encodeURIComponent(doi)
-          }, { fetchImpl, now, retryAttempts: 1, retryBaseDelayMs: 300, requestTimeoutMs: 10000 });
+          }, { fetchImpl: diagnosticFetch, now, retryAttempts: 1, retryBaseDelayMs: 300, requestTimeoutMs: 10000 });
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval?.contentType);
           const message = payload.format === 'json' ? payload.value?.message : null;
           if (!message || typeof message !== 'object') throw new Error('crossref-work-record-invalid');
@@ -135,7 +167,7 @@ async function runNextWaveDiscoveryTournament({
         plannedQueries: seeds.map(doi => 'crossref-work-record:' + doi),
         plannedQueryCount: seeds.length, executedQueryCount: seeds.length,
         seedCount: seeds.length, referenceCount: uniqueReferences.length,
-        references: uniqueReferences, failedRequests: failures.length, failures,
+        references: uniqueReferences, failedRequests: failures.length, failures,\n        transportDiagnostics: transportDiagnostics.slice(citationTransportStart),
         candidates: [], uniqueCandidates: 0, families: [],
         forwardCitationStatus: 'not-available-through-public-crossref-api'
       });
@@ -172,7 +204,7 @@ async function runNextWaveDiscoveryTournament({
       executedQueryCount: attempts.length,
       failedRequests,
       rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
-      sourceDiagnostics: summarizeAttempts(discovery.sourceSearches || []),
+      sourceDiagnostics: summarizeAttempts(discovery.sourceSearches || []),\n      transportDiagnostics: transportDiagnostics.slice(armTransportStart),
       candidates: candidates.map(candidate => ({
         id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
