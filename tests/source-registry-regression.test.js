@@ -16,3 +16,10 @@ test('intervention discovery registry spans multiple official catalogues', () =>
   assert.ok(sources.some(source => source.sourceId === 'uk-open-data-program-discovery'));
   assert.ok(sources.some(source => source.sourceId === 'au-open-data-program-discovery'));
 });
+
+test('Ontario CKAN discovery uses the documented language-prefixed API route and conservative pacing', () => {
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
+  assert.ok(source);
+  assert.equal(source.url, 'https://data.ontario.ca/en/api/3/action/package_search?q=');
+  assert.equal(source.requestIntervalMs, 3000);
+});
