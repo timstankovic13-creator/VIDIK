@@ -55,6 +55,12 @@ function armSummary(arm, baselineNames) {
     plannedQueries: arm.plannedQueries || [],
     plannedQueryCount: arm.plannedQueryCount, executedQueries: arm.executedQueryCount,
     sourceDiagnostics: arm.sourceDiagnostics || [],
+    transportDiagnostics: (arm.transportDiagnostics || []).slice(0, 8).map(item => ({
+      origin: item.origin, pathname: item.pathname, status: item.status,
+      contentType: item.contentType, retryAfter: item.retryAfter, requestId: item.requestId,
+      elapsedMs: item.elapsedMs, bodyCategory: item.bodyCategory || null,
+      transportError: item.transportError || null
+    })),
     failedRequests: arm.failedRequests || 0, rateLimitedRequests: arm.rateLimitedRequests || 0,
     uniqueCandidates: names.length, incrementalUniqueCandidates: incremental.length,
     families: arm.families || [],
