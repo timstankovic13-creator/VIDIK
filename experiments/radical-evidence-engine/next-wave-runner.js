@@ -13,7 +13,33 @@ function stableName(candidate) {
 function createDiagnosticFetch(fetchImpl, diagnostics) {
   return async function diagnosticFetch(input, init = {}) {
     const startedAt = Date.now();
-    const response = await fetchImpl(input, init);
+    let request;
+    try {
+      const parsed = new URL(String(input));
+      request = { origin: parsed.origin, pathname: parsed.pathname, queryKeys: [...parsed.searchParams.keys()].sort() };
+    } catch (_) {
+      request = { origin: null, pathname: null, queryKeys: [] };
+    }
+    let response;
+    try {
+      response = await fetchImpl(input, init);
+    } catch (error) {
+      // Network-level failures have no HTTP response. Preserve a safe diagnostic
+      // without serializing arbitrary error messages, which may contain request data.
+      diagnostics.push({
+        ...request,
+        status: null,
+        contentType: null,
+        retryAfter: null,
+        requestId: null,
+        elapsedMs: Math.max(0, Date.now() - startedAt),
+        transportError: {
+          name: String(error?.name || 'Error').slice(0, 80),
+          code: /^[A-Z0-9_]{1,40}$/.test(String(error?.code || '')) ? String(error.code) : null
+        }
+      });
+      throw error;
+    }
     let bodySnippet = null;
     if (!response.ok && typeof response.clone === 'function') {
       try {
@@ -21,13 +47,6 @@ function createDiagnosticFetch(fetchImpl, diagnostics) {
           .replace(/(authorization|api[_-]?key|token|password)(\s*[:=]\s*)[^\s,;]+/gi, '$1$2[redacted]')
           .slice(0, 512);
       } catch (_) {}
-    }
-    let request;
-    try {
-      const parsed = new URL(String(input));
-      request = { origin: parsed.origin, pathname: parsed.pathname, queryKeys: [...parsed.searchParams.keys()].sort() };
-    } catch (_) {
-      request = { origin: null, pathname: null, queryKeys: [] };
     }
     diagnostics.push({
       ...request,
@@ -247,4 +266,4 @@ async function runNextWaveDiscoveryTournament({
   };
 }
 
-module.exports = { runNextWaveDiscoveryTournament };
+module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch };
