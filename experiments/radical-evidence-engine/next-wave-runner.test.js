@@ -138,5 +138,6 @@ test('captures bounded HTTP error response diagnostics without logging query val
   assert.match(diagnostic.bodySnippet, /upstream conflict/);
   assert.deepEqual(diagnostic.queryKeys, ['q']);
   assert.equal(JSON.stringify(diagnostic).includes('private query'), false);
+  assert.equal(diagnostic.bodySnippet.includes('token=secret'), false);
   assert.ok(diagnostic.elapsedMs >= 0);
 });
