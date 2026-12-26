@@ -38,11 +38,11 @@ const CASES = [
     mechanisms: ['drinking water treatment', 'source water protection'],
     controlledTerms: ['potable water safety', 'drinking water treatment'],
     jurisdictionTerms: { default: ['municipal water treatment', 'source water protection'] },
-    maxQueries: 2, positiveControl: true }
+    positiveControl: true }
 ];
 
 const SOURCE_IDS = ['ca-program-discovery', 'ca-ontario-program-discovery'];
-const MAX_QUERIES = 1;
+const MAX_QUERIES = 2;
 
 function armSummary(arm, baselineNames) {
   const names = [...new Set((arm.candidates || []).map(candidate =>
