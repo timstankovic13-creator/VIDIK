@@ -1,6 +1,9 @@
 'use strict';
 const assert = require('assert');
 const Acquisition = require('../js/data-acquisition');
+assert.equal(Acquisition.classifyProviderError("SOLR returned an error running query: secret query text"), 'search-backend-query-error');
+assert.equal(Acquisition.classifyProviderError('502 Bad Gateway from upstream'), 'provider-gateway-error');
+assert.equal(Acquisition.classifyProviderError(null), null);
 const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 
 const manifest = Acquisition.requiredDataManifest({ objective: 'improve verified outcome', problem: 'homelessness', horizon: '2027', geography: 'Ottawa' });
