@@ -1,0 +1,35 @@
+name: VIDIK Radical Evidence Live Retrieval Tournament
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vidik-radical-live-retrieval-tournament
+  cancel-in-progress: false
+jobs:
+  live-retrieval-tournament:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experiment/radical-evidence-engine-2026-12-24
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Syntax and deterministic strategy tests
+        run: |
+          node --check js/source-driven-intervention-discovery.js
+          node --check experiments/radical-evidence-engine/pipeline.js
+          node --test experiments/radical-evidence-engine/retrieval-tournament.integration.test.js
+      - name: Run bounded live source comparison
+        run: node experiments/radical-evidence-engine/run-live-tournament.js
+      - name: Upload complete arm-by-arm results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-live-retrieval-tournament
+          path: artifacts/live-retrieval-tournament.json
+          if-no-files-found: warn
+          retention-days: 30
