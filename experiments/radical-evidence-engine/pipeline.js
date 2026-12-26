@@ -68,7 +68,7 @@ async function runEvidencePipeline({
     targetJurisdiction: jurisdiction,
     sourceJurisdictions: [jurisdiction]
   }));
-  const verification = verifyClaims({ claims });
+  const verification = verifyClaims({ claims, evidenceAtoms: atoms });
 
   return {
     schemaVersion: 'vidik.radical-evidence-pipeline.v1',
@@ -203,6 +203,7 @@ async function runRetrievalTournament({
     }))
   });
   const verification = verifyClaims({
+    evidenceAtoms,
     claims: allCandidates.map((candidate, index) => ({
       text: 'An official catalogue record describes this intervention: ' + candidate.name,
       supportingEvidence: evidenceAtoms[index] ? [evidenceAtoms[index].id] : [],
