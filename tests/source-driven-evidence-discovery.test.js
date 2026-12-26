@@ -104,7 +104,7 @@ test('OpenAlex 429 diagnostics retain provider reason and retry delay when retri
     })
   }), error => {
     assert.equal(error.status, 429);
-    assert.equal(error.providerReason, 'API key daily limit exceeded');
+    assert.equal(error.providerReason, 'provider-rate-limit');
     assert.equal(error.retryAfterMs, 3000);
     return true;
   });
@@ -156,7 +156,7 @@ test('candidate evidence stops querying OpenAlex during an extended provider coo
   });
   assert.equal(run.sourceSearches.length, 1);
   assert.equal(run.sourceSearches[0].retryAfterMs, 60000);
-  assert.equal(run.sourceSearches[0].providerReason, 'daily limit');
+  assert.equal(run.sourceSearches[0].providerReason, 'provider-rate-limit');
 });
 
 test('evidence retrieval does not retry permanent client errors', async () => {
