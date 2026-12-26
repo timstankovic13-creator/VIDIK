@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { runNextWaveDiscoveryTournament } = require('./next-wave-runner');
+const { runNextWaveDiscoveryTournament, createDiagnosticFetch } = require('./next-wave-runner');
 
 const source = { sourceId: 'fixture-catalogue', queryLimit: 2 };
 const jsonResponse = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
@@ -140,4 +140,22 @@ test('captures bounded HTTP error response diagnostics without logging query val
   assert.equal(JSON.stringify(diagnostic).includes('private query'), false);
   assert.equal(diagnostic.bodySnippet.includes('token=secret'), false);
   assert.ok(diagnostic.elapsedMs >= 0);
+});
+
+
+test('captures network-level transport exceptions without leaking arbitrary error messages', async () => {
+  const diagnostics = [];
+  const diagnosticFetch = createDiagnosticFetch(async () => {
+    const error = new Error('request failed for https://private.example/?token=secret');
+    error.code = 'ECONNRESET';
+    throw error;
+  }, diagnostics);
+  await assert.rejects(() => diagnosticFetch('https://catalogue.example/api/search?q=private+query'), /request failed/);
+  assert.equal(diagnostics.length, 1);
+  assert.equal(diagnostics[0].status, null);
+  assert.deepEqual(diagnostics[0].queryKeys, ['q']);
+  assert.equal(diagnostics[0].transportError.name, 'Error');
+  assert.equal(diagnostics[0].transportError.code, 'ECONNRESET');
+  assert.equal(JSON.stringify(diagnostics).includes('private query'), false);
+  assert.equal(JSON.stringify(diagnostics).includes('token=secret'), false);
 });
