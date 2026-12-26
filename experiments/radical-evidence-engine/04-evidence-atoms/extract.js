@@ -1,1 +1,30 @@
-module.exports = function extractAtoms({passages=[], sourceId}) { return passages.map((p,i)=>({id:sourceId+':P'+(i+1),sourceId,passage:String(p.text||''),intervention:p.intervention||null,claimType:p.claimType||'unspecified',comparator:p.comparator||null,outcome:p.outcome||null,effectEstimate:p.effectEstimate??null,uncertainty:p.uncertainty||null,population:p.population||null,setting:p.setting||null,design:p.design||null,provenance:{locator:p.locator||null},verificationStatus:'unverified'})).filter(a=>a.passage.trim()); };
+'use strict';
+
+module.exports = function extractAtoms({ passages = [], sourceId } = {}) {
+  return passages.map((passage, index) => ({
+    id: sourceId + ':P' + (index + 1), sourceId,
+    passage: String(passage.text || ''),
+    intervention: passage.intervention || null,
+    claimType: passage.claimType || 'unspecified',
+    comparator: passage.comparator || null,
+    outcome: passage.outcome || null,
+    outcomeMeasure: passage.outcomeMeasure || null,
+    measurementMethod: passage.measurementMethod || null,
+    effectEstimate: passage.effectEstimate ?? null,
+    effectSize: passage.effectSize ?? null,
+    uncertainty: passage.uncertainty || null,
+    population: passage.population || null,
+    setting: passage.setting || null,
+    implementationConditions: passage.implementationConditions || null,
+    design: passage.design || null,
+    studyDesign: passage.studyDesign || null,
+    sampleSize: passage.sampleSize ?? null,
+    followUpPeriod: passage.followUpPeriod || null,
+    cost: passage.cost ?? null,
+    costEstimate: passage.costEstimate ?? null,
+    limitations: passage.limitations || null,
+    sourceQuality: passage.sourceQuality || null,
+    provenance: { locator: passage.locator || null, url: passage.url || null },
+    verificationStatus: 'unverified'
+  })).filter(atom => atom.passage.trim());
+};
