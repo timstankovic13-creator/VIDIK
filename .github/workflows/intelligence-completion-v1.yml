@@ -2,7 +2,7 @@ name: VIDIK Intelligence Completion v1
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, experiment/radical-evidence-engine-2026-12-24, experiment/next-wave-discovery-streams-2026-12-24, experiment/semantic-vocabulary-discovery-2026-12-24]
+    branches: [main, experiment/radical-evidence-engine-2026-12-24, experiment/next-wave-discovery-streams-2026-12-24, experiment/semantic-vocabulary-discovery-2026-12-24, experiment/next-wave-executable-runner-2026-12-25]
   push:
     branches: [main, intelligence-completion-v1]
 concurrency:
