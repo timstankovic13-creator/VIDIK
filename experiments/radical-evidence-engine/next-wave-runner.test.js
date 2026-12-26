@@ -159,3 +159,16 @@ test('captures network-level transport exceptions without leaking arbitrary erro
   assert.equal(JSON.stringify(diagnostics).includes('private query'), false);
   assert.equal(JSON.stringify(diagnostics).includes('token=secret'), false);
 });
+
+
+test('omits non-allowlisted transport error codes from diagnostics', async () => {
+  const diagnostics = [];
+  const diagnosticFetch = createDiagnosticFetch(async () => {
+    const error = new Error('opaque');
+    error.code = 'token=do-not-log';
+    throw error;
+  }, diagnostics);
+  await assert.rejects(() => diagnosticFetch('https://catalogue.example/api/search'));
+  assert.equal(diagnostics[0].transportError.code, null);
+  assert.equal(JSON.stringify(diagnostics).includes('do-not-log'), false);
+});
