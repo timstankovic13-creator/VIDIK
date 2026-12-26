@@ -40,6 +40,7 @@ async function main() {
       problem: report.problem,
       geography: report.geography,
       arms: report.arms,
+      paperVocabulary: report.paperVocabulary,
       comparison,
       graph: {
         nodes: report.graph.nodes.length,
@@ -57,6 +58,7 @@ async function main() {
         candidates: arm.uniqueCandidates, relevanceAcceptanceProxy: arm.relevanceAcceptanceProxy,
         familyCoverageRatio: arm.familyCoverageRatio, missingFamilies: arm.missingFamilies
       })),
+      paperVocabulary: { discoveredTerms: report.paperVocabulary.discoveredTerms.length, requests: report.paperVocabulary.requests, error: report.paperVocabulary.error || null },
       combined: {
         incrementalUniqueCandidates: comparison.combined.incrementalUniqueCandidates,
         duplicateCandidateCount: comparison.combined.duplicateCandidateCount,
@@ -72,6 +74,13 @@ async function main() {
     totalRequests: reports.reduce((n, item) => n + item.comparison.combined.requests, 0),
     totalFailedRequests: reports.reduce((n, item) => n + item.comparison.combined.failedRequests, 0),
     casesWithIncrementalDiscovery: reports.filter(item => item.comparison.combined.incrementalUniqueCandidates > 0).length,
+    semanticVocabularyCasesWithIncrementalDiscovery: reports.filter(item => (item.arms.find(arm => arm.id === 'semantic-vocabulary')?.uniqueVsBaseline || 0) > 0).length,
+    semanticVocabularyIncrementalUniqueCandidates: reports.reduce((n, item) => n + Number(item.arms.find(arm => arm.id === 'semantic-vocabulary')?.uniqueVsBaseline || 0), 0),
+    paperCasesWithDiscoveredTerms: reports.filter(item => (item.paperVocabulary?.discoveredTerms || []).length > 0).length,
+    paperTermsDiscovered: reports.reduce((n, item) => n + (item.paperVocabulary?.discoveredTerms || []).length, 0),
+    paperSearchRequests: reports.reduce((n, item) => n + Number(item.paperVocabulary?.requests || 0), 0),
+    paperSearchFailures: reports.filter(item => Boolean(item.paperVocabulary?.error)).length,
+    paperDerivedIncrementalUniqueCandidates: reports.reduce((n, item) => n + Number(item.arms.find(arm => arm.id === 'paper-derived-vocabulary')?.uniqueVsBaseline || 0), 0),
     incrementalUniqueCandidates: reports.reduce((n, item) => n + item.comparison.combined.incrementalUniqueCandidates, 0),
     duplicateCandidateAppearances: reports.reduce((n, item) => n + item.comparison.combined.duplicateCandidateCount, 0),
     independentlyVerifiedClaims: reports.reduce((n, item) => n + Number(item.verificationSummary.independentlyVerified || 0), 0),
@@ -86,8 +95,9 @@ async function main() {
     generatedAt: new Date().toISOString(),
     sourceIds,
     queryBudgetPerSourcePerArm: 2,
-    armsPerCase: 4,
-    plannedSearchRequests: CASES.length * 4 * sourceIds.length * 2,
+    armsPerCase: 6,
+    plannedSearchRequests: CASES.length * 6 * sourceIds.length * 2,
+    plannedPaperSearchRequests: CASES.length * 2,
     summary,
     reports
   };
