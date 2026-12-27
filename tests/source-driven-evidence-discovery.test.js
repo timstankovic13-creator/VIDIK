@@ -23,7 +23,7 @@ test('evidence discovery searches independent sources per candidate and imports 
 });
 
 
-test('evidence retrieval retries transient rate limits with bounded exponential backoff', async () => {
+test('evidence retrieval retries transient rate limits only after the provider cooldown expires', async () => {
   const source = {
     sourceId: 'openalex-works',
     url: 'https://api.openalex.org/works',
@@ -34,19 +34,30 @@ test('evidence retrieval retries transient rate limits with bounded exponential 
   };
   let attempts = 0;
   const delays = [];
-  const run = await EvidenceDriven.retrieveEvidenceWithRetry(source, {
-    retryAttempts: 2,
-    retryBaseDelayMs: 20,
-    sleep: async ms => delays.push(ms),
-    fetchImpl: async () => {
-      attempts += 1;
-      if (attempts < 3) return { ok: false, status: 429, headers: { get: () => null } };
-      return response({ results: [] });
-    }
-  });
-  assert.equal(run.retrieval.status, 200);
-  assert.equal(attempts, 3);
-  assert.deepEqual(delays, [1000, 2000], '429 retries use conservative pacing when Retry-After is absent');
+  const realNow = Date.now;
+  let fakeNow = realNow();
+  Date.now = () => fakeNow;
+  try {
+    const run = await EvidenceDriven.retrieveEvidenceWithRetry(source, {
+      retryAttempts: 2,
+      retryBaseDelayMs: 20,
+      sleep: async ms => {
+        delays.push(ms);
+        // Simulate elapsed wall time; provider cooldowns use Date.now().
+        fakeNow += ms;
+      },
+      fetchImpl: async () => {
+        attempts += 1;
+        if (attempts < 3) return { ok: false, status: 429, headers: { get: () => null } };
+        return response({ results: [] });
+      }
+    });
+    assert.equal(run.retrieval.status, 200);
+    assert.equal(attempts, 3);
+    assert.deepEqual(delays, [30000, 30000], 'the retry must honor the acquisition layer\'s conservative 30-second 429 cooldown');
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test('OpenAlex rate limits preserve provider reason and honor Retry-After', async () => {
