@@ -1675,6 +1675,18 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     return floodMechanisms.some(term => name.includes(term));
   }
 
+  // Drinking-water quality is narrower than generic water treatment, wastewater,
+  // industrial process water, or catalogue/statistical records. Require a potable-water
+  // context plus a concrete quality-improving action; do not inflate discovery with
+  // industrial tables, wastewater programmes, surveillance indexes, or guidance pages.
+  if (/drinking water|potable water|municipal water quality|water quality in municipal systems/i.test(p)) {
+    const excluded = /\\b(wastewater|sewage|industrial|manufacturing|mineral extraction|oil sands|intake water|water discharge|surveillance|statistics|statistical|guidelines?|questions and answers|dataset|indicator|census)\\b/i;
+    if (excluded.test(text)) return false;
+    const potableContext = /\\b(drinking water|potable water|municipal water supply|municipal drinking water|drinking water plant)\\b/i.test(text);
+    const action = /\\b(treatment plant upgrade|water treatment upgrade|filtration|disinfection|lead service line replacement|pipe replacement|source-water protection action|watershed restoration|runoff control|contaminant removal|treatment system upgrade|water treatment plant)\\b/i.test(text);
+    return potableContext && action;
+  }
+
   // Reuse the same controlled recall vocabulary used to retrieve weak/blocked lanes.
   // This keeps retrieval and relevance aligned without allowing arbitrary query text to
   // manufacture a candidate. The source record still has to pass actionable filtering.
