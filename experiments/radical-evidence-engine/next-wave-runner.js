@@ -101,6 +101,25 @@ function summarizeAttempts(sourceSearches = []) {
   }));
 }
 
+function doiSeedsFromCandidates(candidates = []) {
+  const values = [];
+  for (const candidate of candidates) {
+    values.push(candidate?.doi, candidate?.DOI, candidate?.discovery?.doi,
+      candidate?.discovery?.externalId, candidate?.discovery?.url,
+      ...(Array.isArray(candidate?.discovery?.provenance) ? candidate.discovery.provenance.map(item => item?.url) : []));
+  }
+  const dois = [];
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const matches = value.match(/10\\.\\d{4,9}\\/[^\\s"'<>]+/gi) || [];
+    for (const match of matches) {
+      const doi = match.replace(/[.,;:)\\]}]+$/g, '');
+      if (doi && !dois.includes(doi)) dois.push(doi);
+    }
+  }
+  return dois;
+}
+
 async function runNextWaveDiscoveryTournament({
   problem, geography, jurisdiction = 'CA', workspace = 'municipal',
   mechanisms = [], controlledTerms = [], jurisdictionTerms = {},
@@ -156,7 +175,7 @@ async function runNextWaveDiscoveryTournament({
     // Forward citing-work lists are not generally public through Crossref Cited-by;
     // do not pretend a citation count is a list of citing papers.
     if (plan.id === 'citation-chain') {
-      const seeds = [...new Set(citedWorkIds.map(value => String(value || '').trim()).filter(Boolean))]
+      const seeds = [...new Set([...citedWorkIds.map(value => String(value || '').trim()).filter(Boolean), ...doiSeedsFromCandidates(baselineCandidates)])]
         .slice(0, maxQueries);
       if (!seeds.length) {
         arms.push({ id: plan.id, status: 'no-seed-works', plannedQueries: [], plannedQueryCount: 0,
@@ -276,4 +295,4 @@ async function runNextWaveDiscoveryTournament({
   };
 }
 
-module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch, classifyResponseBody };
+module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch, classifyResponseBody, doiSeedsFromCandidates };
