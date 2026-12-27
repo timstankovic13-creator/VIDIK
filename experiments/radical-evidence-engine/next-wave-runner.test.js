@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { runNextWaveDiscoveryTournament, createDiagnosticFetch } = require('./next-wave-runner');
+const { runNextWaveDiscoveryTournament, createDiagnosticFetch, doiSeedsFromCandidates } = require('./next-wave-runner');
 
 const source = { sourceId: 'fixture-catalogue', queryLimit: 2 };
 const jsonResponse = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
@@ -64,6 +64,33 @@ test('follows real DOI seeds to deposited references without fabricating forward
   assert.equal(citation.references[0].seedDoi, '10.1234/seed');
   assert.equal(citation.forwardCitationStatus, 'not-available-through-public-crossref-api');
   assert.deepEqual(citation.candidates, [], 'citation references must not be misrepresented as intervention candidates');
+});
+
+test('derives bounded citation seeds from DOI-bearing baseline candidates when explicit seeds are absent', async () => {
+  const calls = [];
+  const result = await runNextWaveDiscoveryTournament({
+    problem: 'reduce violent crime', geography: 'Ottawa, Canada',
+    sources: [source], fetchImpl: async () => jsonResponse({ message: {
+      DOI: '10.5678/seed', reference: [{ DOI: '10.5678/ref', 'article-title': 'Violence prevention evaluation' }]
+    } }),
+    discoverImpl: async input => {
+      calls.push(input);
+      const isBaseline = calls.length === 1;
+      return { candidates: isBaseline ? [{
+        id: 'paper-seed', name: 'Violence prevention evaluation',
+        discovery: { source: 'crossref', externalId: 'https://doi.org/10.1234/seed-paper' }
+      }] : [], sourceSearches: [] };
+    }
+  });
+  const citation = result.arms.find(arm => arm.id === 'citation-chain');
+  assert.equal(citation.status, 'completed-with-references');
+  assert.equal(citation.seedCount, 1);
+  assert.equal(citation.plannedQueries[0], 'crossref-work-record:10.1234/seed-paper');
+  assert.deepEqual(doiSeedsFromCandidates([
+    { discovery: { externalId: 'https://doi.org/10.1234/a' } },
+    { discovery: { url: 'https://doi.org/10.5678/b' } },
+    { discovery: { externalId: 'https://doi.org/10.1234/a' } }
+  ]), ['10.1234/a', '10.5678/b']);
 });
 
 test('distinguishes absent vocabulary and absent citation seeds from executed-empty searches', async () => {
