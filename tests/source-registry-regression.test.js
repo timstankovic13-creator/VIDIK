@@ -26,7 +26,7 @@ test('Ontario CKAN discovery uses the documented language-prefixed API route and
   const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
   assert.ok(source);
   assert.equal(source.url, 'https://data.ontario.ca/en/api/3/action/package_search?q=');
-  assert.equal(source.requestIntervalMs, 3000);
+  assert.equal(source.requestIntervalMs, 10000);
 });
 
 
