@@ -46,6 +46,24 @@ const CASES = [
 const SOURCE_IDS = ['ca-program-discovery', 'ca-ontario-program-discovery'];
 const MAX_QUERIES = 2;
 
+
+function persistHoldoutCheckpoint(reports, complete = false, summary = null) {
+  const directory = path.join(process.cwd(), 'artifacts');
+  fs.mkdirSync(directory, { recursive: true });
+  const output = {
+    schemaVersion: 'vidik.next-wave-independent-holdout.v1',
+    status: complete ? 'complete' : 'partial',
+    generatedAt: new Date().toISOString(),
+    progress: { completedCases: reports.length, expectedCases: CASES.length },
+    ...(summary ? { summary } : {}),
+    reports
+  };
+  const destination = path.join(directory, 'next-wave-independent-holdout.json');
+  const temporary = destination + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(output, null, 2));
+  fs.renameSync(temporary, destination);
+}
+
 function armSummary(arm, baselineNames) {
   const names = [...new Set((arm.candidates || []).map(candidate =>
     String(candidate.canonicalName || candidate.name || '').trim().toLowerCase()).filter(Boolean))];
@@ -102,6 +120,7 @@ async function main() {
       citationChainFailedRequests: tournament.arms.find(arm => arm.id === 'citation-chain')?.failedRequests || 0
     };
     reports.push(report);
+    persistHoldoutCheckpoint(reports, false);
     console.log('NEXT_WAVE_HOLDOUT_CASE ' + JSON.stringify(report));
   }
   const armIds = [...new Set(reports.flatMap(report => report.arms.map(arm => arm.id)))];
@@ -140,8 +159,7 @@ async function main() {
     schemaVersion: 'vidik.next-wave-independent-holdout.v1',
     generatedAt: new Date().toISOString(), summary, reports
   };
-  fs.mkdirSync(path.join(process.cwd(), 'artifacts'), { recursive: true });
-  fs.writeFileSync(path.join(process.cwd(), 'artifacts', 'next-wave-independent-holdout.json'), JSON.stringify(output, null, 2));
+  persistHoldoutCheckpoint(reports, true, summary);
   console.log('NEXT_WAVE_HOLDOUT_SUMMARY ' + JSON.stringify(summary));
 }
 
