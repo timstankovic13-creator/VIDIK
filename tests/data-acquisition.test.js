@@ -199,6 +199,25 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
     return true;
   });
   assert.equal(noHeaderFetchCalls, 1, 'a 429 without Retry-After must suppress repeated network requests');
+  const gatewayCooldownState = new Map();
+  let gatewayFetchCalls = 0;
+  const gatewayFetch = async () => {
+    gatewayFetchCalls += 1;
+    return { ok: false, status: 502, headers: { get: () => null }, text: async () => '{"error":"bad gateway"}', arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  await assert.rejects(Acquisition.retrieve(ontarioSource, { fetchImpl: gatewayFetch, providerCooldowns: gatewayCooldownState }), error => {
+    assert.equal(error.status, 502);
+    assert.equal(error.retryAfterMs, 5000);
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(ontarioSource, { fetchImpl: gatewayFetch, providerCooldowns: gatewayCooldownState }), error => {
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.equal(error.status, 502, 'cooldown must preserve the originating gateway status');
+    assert.equal(error.failureClass, 'upstream-5xx');
+    return true;
+  });
+  assert.equal(gatewayFetchCalls, 1, 'Ontario gateway cooldown must suppress repeated requests without relabelling them as 429s');
+
 
 
   let wrappedFetchCalls = 0;
