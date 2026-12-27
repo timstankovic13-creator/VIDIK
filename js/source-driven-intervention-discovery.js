@@ -1645,7 +1645,7 @@ function discoveryDomainTermPattern(term) {
 }
 function matchesDiscoveryDomainTerm(normalizedText, term) {
   const pattern = discoveryDomainTermPattern(term);
-  return Boolean(pattern) && new RegExp('\\b' + pattern + '\\b', 'i')
+  return Boolean(pattern) && new RegExp('\b' + pattern + '\b', 'i')
     .test(normalizeDiscoveryDomainPhrase(normalizedText));
 }
 function discoveryDomains(text) {
@@ -1663,7 +1663,7 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   // Flood is a narrower decision domain than the broad climate-resilience family.
   // Do not let heat, smoke, or generic emergency-response interventions pass merely
   // because they share a climate taxonomy label with flooding.
-  if (/\\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\\b/i.test(p)) {
+  if (/\b(flood|flooding|coastal inundation|riverine inundation|urban inundation)\b/i.test(p)) {
     const floodMechanisms = [
       'flood mitigation', 'floodproof', 'flood proof', 'building elevation',
       'property acquisition', 'property buyout', 'stormwater', 'drainage improvement',
@@ -1680,10 +1680,10 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
   // context plus a concrete quality-improving action; do not inflate discovery with
   // industrial tables, wastewater programmes, surveillance indexes, or guidance pages.
   if (/drinking water|potable water|municipal water quality|water quality in municipal systems/i.test(p)) {
-    const excluded = /\\b(wastewater|sewage|industrial|manufacturing|mineral extraction|oil sands|intake water|water discharge|surveillance|statistics|statistical|guidelines?|questions and answers|dataset|indicator|census)\\b/i;
+    const excluded = /\b(wastewater|sewage|industrial|manufacturing|mineral extraction|oil sands|intake water|water discharge|surveillance|statistics|statistical|guidelines?|questions and answers|dataset|indicator|census)\b/i;
     if (excluded.test(text)) return false;
-    const potableContext = /\\b(drinking water|potable water|municipal water supply|municipal drinking water|drinking water plant)\\b/i.test(text);
-    const action = /\\b(treatment plant upgrade|water treatment upgrade|filtration|disinfection|lead service line replacement|pipe replacement|source-water protection action|watershed restoration|runoff control|contaminant removal|treatment system upgrade|water treatment plant)\\b/i.test(text);
+    const potableContext = /\b(drinking water|potable water|municipal water supply|municipal drinking water|drinking water plant)\b/i.test(text);
+    const action = /\b(treatment plant upgrade|water treatment upgrade|filtration|disinfection|lead service line replacement|pipe replacement|source-water protection action|watershed restoration|runoff control|contaminant removal|treatment system upgrade|water treatment plant)\b/i.test(text);
     return potableContext && action;
   }
 
