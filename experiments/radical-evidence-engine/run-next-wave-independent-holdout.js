@@ -62,6 +62,12 @@ function armSummary(arm, baselineNames) {
       transportError: item.transportError || null
     })),
     failedRequests: arm.failedRequests || 0, rateLimitedRequests: arm.rateLimitedRequests || 0,
+    cooldownSuppressedQueries: (arm.sourceDiagnostics || []).reduce((count, source) =>
+      count + (source.attempts || []).filter(attempt => attempt.failureStage === 'provider-cooldown').length, 0),
+    actualHttpFailures: (arm.transportDiagnostics || []).filter(item => Number(item.status) >= 400).length,
+    actualRateLimitedResponses: (arm.transportDiagnostics || []).filter(item => Number(item.status) === 429).length,
+    actualGatewayResponses: (arm.transportDiagnostics || []).filter(item => [502, 503, 504].includes(Number(item.status))).length,
+    actualConflictResponses: (arm.transportDiagnostics || []).filter(item => Number(item.status) === 409).length,
     uniqueCandidates: names.length, incrementalUniqueCandidates: incremental.length,
     families: arm.families || [],
     incrementalCandidateNames: incremental
@@ -111,6 +117,11 @@ async function main() {
     totalExecutedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.executedQueries, 0), 0),
     totalFailedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.failedRequests, 0), 0),
     totalRateLimitedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.rateLimitedRequests, 0), 0),
+    totalCooldownSuppressedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.cooldownSuppressedQueries, 0), 0),
+    totalActualHttpFailures: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualHttpFailures, 0), 0),
+    totalActualRateLimitedResponses: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualRateLimitedResponses, 0), 0),
+    totalActualGatewayResponses: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualGatewayResponses, 0), 0),
+    totalActualConflictResponses: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualConflictResponses, 0), 0),
     casesWithIncrementalCandidates: reports.filter(report => report.combinedIncrementalUniqueCandidates > 0).length,
     incrementalUniqueCandidates: reports.reduce((n, report) => n + report.combinedIncrementalUniqueCandidates, 0),
     duplicateAppearances: reports.reduce((n, report) => n + report.duplicateAppearances, 0),
