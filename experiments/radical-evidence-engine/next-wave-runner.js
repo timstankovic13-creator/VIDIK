@@ -111,9 +111,9 @@ function doiSeedsFromCandidates(candidates = []) {
   const dois = [];
   for (const value of values) {
     if (typeof value !== 'string') continue;
-    const matches = value.match(/10\\.\\d{4,9}\\/[^\\s"'<>]+/gi) || [];
+    const matches = value.match(/10\.\d{4,9}\/[^\s"'<>]+/gi) || [];
     for (const match of matches) {
-      const doi = match.replace(/[.,;:)\\]}]+$/g, '');
+      const doi = match.replace(/[.,;:)}]+$/g, '');
       if (doi && !dois.includes(doi)) dois.push(doi);
     }
   }
