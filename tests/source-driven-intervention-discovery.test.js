@@ -346,6 +346,13 @@ test('terminal source failures trip a circuit breaker instead of repeating the s
   assert.equal(search.status, 'search-failed');
 });
 
+test('provider cooldown diagnostics preserve gateway failures instead of relabelling them as rate limits', () => {
+  const gateway = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 502 });
+  assert.deepEqual(gateway, { class: 'upstream-5xx', stage: 'provider-cooldown', terminal: true });
+  const rateLimit = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 429 });
+  assert.deepEqual(rateLimit, { class: 'rate-limited', stage: 'provider-cooldown', terminal: true });
+});
+
 test('source-aware routing skips expansion for a source with sustained non-productive failures', async () => {
   let calls = 0;
   const result = await discoverSourceDrivenInterventions({
