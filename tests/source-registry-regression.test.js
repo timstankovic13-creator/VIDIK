@@ -56,6 +56,32 @@ test('Ontario CKAN retries a transient localized-route failure on the root API r
   assert.equal(snapshot.retrieval.endpointFallback.primaryStatus, 409);
 });
 
+test('Ontario CKAN gateway failure can still use the root API fallback route', async () => {
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
+  const requested = [];
+  const fetchImpl = async url => {
+    requested.push(String(url));
+    if (String(url).includes('/en/api/3/action/')) return {
+      ok: false, status: 502,
+      headers: { get: () => null },
+      text: async () => '{"error":"bad gateway"}'
+    };
+    return {
+      ok: true, status: 200,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => Buffer.from(JSON.stringify({ success: true, result: { results: [] } }))
+    };
+  };
+  const snapshot = await retrieveCkanSearch({
+    source, query: 'municipal drinking water', fetchImpl,
+    options: { providerRequestSlot: async () => () => {} }
+  });
+  assert.equal(requested.length, 2);
+  assert.match(requested[0], /\\/en\\/api\\/3\\/action\\/package_search/);
+  assert.match(requested[1], /\\/api\\/3\\/action\\/package_search/);
+  assert.equal(snapshot.retrieval.endpointFallback.primaryStatus, 502);
+});
+
 test('Ontario CKAN does not retry permanent client errors on an alternate route', async () => {
   const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
   let requests = 0;
