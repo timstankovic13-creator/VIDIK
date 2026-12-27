@@ -263,6 +263,30 @@ test('flood relevance excludes heat and smoke interventions while retaining conc
   }
 });
 
+test('municipal drinking-water relevance excludes industrial, wastewater, and catalogue noise', () => {
+  const problem = 'improve municipal drinking water quality';
+  const decoys = [
+    'Intake water treatment in mineral extraction industries',
+    'Municipal wastewater treatment',
+    'Guidelines for Canadian drinking water quality: Malathion',
+    'Drinking Water Surveillance Program',
+    'Water discharge in manufacturing industries',
+    'Small, Rural and Northern Municipal Infrastructure Fund'
+  ];
+  for (const name of decoys) {
+    assert.equal(interventionMatchesProblem(problem, { name, discoveryText: name }, 'municipal'), false, name + ' is not a direct drinking-water quality intervention');
+  }
+  const valid = [
+    'Municipal drinking water treatment plant upgrade',
+    'Potable water filtration and disinfection system',
+    'Lead service line replacement in drinking water systems',
+    'Drinking water contaminant removal treatment system'
+  ];
+  for (const name of valid) {
+    assert.equal(interventionMatchesProblem(problem, { name, discoveryText: name }, 'municipal'), true, name + ' should remain a relevant intervention lead');
+  }
+});
+
 test('customer accessibility relevance does not promote a broad accessibility action plan as a customer intervention', () => {
   const candidate = {
     name: 'Veterans Affairs Canada Accessibility Action Plan 2022-2025',
