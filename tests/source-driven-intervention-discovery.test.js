@@ -278,7 +278,7 @@ test('municipal drinking-water relevance excludes industrial, wastewater, and ca
   }
   const valid = [
     'Municipal drinking water treatment plant upgrade',
-    'Potable water filtration and disinfection system',
+    'Potable water filtration and disinfection treatment program',
     'Lead service line replacement in drinking water systems',
     'Drinking water contaminant removal treatment system'
   ];
