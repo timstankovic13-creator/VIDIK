@@ -107,6 +107,8 @@ async function main() {
     duplicateCandidateAppearances: reports.reduce((n, item) => n + item.comparison.combined.duplicateCandidateCount, 0),
     independentlyVerifiedClaims: reports.reduce((n, item) => n + Number(item.verificationSummary.independentlyVerified || 0), 0),
     evidenceAtomsAwaitingVerification: reports.reduce((n, item) => n + Number(item.verificationSummary.awaitingIndependentVerification || 0), 0),
+    discoveryLeadsAwaitingEvidence: reports.reduce((n, item) => n + Number(item.verificationSummary.discoveryLeads || 0), 0),
+    measuredEvidenceAtoms: reports.reduce((n, item) => n + Number(item.verificationSummary.measuredEvidenceAtoms || 0), 0),
     sourceFailures: Object.fromEntries(sourceIds.map(sourceId => [sourceId,
       reports.reduce((n, item) => n + item.arms.reduce((m, arm) =>
         m + arm.sourceDiagnostics.filter(source => source.sourceId === sourceId).reduce((k, source) => k + Number(source.failures || 0), 0), 0), 0)
