@@ -44,6 +44,8 @@ async function runEvidencePipeline({
     passages: candidates.map(candidate => ({
       text: candidate.discoveryText || candidate.description || candidate.name,
       intervention: candidate.name,
+      claimType: 'intervention-discovery-lead',
+      evidenceTier: 'discovery-lead',
       outcome: null,
       effectEstimate: null,
       locator: candidate.discovery?.provenance?.[0]?.url || source.url
