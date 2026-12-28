@@ -27,6 +27,36 @@ test('catalogue discovery leads remain potential leads even when descriptive tex
   assert.equal(result.evidenceStatus, 'potential');
 });
 
+test('discovery leads cannot become verified claims even with complete-looking metadata and two sources', () => {
+  const fields = {
+    evidenceTier: 'discovery-lead',
+    passage: 'Catalogue record text.',
+    outcome: 'repeat offending',
+    outcomeMeasure: 'administrative records',
+    effectEstimate: '12%',
+    studyDesign: 'controlled evaluation',
+    population: 'adults released from custody',
+    setting: 'Ontario',
+    costEstimate: '$1 million'
+  };
+  const atoms = [
+    { id: 'lead-a', sourceId: 'catalogue-a', ...fields, provenance: { url: 'https://example.org/a' } },
+    { id: 'lead-b', sourceId: 'catalogue-b', ...fields, provenance: { url: 'https://example.org/b' } }
+  ];
+  const [result] = verifyClaims({
+    claims: [{
+      text: 'The program reduces repeat offending',
+      supportingEvidence: ['lead-a', 'lead-b'],
+      independentVerification: true,
+      checked: ['effect magnitude', 'population fit', 'implementation conditions', 'cost', 'counter-evidence', 'study design', 'outcome measurement', 'independent corroboration'],
+      contradictingEvidence: ['reviewed']
+    }],
+    evidenceAtoms: atoms
+  });
+  assert.equal(result.status, 'needs-independent-verification');
+  assert.equal(result.evidenceStatus, 'potential');
+});
+
 test('does not assemble a measured effect by mixing incomplete fields across separate passages', () => {
   const atoms = [
     { id: 'a1', sourceId: 'study-a', evidenceTier: 'source-passage', passage: 'Outcome and design reported.', outcome: 'injury rate', studyDesign: 'controlled study', provenance: { url: 'https://example.org/a' } },
