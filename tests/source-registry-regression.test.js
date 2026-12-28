@@ -129,14 +129,24 @@ test('Ontario CKAN retries a transient root-route gateway failure once after Ret
       arrayBuffer: async () => Buffer.from(JSON.stringify({ success: true, result: { results: [{ id: 'transit', title: 'Transit service improvement program' }] } }))
     };
   };
-  const snapshot = await retrieveCkanSearch({
-    source, query: 'transit service reliability', fetchImpl,
-    options: { providerRequestSlot: async () => () => {}, sleep: async ms => delays.push(ms) }
-  });
-  assert.equal(requested.length, 3);
-  assert.deepEqual(delays, [5000]);
-  assert.equal(snapshot.retrieval.endpointFallback.queryStrategy, 'gateway-retry');
-  assert.equal(snapshot.retrieval.endpointAttempts.at(-1).route, 'root-api-retry');
+  const realNow = Date.now;
+  let fakeNow = realNow();
+  Date.now = () => fakeNow;
+  try {
+    const snapshot = await retrieveCkanSearch({
+      source, query: 'transit service reliability', fetchImpl,
+      options: {
+        providerRequestSlot: async () => () => {},
+        sleep: async ms => { delays.push(ms); fakeNow += ms; }
+      }
+    });
+    assert.equal(requested.length, 3);
+    assert.deepEqual(delays, [5000]);
+    assert.equal(snapshot.retrieval.endpointFallback.queryStrategy, 'gateway-retry');
+    assert.equal(snapshot.retrieval.endpointAttempts.at(-1).route, 'root-api-retry');
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test('Ontario CKAN does not retry permanent client errors on an alternate route', async () => {
