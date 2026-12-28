@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const extractAtoms = require('./04-evidence-atoms/extract');
-const verifyClaims = require('./06-decision-verification/verify');
+const extractAtoms = require('../04-evidence-atoms/extract');
+const verifyClaims = require('./verify');
 
 test('catalogue discovery leads remain potential leads even when descriptive text contains outcome-like fields', () => {
   const atoms = extractAtoms({
