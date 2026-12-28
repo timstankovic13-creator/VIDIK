@@ -32,14 +32,13 @@ const CASES = [
     mechanisms: ['credential recognition', 'employment bridging'],
     controlledTerms: ['foreign credential recognition', 'employment integration'],
     jurisdictionTerms: { default: ['bridging programs', 'newcomer employment services'] } },
-  // Positive control: this exact problem produced candidates in the earlier independent
-  // 12-case live holdout. A failure here points to a shared acquisition/extraction issue.
-  { problem: 'improve municipal drinking water quality', geography: 'Ontario, Canada',
-    mechanisms: ['drinking water treatment', 'source water protection'],
-    controlledTerms: ['potable water safety', 'drinking water treatment'],
-    jurisdictionTerms: { default: ['municipal water treatment', 'source water protection'] },
-    // Verified DOI seed for a peer-reviewed review of source-water quality and treatment costs.
-    citedWorkIds: ['10.1016/j.ecolecon.2018.04.014'],
+  // Positive control: this exact problem produced a directly relevant baseline
+  // program lead in the previous 12-case acquisition holdout.
+  { problem: 'reduce intimate partner violence', geography: 'Ontario, Canada',
+    mechanisms: ['early intervention', 'safe housing'],
+    controlledTerms: ['family violence prevention', 'partner assault response'],
+    jurisdictionTerms: { default: ['intimate partner violence programs', 'family violence prevention'] },
+    expectedBaselineCandidateNames: ['Family Violence Prevention Investment: Currently funded projects'],
     positiveControl: true }
 ];
 
@@ -74,7 +73,12 @@ function evaluatePositiveControl(report) {
   if (!(Number(report.baselineCandidateCount) > 0)) {
     return { passed: false, reason: 'baseline-produced-no-candidates', baselineStatus: baseline.status };
   }
-  return { passed: true, reason: 'baseline-produced-candidates', baselineStatus: baseline.status };
+  const expected = (report.expectedBaselineCandidateNames || []).map(value => String(value).trim().toLowerCase());
+  const observed = (baseline.candidateNames || []).map(value => String(value).trim().toLowerCase());
+  if (expected.length && !expected.some(name => observed.includes(name))) {
+    return { passed: false, reason: 'expected-baseline-anchor-not-found', baselineStatus: baseline.status, expectedBaselineCandidateNames: expected, observedBaselineCandidateNames: observed };
+  }
+  return { passed: true, reason: expected.length ? 'expected-baseline-anchor-found' : 'baseline-produced-candidates', baselineStatus: baseline.status };
 }
 
 function summarizeHoldout(reports) {
@@ -137,6 +141,7 @@ function armSummary(arm, baselineNames) {
   const incremental = names.filter(name => !baselineNames.has(name));
   return {
     id: arm.id, status: arm.status,
+    candidateNames: (arm.candidates || []).map(candidate => String(candidate.canonicalName || candidate.name || '').trim()).filter(Boolean),
     plannedQueries: arm.plannedQueries || [],
     plannedQueryCount: arm.plannedQueryCount, executedQueries: arm.executedQueryCount,
     sourceDiagnostics: arm.sourceDiagnostics || [],
@@ -176,6 +181,7 @@ async function main() {
     const report = {
       index: index + 1, problem: scenario.problem, geography: scenario.geography,
       caseType: scenario.positiveControl ? 'positive-control' : 'independent-holdout',
+      expectedBaselineCandidateNames: scenario.expectedBaselineCandidateNames || [],
       maxQueriesPerSourcePerArm: scenario.maxQueries || MAX_QUERIES,
       baselineCandidateCount: baselineNames.size, arms,
       combinedUniqueCandidates: tournament.combinedUniqueCandidates,
