@@ -86,6 +86,8 @@ async function runEvidencePipeline({
       actionableLeadCount: candidates.filter(candidate => candidate.discovery?.leadOnly === true).length,
       familyCount: familyArms.length,
       evidenceAtomCount: atoms.length,
+      discoveryLeadCount: atoms.filter(atom => atom.evidenceTier === 'discovery-lead').length,
+      measuredEvidenceAtomCount: atoms.filter(atom => atom.evidenceTier !== 'discovery-lead' && atom.outcome && (atom.effectEstimate !== null && atom.effectEstimate !== undefined || atom.effectSize !== null && atom.effectSize !== undefined) && (atom.design || atom.studyDesign)).length,
       verifiedClaims: verification.filter(claim => claim.status === 'verified').length,
       recommendationEligible: discovery.recommendationEligible === true
     }
