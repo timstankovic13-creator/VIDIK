@@ -54,6 +54,7 @@ test('measured source passages can be supported but are not verified without ind
       url: 'https://example.org/evaluation'
     }]
   });
+  assert.equal(atoms[0].evidenceTier, 'source-passage');
   const [result] = verifyClaims({
     claims: [{ text: 'Intervention reduced repeat offending', supportingEvidence: [atoms[0].id] }],
     evidenceAtoms: atoms
