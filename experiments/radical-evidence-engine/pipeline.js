@@ -200,7 +200,7 @@ async function runRetrievalTournament({
     sourceId: sources.map(source => source.sourceId).join('+'),
     passages: allCandidates.map(candidate => ({
       text: candidate.discoveryText, intervention: candidate.name,
-      claimType: 'program-description', outcome: null,
+      claimType: 'program-description', evidenceTier: 'discovery-lead', outcome: null,
       effectEstimate: null, locator: candidate.url
     }))
   });
@@ -227,7 +227,17 @@ async function runRetrievalTournament({
     graph: { nodes: graphBySource.flatMap(item => item.nodes), edges: graphBySource.flatMap(item => item.edges), failures: graphBySource.flatMap(item => item.failures), sources: graphBySource },
     evidenceAtoms,
     verification,
-    verificationSummary: { total: verification.length, independentlyVerified: verification.filter(item => item.status === 'verified').length, awaitingIndependentVerification: verification.filter(item => item.status === 'needs-independent-verification').length },
+    verificationSummary: {
+      total: verification.length,
+      independentlyVerified: verification.filter(item => item.status === 'verified').length,
+      awaitingIndependentVerification: verification.filter(item => item.status === 'needs-independent-verification').length,
+      discoveryLeads: evidenceAtoms.filter(atom => atom.evidenceTier === 'discovery-lead').length,
+      measuredEvidenceAtoms: evidenceAtoms.filter(atom =>
+        atom.evidenceTier !== 'discovery-lead' && atom.outcome &&
+        (atom.effectEstimate !== null && atom.effectEstimate !== undefined || atom.effectSize !== null && atom.effectSize !== undefined) &&
+        (atom.design || atom.studyDesign)
+      ).length
+    },
     rankingBasis: 'descriptive only: unique relevant catalogue leads, expected-family coverage, relevance-gate acceptance and failures; not a gold-standard causal-evidence score',
     ranking: [...results].sort((a, b) =>
       b.familyCoverageRatio - a.familyCoverageRatio ||
