@@ -46,6 +46,17 @@ test('positive control requires its known relevant baseline anchor, not just any
   assert.equal(summary.positiveControlResults[0].reason, 'expected-baseline-anchor-not-found');
 });
 
+test('positive control matches its expected anchor despite canonical-name punctuation normalization', () => {
+  const result = evaluatePositiveControl({
+    caseType: 'positive-control', baselineCandidateCount: 1,
+    expectedBaselineCandidateNames: ['Family Violence Prevention Investment: Currently funded projects'],
+    arms: [{ id: 'baseline', status: 'completed-with-candidates',
+      candidateNames: ['family violence prevention investment currently funded projects'] }]
+  });
+  assert.equal(result.passed, true);
+  assert.equal(result.reason, 'expected-baseline-anchor-found');
+});
+
 test('independent holdout yield excludes the positive control case', () => {
   const arm = (id, count) => ({
     id, plannedQueryCount: 1, executedQueries: 1, failedRequests: 0,
