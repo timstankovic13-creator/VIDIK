@@ -183,9 +183,11 @@ async function main() {
   if (!summary.positiveControlPassed) throw new Error('next-wave-positive-control-failed: ' + JSON.stringify(summary.positiveControlResults));
 }
 
-main().catch(error => {
-  console.error('NEXT_WAVE_HOLDOUT_FAILED', error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch(error => {
+    console.error('NEXT_WAVE_HOLDOUT_FAILED', error);
+    process.exitCode = 1;
+  });
+}
 
 module.exports = { evaluatePositiveControl, summarizeHoldout };
