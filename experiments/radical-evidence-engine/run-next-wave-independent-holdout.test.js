@@ -1,0 +1,53 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { evaluatePositiveControl, summarizeHoldout } = require('./run-next-wave-independent-holdout');
+
+test('positive control fails when baseline produced no candidates even if experimental arms did', () => {
+  const result = evaluatePositiveControl({
+    caseType: 'positive-control', baselineCandidateCount: 0,
+    arms: [{ id: 'baseline', status: 'executed-empty' }, { id: 'semantic-vocabulary', status: 'completed-with-candidates' }]
+  });
+  assert.equal(result.passed, false);
+  assert.equal(result.reason, 'baseline-produced-no-candidates');
+});
+
+test('positive control fails closed when provider prevented baseline execution', () => {
+  const result = evaluatePositiveControl({
+    caseType: 'positive-control', baselineCandidateCount: 0,
+    arms: [{ id: 'baseline', status: 'provider-failed' }]
+  });
+  assert.equal(result.passed, false);
+  assert.equal(result.reason, 'baseline-provider-unavailable');
+});
+
+test('independent holdout yield excludes the positive control case', () => {
+  const arm = (id, count) => ({
+    id, plannedQueryCount: 1, executedQueries: 1, failedRequests: 0,
+    rateLimitedRequests: 0, cooldownSuppressedQueries: 0, actualHttpFailures: 0,
+    actualRateLimitedResponses: 0, actualGatewayResponses: 0, actualConflictResponses: 0,
+    uniqueCandidates: count, incrementalUniqueCandidates: count
+  });
+  const independent = {
+    caseType: 'independent-holdout', problem: 'unseen problem',
+    maxQueriesPerSourcePerArm: 2, combinedIncrementalUniqueCandidates: 3,
+    duplicateAppearances: 1, citationChainSeedCount: 0, citationChainReferenceCount: 0,
+    citationChainFailedRequests: 0, arms: [arm('baseline', 1), arm('semantic-vocabulary', 3)]
+  };
+  const control = {
+    caseType: 'positive-control', problem: 'known positive control',
+    maxQueriesPerSourcePerArm: 2, baselineCandidateCount: 1,
+    combinedIncrementalUniqueCandidates: 99, duplicateAppearances: 99,
+    citationChainSeedCount: 1, citationChainReferenceCount: 2, citationChainFailedRequests: 0,
+    arms: [arm('baseline', 1), arm('semantic-vocabulary', 99)]
+  };
+  const summary = summarizeHoldout([independent, control]);
+  assert.equal(summary.totalCases, 2);
+  assert.equal(summary.cases, 1);
+  assert.equal(summary.positiveControlCases, 1);
+  assert.equal(summary.positiveControlPassed, true);
+  assert.equal(summary.incrementalUniqueCandidates, 3);
+  assert.equal(summary.casesWithIncrementalCandidates, 1);
+  assert.equal(summary.citationChainSeedRequests, 0);
+});
