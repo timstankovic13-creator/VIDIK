@@ -163,6 +163,23 @@ jobs:
       - name: Nonmunicipal workspace integration
         run: npm run test:nonmunicipal-workspace
 
+  targeted-discovery-quality-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Ontario acquisition fallback regression
+        run: node --test tests/source-registry-regression.test.js
+      - name: Independent holdout positive-control and accounting regression
+        run: node --test experiments/radical-evidence-engine/run-next-wave-independent-holdout.test.js
+      - name: Evidence-tier promotion boundary regression
+        run: node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
+      - name: Next-wave per-stream outcome regression
+        run: node --test experiments/radical-evidence-engine/next-wave-runner.test.js
+
   production-postgres-acceptance:
     name: Real PostgreSQL production acceptance
     runs-on: ubuntu-latest
