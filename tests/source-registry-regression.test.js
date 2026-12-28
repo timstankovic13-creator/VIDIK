@@ -111,6 +111,34 @@ test('Ontario CKAN compacts a SOLR-conflicting query once after localized and ro
   assert.equal(snapshot.retrieval.endpointAttempts.length, 3);
 });
 
+test('Ontario CKAN retries a transient root-route gateway failure once after Retry-After', async () => {
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
+  const requested = [];
+  const delays = [];
+  const fetchImpl = async url => {
+    const parsed = new URL(String(url));
+    requested.push(parsed.pathname);
+    if (requested.length < 3) return {
+      ok: false, status: 502,
+      headers: { get: name => name.toLowerCase() === 'retry-after' ? '5' : null },
+      text: async () => 'Bad Gateway'
+    };
+    return {
+      ok: true, status: 200,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => Buffer.from(JSON.stringify({ success: true, result: { results: [{ id: 'transit', title: 'Transit service improvement program' }] } }))
+    };
+  };
+  const snapshot = await retrieveCkanSearch({
+    source, query: 'transit service reliability', fetchImpl,
+    options: { providerRequestSlot: async () => () => {}, sleep: async ms => delays.push(ms) }
+  });
+  assert.equal(requested.length, 3);
+  assert.deepEqual(delays, [5000]);
+  assert.equal(snapshot.retrieval.endpointFallback.queryStrategy, 'gateway-retry');
+  assert.equal(snapshot.retrieval.endpointAttempts.at(-1).route, 'root-api-retry');
+});
+
 test('Ontario CKAN does not retry permanent client errors on an alternate route', async () => {
   const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
   let requests = 0;
