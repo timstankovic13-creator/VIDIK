@@ -82,6 +82,22 @@ function summarizeHoldout(reports) {
   const controls = reports.filter(report => report.caseType === 'positive-control');
   const controlResults = controls.map(report => ({ problem: report.problem, ...evaluatePositiveControl(report) }));
   const sum = (items, getter) => items.reduce((total, item) => total + Number(getter(item) || 0), 0);
+  const streamIds = [...new Set(reports.flatMap(report => report.arms.map(arm => arm.id)))];
+  const streamSummary = streamIds.map(id => {
+    const rows = independent.flatMap(report => report.arms.filter(arm => arm.id === id));
+    return {
+      id,
+      casesExecuted: rows.length,
+      plannedQueries: sum(rows, arm => arm.plannedQueryCount),
+      executedQueries: sum(rows, arm => arm.executedQueries),
+      failedRequests: sum(rows, arm => arm.failedRequests),
+      rateLimitedRequests: sum(rows, arm => arm.rateLimitedRequests),
+      candidates: sum(rows, arm => arm.uniqueCandidates),
+      incrementalCandidatesVsBaseline: sum(rows, arm => arm.incrementalUniqueCandidates),
+      actualHttpFailures: sum(rows, arm => arm.actualHttpFailures),
+      actualConflictResponses: sum(rows, arm => arm.actualConflictResponses)
+    };
+  });
   return {
     totalCases: reports.length,
     cases: independent.length,
@@ -103,7 +119,8 @@ function summarizeHoldout(reports) {
     casesWithIncrementalCandidates: independent.filter(report => report.combinedIncrementalUniqueCandidates > 0).length,
     incrementalUniqueCandidates: sum(independent, report => report.combinedIncrementalUniqueCandidates),
     duplicateAppearances: sum(independent, report => report.duplicateAppearances),
-    armIds: [...new Set(reports.flatMap(report => report.arms.map(arm => arm.id)))],
+    armIds: streamIds,
+    streamSummary,
     citationChainCasesWithSeeds: independent.filter(report => report.citationChainSeedCount > 0).length,
     citationChainCasesWithReferences: independent.filter(report => report.citationChainReferenceCount > 0).length,
     citationChainSeedRequests: sum(independent, report => report.citationChainSeedCount),
