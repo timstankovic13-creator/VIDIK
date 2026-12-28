@@ -50,4 +50,7 @@ test('independent holdout yield excludes the positive control case', () => {
   assert.equal(summary.incrementalUniqueCandidates, 3);
   assert.equal(summary.casesWithIncrementalCandidates, 1);
   assert.equal(summary.citationChainSeedRequests, 0);
+  const semantic = summary.streamSummary.find(item => item.id === 'semantic-vocabulary');
+  assert.equal(semantic.casesExecuted, 1);
+  assert.equal(semantic.incrementalCandidatesVsBaseline, 3);
 });
