@@ -27,6 +27,18 @@ test('catalogue discovery leads remain potential leads even when descriptive tex
   assert.equal(result.evidenceStatus, 'potential');
 });
 
+test('does not assemble a measured effect by mixing incomplete fields across separate passages', () => {
+  const atoms = [
+    { id: 'a1', sourceId: 'study-a', evidenceTier: 'source-passage', passage: 'Outcome and design reported.', outcome: 'injury rate', studyDesign: 'controlled study', provenance: { url: 'https://example.org/a' } },
+    { id: 'b1', sourceId: 'study-b', evidenceTier: 'source-passage', passage: 'Effect estimate reported.', effectEstimate: '10%', provenance: { url: 'https://example.org/b' } }
+  ];
+  const [result] = verifyClaims({
+    claims: [{ text: 'Intervention reduced injuries', supportingEvidence: ['a1', 'b1'] }],
+    evidenceAtoms: atoms
+  });
+  assert.equal(result.evidenceStatus, 'potential');
+});
+
 test('measured source passages can be supported but are not verified without independent corroboration', () => {
   const atoms = extractAtoms({
     sourceId: 'study-a',
