@@ -26,7 +26,8 @@ function verifyClaims({ claims = [], evidenceAtoms = [] } = {}) {
       return false;
     });
     const provenanceComplete = matched.length > 0 && matched.every(atom => Boolean(atom.sourceId && atom.passage && (atom.provenance?.locator || atom.provenance?.url)));
-    const verified = claim.independentVerification === true && provenanceComplete && distinctSources.size >= 2 && missing.length === 0;
+    const hasEvidencePassage = matched.some(atom => atom.evidenceTier !== 'discovery-lead');
+    const verified = claim.independentVerification === true && hasEvidencePassage && provenanceComplete && distinctSources.size >= 2 && missing.length === 0;
     const hasMeasuredEffects = matched.some(atom =>
       atom.evidenceTier !== 'discovery-lead' &&
       atom.outcome !== null && atom.outcome !== undefined && atom.outcome !== '' &&
