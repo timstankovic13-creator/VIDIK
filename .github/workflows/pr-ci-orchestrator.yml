@@ -49,6 +49,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Combined acquisition-stream union regression
+        timeout-minutes: 2
+        run: node --test experiments/radical-evidence-engine/combined-stream-evaluation.test.js
       - name: Mainline red-gate regression bundle
         timeout-minutes: 7
         run: |

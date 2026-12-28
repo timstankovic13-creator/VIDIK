@@ -52,6 +52,20 @@ test('Insight Quality fast contracts gate PR checks while live 100-problem captu
   assert.ok(manualWorkflow.includes('finalize-discovery-capture-journal.js'));
 });
 
+test('experimental PR branches use pull_request gates without duplicate push-triggered certification', () => {
+  const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
+  const push = workflow.match(/^  push:\s*\n    branches: \[([^\]]+)\]/m);
+  const pullRequest = workflow.match(/^  pull_request:\s*\n    branches: \[([^\]]+)\]/m);
+  assert.ok(push && pullRequest, 'canonical workflow must declare explicit push and pull_request branches');
+  const pushBranches = push[1].split(',').map(value => value.trim());
+  const prBranches = pullRequest[1].split(',').map(value => value.trim());
+  assert.deepEqual(pushBranches, ['main', 'intelligence-completion-v1'],
+    'experimental branches must not run duplicate push and pull_request certification');
+  assert.ok(prBranches.includes('experiment/semantic-vocabulary-discovery-2026-12-24'),
+    'the planner PR base branch must retain its pull_request gate');
+  assert.ok(prBranches.includes('experiment/radical-evidence-engine-2026-12-24'));
+});
+
 test('routine PR certification contains no broad arbitrary-problem batteries or fixed historical run references', () => {
   const workflow = fs.readFileSync(path.join(workflowDir, 'intelligence-completion-v1.yml'), 'utf8');
   const manual = fs.readFileSync(path.join(workflowDir, 'open-world-batteries-manual.yml'), 'utf8');

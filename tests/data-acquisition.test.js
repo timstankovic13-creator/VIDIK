@@ -1,6 +1,9 @@
 'use strict';
 const assert = require('assert');
 const Acquisition = require('../js/data-acquisition');
+assert.equal(Acquisition.classifyProviderError("SOLR returned an error running query: secret query text"), 'search-backend-query-error');
+assert.equal(Acquisition.classifyProviderError('502 Bad Gateway from upstream'), 'provider-gateway-error');
+assert.equal(Acquisition.classifyProviderError(null), null);
 const { createRecordingFetch, createReplayFetch, withDiscoveryCaptureScope } = require('../js/discovery-capture');
 
 const manifest = Acquisition.requiredDataManifest({ objective: 'improve verified outcome', problem: 'homelessness', horizon: '2027', geography: 'Ottawa' });
@@ -164,17 +167,58 @@ const fakeFetch = async () => ({ ok: true, status: 200, headers: { get: key => k
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
     assert.equal(error.status, 429);
     assert.equal(error.retryAfterMs, 120000);
-    assert.equal(error.providerReason, 'daily budget exhausted');
+    assert.equal(error.providerReason, 'provider-rate-limit');
     return true;
   });
   await assert.rejects(Acquisition.retrieve(rateLimitedSource, { fetchImpl: rateLimitedFetch, providerCooldowns: cooldownState }), error => {
     assert.equal(error.message, 'provider-cooldown-active');
     assert.equal(error.status, 429);
     assert.ok(error.retryAfterMs > 0);
-    assert.equal(error.providerReason, 'daily budget exhausted');
+    assert.equal(error.providerReason, 'provider-rate-limit');
     return true;
   });
   assert.equal(rateLimitedFetchCalls, 1, 'a provider Retry-After cooldown must suppress repeated network calls');
+  // Providers sometimes omit Retry-After. Apply a bounded fallback cooldown rather
+  // than immediately retrying and amplifying a 429 storm.
+  const noHeaderCooldownState = new Map();
+  let noHeaderFetchCalls = 0;
+  const noHeaderFetch = async () => {
+    noHeaderFetchCalls += 1;
+    return { ok: false, status: 429, headers: { get: () => null }, text: async () => '{"error":"rate limited"}', arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  const ontarioSource = { ...rateLimitedSource, sourceId: 'ca-ontario-program-discovery', url: 'https://data.ontario.ca/en/api/3/action/package_search?q=' };
+  await assert.rejects(Acquisition.retrieve(ontarioSource, { fetchImpl: noHeaderFetch, providerCooldowns: noHeaderCooldownState }), error => {
+    assert.equal(error.status, 429);
+    assert.equal(error.retryAfterMs, 60000);
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(ontarioSource, { fetchImpl: noHeaderFetch, providerCooldowns: noHeaderCooldownState }), error => {
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.equal(error.status, 429);
+    assert.ok(error.retryAfterMs > 0);
+    return true;
+  });
+  assert.equal(noHeaderFetchCalls, 1, 'a 429 without Retry-After must suppress repeated network requests');
+  const gatewayCooldownState = new Map();
+  let gatewayFetchCalls = 0;
+  const gatewayFetch = async () => {
+    gatewayFetchCalls += 1;
+    return { ok: false, status: 502, headers: { get: () => null }, text: async () => '{"error":"bad gateway"}', arrayBuffer: async () => Buffer.alloc(0) };
+  };
+  await assert.rejects(Acquisition.retrieve(ontarioSource, { fetchImpl: gatewayFetch, providerCooldowns: gatewayCooldownState }), error => {
+    assert.equal(error.status, 502);
+    assert.equal(error.retryAfterMs, 5000);
+    return true;
+  });
+  await assert.rejects(Acquisition.retrieve(ontarioSource, { fetchImpl: gatewayFetch, providerCooldowns: gatewayCooldownState }), error => {
+    assert.equal(error.message, 'provider-cooldown-active');
+    assert.equal(error.status, 502, 'cooldown must preserve the originating gateway status');
+    assert.equal(error.failureClass, 'upstream-5xx');
+    return true;
+  });
+  assert.equal(gatewayFetchCalls, 1, 'Ontario gateway cooldown must suppress repeated requests without relabelling them as 429s');
+
+
 
   let wrappedFetchCalls = 0;
   const wrappedFetch = async () => {

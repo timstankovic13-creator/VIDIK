@@ -27,7 +27,7 @@ function sourceRequestOptions(source, providerRequestSlot, signal) {
 }
 function classifyDiscoveryFailure(error) {
   const message = String(error?.message || error || 'source-driven-search-failed');
-  if (message === 'provider-cooldown-active') return { class: 'rate-limited', stage: 'provider-cooldown', terminal: true };
+  if (message === 'provider-cooldown-active') { const status = Number(error?.status || 429); return { class: status === 429 ? 'rate-limited' : status >= 500 ? 'upstream-5xx' : 'upstream-4xx', stage: 'provider-cooldown', terminal: true }; }
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
     const status = Number(http[1]);
@@ -53,6 +53,74 @@ function sourceRecordCount(source, payload) {
 function normalizeInterventionName(value) { return normalizeText(value).toLowerCase().replace(/\b(the|a|an)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\b(programme|initiative|project|pilot)\b/g, 'program').replace(/\b(centre|center)\b/g, 'centre').replace(/\s+/g, ' ').trim(); }
 function buildGovUkSearchUrl(source, query, { rows = 10 } = {}) { if (!source?.url || !GOVUK_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-govuk-intervention-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(query).trim()); url.searchParams.set('count', String(rows)); url.searchParams.set('fields', 'title,description,link,format'); return url.toString(); }
 function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.url || !CKAN_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-ckan-intervention-source'); if (!String(problem || '').trim()) throw new Error('source-driven-problem-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(problem).trim()); url.searchParams.set('rows', String(rows)); return url.toString(); }
+
+function buildOntarioFallbackQueries(query) {
+  const stopWords = new Set(['a','an','and','are','for','from','how','improve','increase','decrease','reduce','prevent','address','mitigate','the','to','we','with','municipal','city','cities']);
+  const terms = [...new Set(normalizeText(query).toLowerCase().split(/[^a-z0-9]+/)
+    .filter(term => term.length > 2 && !stopWords.has(term)))].slice(0, 5);
+  const compact = terms.join(' ');
+  return compact && compact !== normalizeText(query).toLowerCase() ? [compact] : [];
+}
+
+async function retrieveCkanSearch({ source, query, rows = 25, fetchImpl, now, options = {} } = {}) {
+  const primaryUrl = buildCkanSearchUrl(source, query, { rows });
+  try { return await retrieve({ ...source, url: primaryUrl }, { fetchImpl, now, ...options }); }
+  catch (primaryError) {
+    if (source?.sourceId !== 'ca-ontario-program-discovery' || ![409, 502, 503, 504].includes(Number(primaryError?.status))) throw primaryError;
+    const fallbackUrl = primaryUrl.replace('/en/api/3/action/', '/api/3/action/');
+    if (fallbackUrl === primaryUrl) throw primaryError;
+    const attempts = [{ route: 'localized-api', status: Number(primaryError?.status) || null, queryStrategy: 'original' }];
+    try {
+      const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...options });
+      snapshot.retrieval = { ...snapshot.retrieval, endpointFallback: { from: 'localized-api', to: 'root-api', primaryStatus: Number(primaryError.status), queryStrategy: 'original' }, endpointAttempts: attempts };
+      return snapshot;
+    } catch (rootError) {
+      attempts.push({ route: 'root-api', status: Number(rootError?.status) || null, queryStrategy: 'original' });
+      // A 502/503/504 is a transient gateway failure, not an empty search.
+      // Retry the root endpoint once, respecting the provider's Retry-After hint.
+      if ([502, 503, 504].includes(Number(rootError?.status))) {
+        const retryDelayMs = Math.min(30000, Math.max(1000, Number(rootError?.retryAfterMs) || 5000));
+        const sleep = typeof options.sleep === 'function'
+          ? options.sleep
+          : ms => new Promise(resolve => setTimeout(resolve, ms));
+        await sleep(retryDelayMs);
+        try {
+          const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...options });
+          snapshot.retrieval = {
+            ...snapshot.retrieval,
+            endpointFallback: { from: 'localized-api', to: 'root-api', primaryStatus: Number(primaryError.status), queryStrategy: 'gateway-retry' },
+            endpointAttempts: [...attempts, { route: 'root-api-retry', status: Number(snapshot.retrieval.status), queryStrategy: 'original', retryDelayMs }]
+          };
+          return snapshot;
+        } catch (retryError) {
+          attempts.push({ route: 'root-api-retry', status: Number(retryError?.status) || null, queryStrategy: 'original', retryDelayMs });
+          rootError = retryError;
+        }
+      }
+      // CKAN/SOLR can reject a long or noisy query with HTTP 409. Only then try
+      // one deterministic compact query; do not retry arbitrary 4xx responses.
+      if (Number(rootError?.status) === 409) {
+        for (const compactQuery of buildOntarioFallbackQueries(query)) {
+          const compactUrl = buildCkanSearchUrl(source, compactQuery, { rows }).replace('/en/api/3/action/', '/api/3/action/');
+          try {
+            const snapshot = await retrieve({ ...source, url: compactUrl }, { fetchImpl, now, ...options });
+            snapshot.retrieval = {
+              ...snapshot.retrieval,
+              endpointFallback: { from: 'localized-api', to: 'root-api', primaryStatus: Number(primaryError.status), queryStrategy: 'compact-query' },
+              endpointAttempts: [...attempts, { route: 'root-api', status: Number(snapshot.retrieval.status), queryStrategy: 'compact-query' }]
+            };
+            return snapshot;
+          } catch (compactError) {
+            attempts.push({ route: 'root-api', status: Number(compactError?.status) || null, queryStrategy: 'compact-query' });
+            rootError = compactError;
+          }
+        }
+      }
+      rootError.ontarioEndpointAttempts = attempts;
+      throw rootError;
+    }
+  }
+}
 function buildDataGovSearchUrl(source, query, { rows = 25, after = null } = {}) { if (!source?.url || !DATA_GOV_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-data-gov-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url=new URL(source.url); url.searchParams.set('q',String(query).trim()); url.searchParams.set('per_page',String(rows)); if (after) url.searchParams.set('after',String(after)); return url.toString(); }
 const DATA_GOV_MAX_PAGES_PER_QUERY = 3;
 async function retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs = SOURCE_REQUEST_TIMEOUT_MS[source?.sourceId] || 8000, maxPages = DATA_GOV_MAX_PAGES_PER_QUERY } = {}) {
@@ -1654,6 +1722,29 @@ function problemSpecificRelevance(problem, candidate, workspace = 'municipal') {
     return floodMechanisms.some(term => name.includes(term));
   }
 
+  // Drinking-water quality is narrower than generic water treatment, wastewater,
+  // industrial process water, or catalogue/statistical records. Require a potable-water
+  // context plus a concrete quality-improving action.
+  if (p.includes('drinking water') || p.includes('potable water') || p.includes('municipal water quality')) {
+    const excludedTerms = [
+      'wastewater', 'sewage', 'industrial', 'manufacturing', 'mineral extraction',
+      'oil sands', 'intake water', 'water discharge', 'surveillance', 'statistics',
+      'statistical', 'guideline', 'questions and answers', 'dataset', 'indicator', 'census'
+    ];
+    if (excludedTerms.some(term => text.includes(term))) return false;
+    const potableContext = [
+      'drinking water', 'potable water', 'municipal water supply',
+      'municipal drinking water', 'drinking water plant'
+    ].some(term => text.includes(term));
+    const action = [
+      'treatment plant upgrade', 'water treatment upgrade', 'filtration',
+      'disinfection', 'lead service line replacement', 'pipe replacement',
+      'source-water protection action', 'watershed restoration', 'runoff control',
+      'contaminant removal', 'treatment system upgrade', 'water treatment plant'
+    ].some(term => text.includes(term));
+    return potableContext && action;
+  }
+
   // Reuse the same controlled recall vocabulary used to retrieve weak/blocked lanes.
   // This keeps retrieval and relevance aligned without allowing arbitrary query text to
   // manufacture a candidate. The source record still has to pass actionable filtering.
@@ -1896,9 +1987,9 @@ function buildTaxonomyExplorationLeads(problem, workspace, candidates = []) {
     return { id: `taxonomy-exploration:${sha256(problem + '|' + family + '|' + canonicalName).slice(0, 16)}`, name, canonicalName, interventionFamily: [family], problemTags: [String(problem).toLowerCase()], domains: ['intervention-universe'], requiredEvidence: ['causal','implementation','cost','equity'], discoveryText: `Governed taxonomy expansion for ${problem}: ${term}`, evidenceStatus: 'potential', discovery: { source: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', jurisdiction: null, leadOnly: true, effectsImported: false, discoveryOnly: true, taxonomyFamily: family, expansionIndex: index, provenance: [{ sourceId: 'vidik-intervention-taxonomy', sourceType: 'taxonomy-expansion', evidenceStatus: 'potential', expansionReason: 'missing-intervention-family' }] } };
   }).filter(Boolean));
 }
-async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal}={}){
+async function discoverSourceDrivenInterventions({problem,jurisdiction=null,workspace='municipal',sources=null,fetchImpl,now=new Date(),rows=25,providerRequestSlot,signal,queryPlanOverride=null,disableAutomaticExpansions=false,exhaustQueryPlan=false}={}){
   const supplied=Array.isArray(sources)?sources:null,selected=(supplied?supplied.filter(source=>sourceMatchesJurisdiction(source,jurisdiction)).map(source=>({...canonicalSource(source),...source})):selectInterventionSources({problem,jurisdiction})).map(source=>canonicalSource(source)?({...canonicalSource(source),...source}):source).filter(Boolean).filter((source,index,all)=>all.findIndex(candidate=>candidate.sourceId===source.sourceId)===index);
-  const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query);
+  const applicability=buildApplicabilityAudit({problem,jurisdiction,suppliedSources:supplied}),sourceSearches=[],rawCandidates=[],queryPlan=Array.isArray(queryPlanOverride)?queryPlanOverride.map(item=>typeof item==='string'?({query:item,queryLayer:'experimental-override'}):item):buildDiscoveryQueryPlan(problem,workspace),queries=queryPlan.map(item=>item.query); if(queryPlan.some(item=>!item||!String(item.query||'').trim())) throw new Error('source-driven-query-plan-invalid');
   for(const source of selected){
     const attempts=[],sourceCandidates=[];
     let consecutiveFailures = 0;
@@ -1908,7 +1999,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       const query = plannedQuery.query;
       if (terminalFailure) { skippedQueries += 1; continue; }
       try{
-        const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DEWR_SOURCE_IDS.has(source.sourceId) ? await retrieve(source, { fetchImpl, now, ...retrievalOptions }) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : (FEMA_SOURCE_IDS.has(source.sourceId) ? await retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot, signal }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions }))); const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
+        const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DEWR_SOURCE_IDS.has(source.sourceId) ? await retrieve(source, { fetchImpl, now, ...retrievalOptions }) : (DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : (FEMA_SOURCE_IDS.has(source.sourceId) ? await retrieveFemaMitigationSnapshot({ source, fetchImpl, now, providerRequestSlot, signal }) : await (GOVUK_SOURCE_IDS.has(source.sourceId) ? retrieve({ ...source, url: buildGovUkSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions }) : retrieveCkanSearch({ source, query, rows, fetchImpl, now, options: retrievalOptions })))); const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
         if (DEWR_SOURCE_IDS.has(source.sourceId)) {
           if (!['text/html', 'text/plain'].includes(payload.format)) throw new Error('dewr-programme-response-not-html');
           const extractionDiagnostics = createExtractionDiagnostics();
@@ -1932,7 +2023,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
             missingFamilies: coverage.missingFamilies
           });
           consecutiveFailures = 0;
-          if (interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) break;
+          if (!exhaustQueryPlan && interim.length >= DISCOVERY_MIN_UNIQUE_CANDIDATES && (coverage.expectedFamilies.length === 0 || coverage.coverageRatio >= DISCOVERY_TARGET_FAMILY_COVERAGE)) break;
           continue;
         }
         if(payload.format!=='json')throw new Error('source-driven-response-not-json');
@@ -1941,7 +2032,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         const interim=deduplicateInterventionLeads(sourceCandidates),coverage=discoveryCoverage(problem,workspace,interim);
         attempts.push({query,queryLayer:plannedQuery.queryLayer || classifyDiscoveryQuery(query,problem,workspace),queryPhase:'initial-plan',status:leads.length?'candidates-found':'searched-empty',recordsConsidered:sourceRecordCount(source,payload.value),licenseRejectedRecords:licensed.rejections.length,extractedCandidates:extractedLeads.length,rejectedByRelevance,rejectedCandidateSamples,extractionDiagnostics,candidatesReturned:leads.length,provenance:snapshot.retrieval,pagesFetched:snapshot.pagesFetched||1,paginationComplete:snapshot.paginationComplete??true,failureReason:null,cumulativeUniqueCandidates:interim.length,expectedFamilies:coverage.expectedFamilies,observedFamilies:coverage.observedFamilies,missingFamilies:coverage.missingFamilies});
         consecutiveFailures = 0;
-        if(interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE))break;
+        if(!exhaustQueryPlan&&interim.length>=DISCOVERY_MIN_UNIQUE_CANDIDATES&&(coverage.expectedFamilies.length===0||coverage.coverageRatio>=DISCOVERY_TARGET_FAMILY_COVERAGE))break;
       }catch(error){
         if (signal?.aborted) throw signal.reason || new Error('source-discovery-aborted');
         const failure = classifyDiscoveryFailure(error);
@@ -1961,7 +2052,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   // second, explicitly family-targeted pass. This is the missing-option safeguard: family
   // expansion must not depend solely on the original query vocabulary. Keep it bounded and
   // source-backed; never synthesize candidates from taxonomy terms.
-  if (coverage.missingFamilies.length && selected.length) {
+  if (!disableAutomaticExpansions && coverage.missingFamilies.length && selected.length) {
     const targetedQueries = missingFamilySearchQueries(problem, workspace, candidates);
     const existingQueries = new Set(sourceSearches.flatMap(search => (search.attempts || []).map(attempt => attempt.query)));
     for (const source of selected) {
@@ -1971,7 +2062,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       for (const query of sourceTargetQueries) {
         existingQueries.add(query);
         try {
-          const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : await retrieve({ ...source, url: GOVUK_SOURCE_IDS.has(source.sourceId) ? buildGovUkSearchUrl(source, query, { rows }) : buildCkanSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions });
+          const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal); const snapshot = DATA_GOV_SOURCE_IDS.has(source.sourceId) ? await retrieveDataGovSearchPages({ source, query, rows, fetchImpl, now, providerRequestSlot, signal, requestTimeoutMs: retrievalOptions.requestTimeoutMs }) : (GOVUK_SOURCE_IDS.has(source.sourceId) ? await retrieve({ ...source, url: buildGovUkSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions }) : await retrieveCkanSearch({ source, query, rows, fetchImpl, now, options: retrievalOptions }));
            const payload = snapshot.payload || parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
@@ -2037,7 +2128,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
       if (coverage.missingFamilies.length === 0) break;
     }
   }
-  const allowLiteratureFallback = !Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId));
+  const allowLiteratureFallback = !disableAutomaticExpansions && (!Array.isArray(sources) || sources.some(source => ['core-works','openalex-works','openaire-graph','europe-pmc','crossref-works'].includes(source?.sourceId)));
   if (allowLiteratureFallback && (candidates.length < DISCOVERY_MIN_UNIQUE_CANDIDATES || sourceSearches.some(search => search.status === 'search-failed') || (coverage.expectedFamilies.length && coverage.coverageRatio < 0.5))) {
     const healthProblem = /\b(health|hospital|patient|medical|clinical|disease|mental health|healthcare|emergency department|waiting times|disability|opioid|maternal|public health)\b/i.test(String(problem || ''));
      const literatureSources = ['core-works','openaire-graph','openalex-works','crossref-works','europe-pmc','pubmed-eutils'].filter(sourceId => sourceId !== 'europe-pmc' && sourceId !== 'pubmed-eutils' || healthProblem).map(sourceId => SOURCE_REGISTRY.find(source => source.sourceId === sourceId)).filter(Boolean).filter(source => source.sourceId !== 'core-works' || Boolean(process.env.CORE_API_KEY && process.env.CORE_COMMERCIAL_USE_APPROVED === 'true')).filter(source => source.sourceId !== 'openaire-graph' || Boolean((process.env.OPENAIRE_CLIENT_ID && process.env.OPENAIRE_CLIENT_SECRET) || process.env.OPENAIRE_API_TOKEN)).filter(source => sourceMatchesJurisdiction(source, jurisdiction));
@@ -2184,7 +2275,7 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   // explicit missing-option detector: it searches for absent real-world classes
   // rather than treating family coverage as proof that the universe is complete.
   const classTargetedQueries = missingInterventionClassSearchQueries(problem, workspace, candidates);
-  if (classTargetedQueries.length && selected.length) {
+  if (!disableAutomaticExpansions && classTargetedQueries.length && selected.length) {
     const existingQueries = new Set(sourceSearches.flatMap(search => (search.attempts || []).map(attempt => attempt.query)));
     for (const source of selected) {
       const sourceSearch = sourceSearches.find(search => search.sourceId === source.sourceId);
@@ -2196,10 +2287,10 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
         if (sourceSearch.terminalFailure) break;
         existingQueries.add(query);
         try {
-          const sourceUrl = GOVUK_SOURCE_IDS.has(source.sourceId)
-            ? buildGovUkSearchUrl(source, query, { rows })
-            : buildCkanSearchUrl(source, query, { rows });
-          const snapshot = await retrieve({...source, url: sourceUrl}, {fetchImpl, now, ...(providerRequestSlot ? { providerRequestSlot } : {}), ...(signal ? { signal } : {})});
+          const retrievalOptions = sourceRequestOptions(source, providerRequestSlot, signal);
+          const snapshot = GOVUK_SOURCE_IDS.has(source.sourceId)
+            ? await retrieve({ ...source, url: buildGovUkSearchUrl(source, query, { rows }) }, { fetchImpl, now, ...retrievalOptions })
+            : await retrieveCkanSearch({ source, query, rows, fetchImpl, now, options: retrievalOptions });
           const payload = parsePayload(snapshot.bytes, snapshot.retrieval.contentType);
           if (payload.format !== 'json') throw new Error('source-driven-response-not-json');
           if (payload.value?.error) throw new Error('source-driven-upstream-error');
@@ -2271,4 +2362,4 @@ async function discoverSourceDrivenInterventions({problem,jurisdiction=null,work
   universe.stoppingReason=sourceSearches.length===0?'no-source-searches':sourceSearches.every(s=>s.status==='search-failed')?'all-sources-failed':candidates.length===0?'no-intervention-candidates':coverage.missingFamilies.length?'candidate-universe-incomplete':'candidate-universe-discovered';
   return {schemaVersion:'vidik.source-driven-intervention-discovery.v9',problem,workspace,sourcesSelected:selected.map(s=>s.sourceId),discoveryQueries:queries,sourceApplicability:applicability,sourceSearches,rawCandidateCount:rawCandidates.length,candidates,interventionUniverse:universe,discoveryHash:sha256({problem,workspace,sourceApplicability:applicability,discoveryQueries:queries,sourceSearches:sourceSearches.map(search=>({...search,attempts:(search.attempts||[]).map(attempt=>({...attempt,provenance:attempt.provenance&&typeof attempt.provenance==='object'?Object.fromEntries(Object.entries(attempt.provenance).filter(([key])=>!['providerQueueWaitMs','providerRequestDurationMs'].includes(key))):attempt.provenance}))})),candidates:candidates.map(candidate=>({id:candidate.id,name:candidate.name,canonicalName:candidate.canonicalName,interventionFamily:candidate.interventionFamily,discovery:candidate.discovery}))}),recommendationEligible:false};
 }
-module.exports = { businessProblemProfile, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };
+module.exports = { businessProblemProfile, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, retrieveDataGovSearchPages, DATA_GOV_MAX_PAGES_PER_QUERY, classifyDiscoveryFailure, MAX_CONSECUTIVE_RETRYABLE_SOURCE_FAILURES, FEMA_SOURCE_IDS, DATA_GOV_SOURCE_IDS, buildDataGovSearchUrl, extractDataGovInterventionLeads, buildFemaMitigationSearchUrl, retrieveFemaMitigationSnapshot, extractFemaMitigationInterventionLeads, buildMechanismSearchQueries, buildDiscoveryQueryPlan, LEGACY_INTERVENTION_CLASSES, NON_INTERVENTION_ARTIFACT_PATTERNS, legacyClassTerms, interventionClassCoverage, missingInterventionClassSearchQueries, DISCOVERY_MAX_QUERIES_PER_SOURCE, DISCOVERY_MIN_UNIQUE_CANDIDATES, DISCOVERY_TARGET_FAMILY_COVERAGE, CKAN_SOURCE_IDS, DISCOVERY_SYNONYM_GROUPS, DISCOVERY_RECALL_PACKS, discoveryRecallTerms, expandDiscoveryVocabulary, GOVUK_SOURCE_IDS, DEWR_SOURCE_IDS, extractDeWRApprenticeshipLeads, WORKSPACE_TAXONOMIES, inferWorkspaceDomains, taxonomyTerms, isActionableInterventionTitle, expectedInterventionFamilies, discoveryCoverage, interventionMatchesProblem, INTERVENTION_FAMILIES, buildCkanSearchUrl, retrieveCkanSearch, buildGovUkSearchUrl, buildDiscoveryQueries, buildLiteratureFallbackQueries, normalizeInterventionName, inferInterventionFamily, classifyCkanRecord, extractCkanInterventionLeads, extractGovUkInterventionLeads, canonicalSource, sourceMatchesJurisdiction, selectInterventionSources, buildApplicabilityAudit, deduplicateInterventionLeads, buildInterventionUniverseAssessment, buildCoreInterventionSearchUrl, normalizeCoreLiteraturePayload, extractCoreInterventionLeads, buildPubMedInterventionSearchUrl, buildPubMedFetchUrl, normalizePubMedXml, extractPubMedInterventionLeads, buildSemanticScholarInterventionSearchUrl, normalizeSemanticScholarLiteraturePayload, extractSemanticScholarInterventionLeads, buildOpenAlexInterventionSearchUrl, buildOpenAireInterventionSearchUrl, buildEuropePmcInterventionSearchUrl, normalizeOpenAireLiteraturePayload, normalizeEuropePmcLiteraturePayload, extractOpenAireInterventionLeads, extractEuropePmcInterventionLeads, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, shouldRunCrossrefInterventionFallback, buildCrossrefInterventionFallbackQueries, discoverSourceDrivenInterventions };

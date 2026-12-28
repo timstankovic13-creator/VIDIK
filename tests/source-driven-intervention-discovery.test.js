@@ -4,7 +4,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS } = require('../js/source-driven-intervention-discovery');
+const { taxonomyTerms, expandDiscoveryVocabulary, buildDiscoveryQueryPlan, buildCkanSearchUrl, buildGovUkSearchUrl, extractCkanInterventionLeads, extractGovUkInterventionLeads, extractDeWRApprenticeshipLeads, buildOpenAlexInterventionSearchUrl, extractOpenAlexInterventionLeads, extractCrossrefInterventionLeads, interventionMatchesProblem, expectedInterventionFamilies, inferWorkspaceDomains, discoverSourceDrivenInterventions: discoverSourceDrivenInterventionsRaw, isActionableInterventionTitle, sourceRequestOptions, SOURCE_REQUEST_TIMEOUT_MS, classifyDiscoveryFailure } = require('../js/source-driven-intervention-discovery');
 const discoverSourceDrivenInterventions = options => discoverSourceDrivenInterventionsRaw({
   providerRequestSlot: async () => () => {},
   ...options
@@ -263,6 +263,30 @@ test('flood relevance excludes heat and smoke interventions while retaining conc
   }
 });
 
+test('municipal drinking-water relevance excludes industrial, wastewater, and catalogue noise', () => {
+  const problem = 'improve municipal drinking water quality';
+  const decoys = [
+    'Intake water treatment in mineral extraction industries',
+    'Municipal wastewater treatment',
+    'Guidelines for Canadian drinking water quality: Malathion',
+    'Drinking Water Surveillance Program',
+    'Water discharge in manufacturing industries',
+    'Small, Rural and Northern Municipal Infrastructure Fund'
+  ];
+  for (const name of decoys) {
+    assert.equal(interventionMatchesProblem(problem, { name, discoveryText: name }, 'municipal'), false, name + ' is not a direct drinking-water quality intervention');
+  }
+  const valid = [
+    'Municipal drinking water treatment plant upgrade',
+    'Potable water filtration and disinfection treatment program',
+    'Lead service line replacement in drinking water systems',
+    'Drinking water contaminant removal treatment system'
+  ];
+  for (const name of valid) {
+    assert.equal(interventionMatchesProblem(problem, { name, discoveryText: name }, 'municipal'), true, name + ' should remain a relevant intervention lead');
+  }
+});
+
 test('customer accessibility relevance does not promote a broad accessibility action plan as a customer intervention', () => {
   const candidate = {
     name: 'Veterans Affairs Canada Accessibility Action Plan 2022-2025',
@@ -320,6 +344,13 @@ test('terminal source failures trip a circuit breaker instead of repeating the s
   assert.equal(search.attempts[0].failureClass, 'upstream-4xx');
   assert.equal(search.attempts[0].terminal, true);
   assert.equal(search.status, 'search-failed');
+});
+
+test('provider cooldown diagnostics preserve gateway failures instead of relabelling them as rate limits', () => {
+  const gateway = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 502 });
+  assert.deepEqual(gateway, { class: 'upstream-5xx', stage: 'provider-cooldown', terminal: true });
+  const rateLimit = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 429 });
+  assert.deepEqual(rateLimit, { class: 'rate-limited', stage: 'provider-cooldown', terminal: true });
 });
 
 test('source-aware routing skips expansion for a source with sustained non-productive failures', async () => {
