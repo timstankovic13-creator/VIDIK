@@ -27,7 +27,7 @@ function verifyClaims({ claims = [], evidenceAtoms = [] } = {}) {
     });
     const provenanceComplete = matched.length > 0 && matched.every(atom => Boolean(atom.sourceId && atom.passage && (atom.provenance?.locator || atom.provenance?.url)));
     const verified = claim.independentVerification === true && provenanceComplete && distinctSources.size >= 2 && missing.length === 0;
-    const hasMeasuredEffects = has('outcome') && (has('effectEstimate') || has('effectSize')) && (has('design') || has('studyDesign'));
+    const hasMeasuredEffects = matched.some(atom => atom.evidenceTier !== 'discovery-lead') && has('outcome') && (has('effectEstimate') || has('effectSize')) && (has('design') || has('studyDesign'));
     const evidenceStatus = verified ? 'verified' : (hasMeasuredEffects && provenanceComplete ? 'supported' : 'potential');
     const sourceJurisdictions = Array.isArray(claim.sourceJurisdictions) ? claim.sourceJurisdictions : [];
     const targetJurisdiction = claim.targetJurisdiction || null;
