@@ -54,23 +54,49 @@ function normalizeInterventionName(value) { return normalizeText(value).toLowerC
 function buildGovUkSearchUrl(source, query, { rows = 10 } = {}) { if (!source?.url || !GOVUK_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-govuk-intervention-source'); if (!String(query || '').trim()) throw new Error('source-driven-query-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(query).trim()); url.searchParams.set('count', String(rows)); url.searchParams.set('fields', 'title,description,link,format'); return url.toString(); }
 function buildCkanSearchUrl(source, problem, { rows = 25 } = {}) { if (!source?.url || !CKAN_SOURCE_IDS.has(source.sourceId)) throw new Error('unsupported-ckan-intervention-source'); if (!String(problem || '').trim()) throw new Error('source-driven-problem-required'); if (!Number.isInteger(rows) || rows < 1 || rows > 100) throw new Error('source-driven-page-size-invalid'); const url = new URL(source.url); url.searchParams.set('q', String(problem).trim()); url.searchParams.set('rows', String(rows)); return url.toString(); }
 
+function buildOntarioFallbackQueries(query) {
+  const stopWords = new Set(['a','an','and','are','for','from','how','improve','increase','decrease','reduce','prevent','address','mitigate','the','to','we','with','municipal','city','cities']);
+  const terms = [...new Set(normalizeText(query).toLowerCase().split(/[^a-z0-9]+/)
+    .filter(term => term.length > 2 && !stopWords.has(term)))].slice(0, 5);
+  const compact = terms.join(' ');
+  return compact && compact !== normalizeText(query).toLowerCase() ? [compact] : [];
+}
+
 async function retrieveCkanSearch({ source, query, rows = 25, fetchImpl, now, options = {} } = {}) {
   const primaryUrl = buildCkanSearchUrl(source, query, { rows });
   try { return await retrieve({ ...source, url: primaryUrl }, { fetchImpl, now, ...options }); }
-  catch (error) {
-    if (source?.sourceId !== 'ca-ontario-program-discovery' || ![409, 502, 503, 504].includes(Number(error?.status))) throw error;
+  catch (primaryError) {
+    if (source?.sourceId !== 'ca-ontario-program-discovery' || ![409, 502, 503, 504].includes(Number(primaryError?.status))) throw primaryError;
     const fallbackUrl = primaryUrl.replace('/en/api/3/action/', '/api/3/action/');
-    if (fallbackUrl === primaryUrl) throw error;
+    if (fallbackUrl === primaryUrl) throw primaryError;
+    const attempts = [{ route: 'localized-api', status: Number(primaryError?.status) || null, queryStrategy: 'original' }];
     try {
       const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...options });
-      snapshot.retrieval = { ...snapshot.retrieval, endpointFallback: { from: 'localized-api', to: 'root-api', primaryStatus: Number(error.status) } };
+      snapshot.retrieval = { ...snapshot.retrieval, endpointFallback: { from: 'localized-api', to: 'root-api', primaryStatus: Number(primaryError.status), queryStrategy: 'original' }, endpointAttempts: attempts };
       return snapshot;
-    } catch (fallbackError) {
-      fallbackError.ontarioEndpointAttempts = [
-        { route: 'localized-api', status: Number(error?.status) || null },
-        { route: 'root-api', status: Number(fallbackError?.status) || null }
-      ];
-      throw fallbackError;
+    } catch (rootError) {
+      attempts.push({ route: 'root-api', status: Number(rootError?.status) || null, queryStrategy: 'original' });
+      // CKAN/SOLR can reject a long or noisy query with HTTP 409. Only then try
+      // one deterministic compact query; do not retry arbitrary 4xx responses.
+      if (Number(rootError?.status) === 409) {
+        for (const compactQuery of buildOntarioFallbackQueries(query)) {
+          const compactUrl = buildCkanSearchUrl(source, compactQuery, { rows }).replace('/en/api/3/action/', '/api/3/action/');
+          try {
+            const snapshot = await retrieve({ ...source, url: compactUrl }, { fetchImpl, now, ...options });
+            snapshot.retrieval = {
+              ...snapshot.retrieval,
+              endpointFallback: { from: 'localized-api', to: 'root-api', primaryStatus: Number(primaryError.status), queryStrategy: 'compact-query' },
+              endpointAttempts: [...attempts, { route: 'root-api', status: Number(snapshot.retrieval.status), queryStrategy: 'compact-query' }]
+            };
+            return snapshot;
+          } catch (compactError) {
+            attempts.push({ route: 'root-api', status: Number(compactError?.status) || null, queryStrategy: 'compact-query' });
+            rootError = compactError;
+          }
+        }
+      }
+      rootError.ontarioEndpointAttempts = attempts;
+      throw rootError;
     }
   }
 }
