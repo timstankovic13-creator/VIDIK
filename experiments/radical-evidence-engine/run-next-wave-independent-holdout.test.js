@@ -31,6 +31,19 @@ test('positive control requires its known relevant baseline anchor, not just any
   });
   assert.equal(result.passed, false);
   assert.equal(result.reason, 'expected-baseline-anchor-not-found');
+  const summary = summarizeHoldout([{
+    caseType: 'positive-control', problem: 'known control',
+    expectedBaselineCandidateNames: ['Expected program lead'],
+    baselineCandidateCount: 2, maxQueriesPerSourcePerArm: 2,
+    combinedIncrementalUniqueCandidates: 0, duplicateAppearances: 0,
+    citationChainSeedCount: 0, citationChainReferenceCount: 0,
+    citationChainFailedRequests: 0,
+    arms: [{ id: 'baseline', status: 'completed-with-candidates',
+      candidateNames: ['Unrelated catalogue record'], plannedQueryCount: 1,
+      executedQueries: 1, failedRequests: 0 }]
+  }]);
+  assert.equal(summary.positiveControlPassed, false);
+  assert.equal(summary.positiveControlResults[0].reason, 'expected-baseline-anchor-not-found');
 });
 
 test('independent holdout yield excludes the positive control case', () => {
