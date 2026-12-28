@@ -76,6 +76,27 @@ async function retrieveCkanSearch({ source, query, rows = 25, fetchImpl, now, op
       return snapshot;
     } catch (rootError) {
       attempts.push({ route: 'root-api', status: Number(rootError?.status) || null, queryStrategy: 'original' });
+      // A 502/503/504 is a transient gateway failure, not an empty search.
+      // Retry the root endpoint once, respecting the provider's Retry-After hint.
+      if ([502, 503, 504].includes(Number(rootError?.status))) {
+        const retryDelayMs = Math.min(30000, Math.max(1000, Number(rootError?.retryAfterMs) || 5000));
+        const sleep = typeof options.sleep === 'function'
+          ? options.sleep
+          : ms => new Promise(resolve => setTimeout(resolve, ms));
+        await sleep(retryDelayMs);
+        try {
+          const snapshot = await retrieve({ ...source, url: fallbackUrl }, { fetchImpl, now, ...options });
+          snapshot.retrieval = {
+            ...snapshot.retrieval,
+            endpointFallback: { from: 'localized-api', to: 'root-api', primaryStatus: Number(primaryError.status), queryStrategy: 'gateway-retry' },
+            endpointAttempts: [...attempts, { route: 'root-api-retry', status: Number(snapshot.retrieval.status), queryStrategy: 'original', retryDelayMs }]
+          };
+          return snapshot;
+        } catch (retryError) {
+          attempts.push({ route: 'root-api-retry', status: Number(retryError?.status) || null, queryStrategy: 'original', retryDelayMs });
+          rootError = retryError;
+        }
+      }
       // CKAN/SOLR can reject a long or noisy query with HTTP 409. Only then try
       // one deterministic compact query; do not retry arbitrary 4xx responses.
       if (Number(rootError?.status) === 409) {
