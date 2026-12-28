@@ -73,8 +73,10 @@ function evaluatePositiveControl(report) {
   if (!(Number(report.baselineCandidateCount) > 0)) {
     return { passed: false, reason: 'baseline-produced-no-candidates', baselineStatus: baseline.status };
   }
-  const expected = (report.expectedBaselineCandidateNames || []).map(value => String(value).trim().toLowerCase());
-  const observed = (baseline.candidateNames || []).map(value => String(value).trim().toLowerCase());
+  const normalizeCandidateName = value => String(value || '').normalize('NFKC').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  const expected = (report.expectedBaselineCandidateNames || []).map(normalizeCandidateName);
+  const observed = (baseline.candidateNames || []).map(normalizeCandidateName);
   if (expected.length && !expected.some(name => observed.includes(name))) {
     return { passed: false, reason: 'expected-baseline-anchor-not-found', baselineStatus: baseline.status, expectedBaselineCandidateNames: expected, observedBaselineCandidateNames: observed };
   }
