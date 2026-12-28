@@ -82,6 +82,35 @@ test('Ontario CKAN gateway failure can still use the root API fallback route', a
   assert.equal(snapshot.retrieval.endpointFallback.primaryStatus, 502);
 });
 
+test('Ontario CKAN compacts a SOLR-conflicting query once after localized and root routes return 409', async () => {
+  const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
+  const requested = [];
+  const fetchImpl = async url => {
+    const parsed = new URL(String(url));
+    requested.push({ path: parsed.pathname, query: parsed.searchParams.get('q') });
+    if (requested.length < 3) return {
+      ok: false, status: 409,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      text: async () => JSON.stringify({ error: { message: 'SOLR returned an error running query' } })
+    };
+    return {
+      ok: true, status: 200,
+      headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null },
+      arrayBuffer: async () => Buffer.from(JSON.stringify({ success: true, result: { results: [{ id: 'water-treatment', title: 'Municipal drinking water treatment' }] } }))
+    };
+  };
+  const snapshot = await retrieveCkanSearch({
+    source, query: 'improve municipal drinking water quality', fetchImpl,
+    options: { providerRequestSlot: async () => () => {} }
+  });
+  assert.equal(requested.length, 3);
+  assert.match(requested[0].path, /\/en\/api\/3\/action\/package_search/);
+  assert.match(requested[1].path, /\/api\/3\/action\/package_search/);
+  assert.equal(requested[2].query, 'drinking water quality');
+  assert.equal(snapshot.retrieval.endpointFallback.queryStrategy, 'compact-query');
+  assert.equal(snapshot.retrieval.endpointAttempts.length, 3);
+});
+
 test('Ontario CKAN does not retry permanent client errors on an alternate route', async () => {
   const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
   let requests = 0;
