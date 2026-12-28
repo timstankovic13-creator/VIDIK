@@ -22,6 +22,17 @@ test('positive control fails closed when provider prevented baseline execution',
   assert.equal(result.reason, 'baseline-provider-unavailable');
 });
 
+test('positive control requires its known relevant baseline anchor, not just any catalogue record', () => {
+  const result = evaluatePositiveControl({
+    caseType: 'positive-control',
+    baselineCandidateCount: 2,
+    expectedBaselineCandidateNames: ['Family Violence Prevention Investment: Currently funded projects'],
+    arms: [{ id: 'baseline', status: 'completed-with-candidates', candidateNames: ['Generic family services directory', 'Family violence statistics'] }]
+  });
+  assert.equal(result.passed, false);
+  assert.equal(result.reason, 'expected-baseline-anchor-not-found');
+});
+
 test('independent holdout yield excludes the positive control case', () => {
   const arm = (id, count) => ({
     id, plannedQueryCount: 1, executedQueries: 1, failedRequests: 0,
