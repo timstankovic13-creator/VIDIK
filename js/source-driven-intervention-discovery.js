@@ -29,8 +29,13 @@ function classifyDiscoveryFailure(error) {
   const message = String(error?.message || error || 'source-driven-search-failed');
   if (message === 'provider-cooldown-active') {
     const status = Number(error?.status);
-    const failureClass = status === 429 ? 'rate-limited' : (status >= 500 && status <= 599 ? 'upstream-5xx' : 'provider-cooldown');
-    return { class: failureClass, stage: 'provider-cooldown', terminal: true };
+    const triggeringFailureClass = status === 429 ? 'rate-limited' : (status >= 500 && status <= 599 ? 'upstream-5xx' : null);
+    return {
+      class: 'provider-cooldown', stage: 'provider-cooldown', terminal: true,
+      ...(Number.isInteger(status) && status >= 400 && status <= 599
+        ? { triggeringStatus: status, triggeringFailureClass: triggeringFailureClass || 'upstream-4xx' }
+        : {})
+    };
   }
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
