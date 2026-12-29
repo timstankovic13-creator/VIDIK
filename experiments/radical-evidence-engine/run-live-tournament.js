@@ -19,7 +19,7 @@ async function main() {
   for (const scenario of CASES) {
     const report = await runRetrievalTournament({
       ...scenario, jurisdiction: 'CA', workspace: 'municipal',
-      sources, fetchImpl: globalThis.fetch, queriesPerSource: 2
+      sources, fetchImpl: globalThis.fetch, queriesPerSource: 1
     });
     reports.push(report);
     console.log('LIVE_RETRIEVAL_TOURNAMENT_CASE ' + JSON.stringify({
