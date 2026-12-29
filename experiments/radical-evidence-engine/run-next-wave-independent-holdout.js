@@ -150,6 +150,10 @@ function armSummary(arm, baselineNames) {
     plannedQueries: arm.plannedQueries || [],
     plannedQueryCount: arm.plannedQueryCount, executedQueries: arm.executedQueryCount,
     sourceDiagnostics: arm.sourceDiagnostics || [],
+    candidateRecordTypeCounts: arm.candidateRecordTypeCounts || {},
+    seedCount: arm.seedCount || 0,
+    seedSearchStatus: arm.seedSearchStatus || null,
+    seedSearchResultCount: arm.seedSearchResultCount || 0,
     transportDiagnostics: (arm.transportDiagnostics || []).slice(0, 8).map(item => ({
       origin: item.origin, pathname: item.pathname, status: item.status,
       contentType: item.contentType, retryAfter: item.retryAfter, requestId: item.requestId,
