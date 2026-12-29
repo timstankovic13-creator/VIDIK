@@ -146,9 +146,9 @@ function groupAgreementVersions(records = []) {
   const groups = new Map();
   for (const raw of records) {
     const item = raw?.recordType === 'government-transfer-payment-award' ? raw : normalizeGrantRecord(raw);
-    const key = item.departmentId && item.agreementNumber
-      ? item.departmentId + ':' + item.agreementNumber
-      : 'unresolved:' + (item.id || String(groups.size));
+    const key = item.agreementNumber
+      ? (item.departmentId ? item.departmentId + ':' + item.agreementNumber : 'unknown-owner:' + item.agreementNumber)
+      : 'record:' + (item.id || String(groups.size));
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }
