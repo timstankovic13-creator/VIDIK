@@ -107,7 +107,7 @@ async function main() {
   const summary = { ...summarizeHoldout(reports),
     holdoutSet: 'fresh-2026-12-28',
     maxQueriesPerSourcePerArm: Math.max(...reports.map(report => report.maxQueriesPerSourcePerArm)),
-    sourcePacingInterpretation: 'One planned query per source per arm to test the full fresh case set without increasing provider pressure.'
+    sourcePacingInterpretation: 'One planned query per source per arm for independent cases; the positive control retains two baseline queries. This bounds Ontario request pressure while testing the fresh set.'
   };
   persistCheckpoint(reports, true, summary);
   console.log('FRESH_HOLDOUT_SUMMARY ' + JSON.stringify(summary));
