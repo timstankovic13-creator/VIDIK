@@ -350,7 +350,7 @@ test('provider cooldown diagnostics preserve gateway failures instead of relabel
   const gateway = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 502 });
   assert.deepEqual(gateway, { class: 'provider-cooldown', stage: 'provider-cooldown', terminal: true, triggeringStatus: 502, triggeringFailureClass: 'upstream-5xx' });
   const rateLimit = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 429 });
-  assert.deepEqual(rateLimit, { class: 'rate-limited', stage: 'provider-cooldown', terminal: true });
+  assert.deepEqual(rateLimit, { class: 'provider-cooldown', stage: 'provider-cooldown', terminal: true, triggeringStatus: 429, triggeringFailureClass: 'rate-limited' });
 });
 
 test('source-aware routing skips expansion for a source with sustained non-productive failures', async () => {
