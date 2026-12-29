@@ -207,6 +207,11 @@ jobs:
         run: node --test experiments/radical-evidence-engine/candidate-quality.test.js
       - name: Federal grants funding-context and evidence-boundary regression
         run: node --test experiments/grants-transfer-payment/normalize.test.js
+      - name: Federal grants DataStore query contract regression
+        run: node --test experiments/grants-transfer-payment/search.test.js
+      - name: Live federal grants DataStore smoke probe
+        timeout-minutes: 1
+        run: node experiments/grants-transfer-payment/probe-live.js
       - name: Fresh independent holdout isolation regression
         run: node --test experiments/radical-evidence-engine/run-fresh-independent-holdout.test.js
       - name: Next-wave per-stream outcome regression
