@@ -1,0 +1,55 @@
+'use strict';
+
+const { SOURCE, normalizeGrantRecord } = require('./normalize');
+const RESOURCE_ID = '1d15a62f-5656-49ad-8c88-f40ce689d831';
+const FIELDS = Object.freeze([
+  'ref_number','agreement_number','recipient_legal_name','recipient_operating_name',
+  'recipient_type','owner_org_title','agreement_title_en','prog_name_en','prog_purpose_en',
+  'agreement_value','foreign_currency_type','foreign_currency_value','agreement_type',
+  'agreement_start_date','agreement_end_date','recipient_province','recipient_city',
+  'recipient_country','coverage','description_en','expected_results_en'
+]);
+
+function buildDataStoreSearchUrl({ query, limit = 25, offset = 0 } = {}) {
+  const text = String(query || '').trim();
+  if (text.length < 2) throw new Error('grant-search-query-too-short');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('grant-search-limit-out-of-range');
+  if (!Number.isInteger(offset) || offset < 0 || offset > 1000000) throw new Error('grant-search-offset-out-of-range');
+  const url = new URL('https://open.canada.ca/data/en/api/3/action/datastore_search');
+  url.searchParams.set('resource_id', RESOURCE_ID);
+  url.searchParams.set('q', text);
+  url.searchParams.set('limit', String(limit));
+  url.searchParams.set('offset', String(offset));
+  url.searchParams.set('include_total', 'false');
+  url.searchParams.set('fields', FIELDS.join(','));
+  return url.toString();
+}
+
+async function fetchGrantRecords({ query, limit = 25, offset = 0, fetchImpl = globalThis.fetch } = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('grant-fetch-implementation-required');
+  const url = buildDataStoreSearchUrl({ query, limit, offset });
+  const response = await fetchImpl(url, { headers: { accept: 'application/json' } });
+  if (!response?.ok) throw new Error('grant-datastore-http:' + Number(response?.status || 0));
+  let payload;
+  try { payload = await response.json(); }
+  catch (_) { throw new Error('grant-datastore-invalid-json'); }
+  if (payload?.success !== true || !Array.isArray(payload?.result?.records)) {
+    throw new Error('grant-datastore-resource-not-queryable');
+  }
+  const records = payload.result.records.map(normalizeGrantRecord);
+  return {
+    source: SOURCE.id,
+    query,
+    requestedLimit: limit,
+    offset,
+    returned: records.length,
+    records,
+    evidenceBoundary: {
+      allRecordsRemainDiscoveryLeads: records.every(item => item.evidenceTier === 'discovery-lead' && item.evidenceStatus === 'potential'),
+      verifiedClaims: 0,
+      recommendationsEligible: false
+    }
+  };
+}
+
+module.exports = { RESOURCE_ID, FIELDS, buildDataStoreSearchUrl, fetchGrantRecords };
