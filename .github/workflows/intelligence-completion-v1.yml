@@ -190,6 +190,8 @@ jobs:
         run: node --test experiments/radical-evidence-engine/run-next-wave-independent-holdout.test.js
       - name: Evidence-tier promotion boundary regression
         run: node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
+      - name: Candidate record-quality classification regression
+        run: node --test experiments/radical-evidence-engine/candidate-quality.test.js
       - name: Next-wave per-stream outcome regression
         run: node --test experiments/radical-evidence-engine/next-wave-runner.test.js
 
