@@ -49,6 +49,7 @@ jobs:
           node --test tests/source-driven-australian-catalogues.test.js
           node --test tests/evidence-acquisition-orchestrator.test.js
       - name: Intervention universe hardening
+        timeout-minutes: 10
         run: node --test tests/intelligence-completion-intervention-universe.test.js tests/intelligence-completion-arbitrary-problem.integration.test.js tests/intelligence-generalization-blind-tournament.test.js tests/outsider-adversarial-hardening-v2.test.js tests/source-driven-intervention-discovery.test.js
       - name: Intervention relevance scenario battery
         run: node --test tests/intervention-relevance-scenarios.test.js
