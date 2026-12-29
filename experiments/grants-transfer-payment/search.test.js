@@ -2,22 +2,24 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { RESOURCE_ID, FIELDS, buildDataStoreSearchUrl, fetchGrantRecords } = require('./search');
+const { RESOURCE_ID, FIELDS, SEARCH_FIELDS, buildDataStoreSearchUrl, fetchGrantRecords } = require('./search');
 
-test('builds a bounded DataStore query against the exact official grants resource', () => {
-  const url = new URL(buildDataStoreSearchUrl({ query: 'violence prevention', limit: 5, offset: 10 }));
+test('builds bounded field-specific DataStore queries against the exact official grants resource', () => {
+  const url = new URL(buildDataStoreSearchUrl({ query: 'violence prevention', field: 'agreement_title_en', limit: 5, offset: 10 }));
   assert.equal(url.origin, 'https://open.canada.ca');
   assert.equal(url.pathname, '/data/en/api/3/action/datastore_search');
   assert.equal(url.searchParams.get('resource_id'), RESOURCE_ID);
-  assert.equal(url.searchParams.get('q'), 'violence prevention');
+  assert.deepEqual(JSON.parse(url.searchParams.get('q')), { agreement_title_en: 'violence prevention' });
   assert.equal(url.searchParams.get('limit'), '5');
   assert.equal(url.searchParams.get('offset'), '10');
   assert.equal(url.searchParams.get('include_total'), 'false');
   assert.ok(FIELDS.includes('expected_results_en'));
   assert.ok(FIELDS.includes('agreement_value'));
+  assert.ok(SEARCH_FIELDS.includes('description_en'));
   assert.throws(() => buildDataStoreSearchUrl({ query: 'x' }), /grant-search-query-too-short/);
   assert.throws(() => buildDataStoreSearchUrl({ query: 'crime', limit: 1001 }), /grant-search-limit-out-of-range/);
   assert.throws(() => buildDataStoreSearchUrl({ query: 'crime', offset: -1 }), /grant-search-offset-out-of-range/);
+  assert.throws(() => buildDataStoreSearchUrl({ query: 'crime', field: 'unknown_column' }), /grant-search-field-not-allowlisted/);
 });
 
 test('fetches and normalizes only bounded rows while retaining potential-only evidence status', async () => {
@@ -40,8 +42,9 @@ test('fetches and normalizes only bounded rows while retaining potential-only ev
       })
     };
   };
-  const result = await fetchGrantRecords({ query: 'violence prevention', limit: 1, fetchImpl });
-  assert.equal(new URL(requestedUrl).searchParams.get('limit'), '1');
+  const result = await fetchGrantRecords({ query: 'violence prevention', field: 'agreement_title_en', limit: 1, fetchImpl });
+  assert.deepEqual(JSON.parse(new URL(requestedUrl).searchParams.get('q')), { agreement_title_en: 'violence prevention' });
+  assert.equal(result.searchField, 'agreement_title_en');
   assert.equal(result.returned, 1);
   assert.equal(result.records[0].amount.value, 100000);
   assert.equal(result.records[0].expectedOutcome.status, 'expected-not-measured');
