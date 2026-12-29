@@ -9,15 +9,22 @@ const FIELDS = Object.freeze([
   'agreement_start_date','agreement_end_date','recipient_province','recipient_city',
   'recipient_country','coverage','description_en','expected_results_en'
 ]);
+const SEARCH_FIELDS = Object.freeze([
+  'agreement_title_en','prog_name_en','prog_purpose_en','description_en',
+  'expected_results_en','recipient_legal_name','recipient_operating_name','owner_org_title'
+]);
 
-function buildDataStoreSearchUrl({ query, limit = 25, offset = 0 } = {}) {
+function buildDataStoreSearchUrl({ query, field = 'agreement_title_en', limit = 25, offset = 0 } = {}) {
   const text = String(query || '').trim();
   if (text.length < 2) throw new Error('grant-search-query-too-short');
+  if (!SEARCH_FIELDS.includes(field)) throw new Error('grant-search-field-not-allowlisted');
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('grant-search-limit-out-of-range');
   if (!Number.isInteger(offset) || offset < 0 || offset > 1000000) throw new Error('grant-search-offset-out-of-range');
   const url = new URL('https://open.canada.ca/data/en/api/3/action/datastore_search');
   url.searchParams.set('resource_id', RESOURCE_ID);
-  url.searchParams.set('q', text);
+  // The portal rejects all-column full-text q searches on this >100k-row table.
+  // CKAN's field-specific q form is used to keep each acquisition arm targeted.
+  url.searchParams.set('q', JSON.stringify({ [field]: text }));
   url.searchParams.set('limit', String(limit));
   url.searchParams.set('offset', String(offset));
   url.searchParams.set('include_total', 'false');
@@ -25,9 +32,9 @@ function buildDataStoreSearchUrl({ query, limit = 25, offset = 0 } = {}) {
   return url.toString();
 }
 
-async function fetchGrantRecords({ query, limit = 25, offset = 0, fetchImpl = globalThis.fetch } = {}) {
+async function fetchGrantRecords({ query, field = 'agreement_title_en', limit = 25, offset = 0, fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('grant-fetch-implementation-required');
-  const url = buildDataStoreSearchUrl({ query, limit, offset });
+  const url = buildDataStoreSearchUrl({ query, field, limit, offset });
   const response = await fetchImpl(url, { headers: { accept: 'application/json' } });
   if (!response?.ok) {
     let detail = '';
@@ -54,6 +61,7 @@ async function fetchGrantRecords({ query, limit = 25, offset = 0, fetchImpl = gl
   return {
     source: SOURCE.id,
     query,
+    searchField: field,
     requestedLimit: limit,
     offset,
     returned: records.length,
@@ -66,4 +74,4 @@ async function fetchGrantRecords({ query, limit = 25, offset = 0, fetchImpl = gl
   };
 }
 
-module.exports = { RESOURCE_ID, FIELDS, buildDataStoreSearchUrl, fetchGrantRecords };
+module.exports = { RESOURCE_ID, FIELDS, SEARCH_FIELDS, buildDataStoreSearchUrl, fetchGrantRecords };
