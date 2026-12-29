@@ -27,7 +27,11 @@ function sourceRequestOptions(source, providerRequestSlot, signal) {
 }
 function classifyDiscoveryFailure(error) {
   const message = String(error?.message || error || 'source-driven-search-failed');
-  if (message === 'provider-cooldown-active') { return { class: 'provider-cooldown', stage: 'provider-cooldown', terminal: true }; }
+  if (message === 'provider-cooldown-active') {
+    const status = Number(error?.status);
+    const failureClass = status === 429 ? 'rate-limited' : (status >= 500 && status <= 599 ? 'upstream-5xx' : 'provider-cooldown');
+    return { class: failureClass, stage: 'provider-cooldown', terminal: true };
+  }
   const http = message.match(/^upstream-http:(\d{3})$/);
   if (http) {
     const status = Number(http[1]);
