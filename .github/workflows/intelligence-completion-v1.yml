@@ -209,8 +209,9 @@ jobs:
         run: node --test experiments/grants-transfer-payment/normalize.test.js
       - name: Federal grants DataStore query contract regression
         run: node --test experiments/grants-transfer-payment/search.test.js
-      - name: Live federal grants DataStore smoke probe
+      - name: Live federal grants DataStore smoke probe (experimental, non-blocking)
         timeout-minutes: 1
+        continue-on-error: true
         run: node experiments/grants-transfer-payment/probe-live.js
       - name: Fresh independent holdout isolation regression
         run: node --test experiments/radical-evidence-engine/run-fresh-independent-holdout.test.js
