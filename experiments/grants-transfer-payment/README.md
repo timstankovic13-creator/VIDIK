@@ -9,11 +9,11 @@ This isolated experiment tests whether Canada's federal transfer-payment disclos
 - Publisher: Treasury Board of Canada Secretariat
 - Licence: Open Government Licence - Canada
 - Update frequency: quarterly
-- Dataset record reports a 2.5 GB CSV resource; this experiment deliberately does not bulk-download it.
+- Dataset record reports a 2.5 GB CSV resource; this experiment deliberately does not bulk-download it.\n- The experimental adapter queries the published CKAN DataStore resource by UUID with a hard maximum of 1,000 rows per request, rather than downloading the full CSV. The live smoke probe verifies that the resource is actually queryable before any integration is considered.
 
 ## What it can contribute
 
-Award-level fields include recipient, administering department, program purpose, project/agreement title, agreement value in CAD, agreement dates, coverage, and project description. Those can support intervention discovery, delivery-partner mapping, implementation period, and funding context.
+Award-level fields include recipient legal/operating name and type, administering department, program purpose, project/agreement title, agreement value in CAD, foreign-currency amount where applicable, agreement dates, coverage, recipient location, project description, and expected results. Expected results are explicitly retained as intended—not measured—outcomes. Those fields can support intervention discovery, delivery-partner mapping, implementation period, and funding context.
 
 ## Non-negotiable evidence boundaries
 
