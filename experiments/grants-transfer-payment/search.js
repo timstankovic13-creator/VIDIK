@@ -36,7 +36,7 @@ async function fetchGrantRecords({ query, limit = 25, offset = 0, fetchImpl = gl
       if (body) {
         try {
           const parsed = JSON.parse(body);
-          detail = String(parsed.error || parsed.message || parsed.help || '');
+          const value = parsed.error || parsed.message || parsed.help || '';\n          detail = typeof value === 'string' ? value : JSON.stringify(value);
         } catch (_) { detail = body; }
       }
     } catch (_) {}
