@@ -85,6 +85,19 @@ jobs:
           path: artifacts/next-wave-independent-holdout.json
           if-no-files-found: warn
           retention-days: 30
+      - name: Fresh independent eight-problem holdout
+        timeout-minutes: 30
+        run: |
+          node --check experiments/radical-evidence-engine/run-fresh-independent-holdout.js
+          node experiments/radical-evidence-engine/run-fresh-independent-holdout.js
+      - name: Preserve fresh independent holdout
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-fresh-independent-holdout
+          path: artifacts/fresh-independent-holdout.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Combined-stream union and deduplication regression
         timeout-minutes: 2
         run: node --test experiments/radical-evidence-engine/combined-stream-evaluation.test.js
@@ -192,6 +205,8 @@ jobs:
         run: node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
       - name: Candidate record-quality classification regression
         run: node --test experiments/radical-evidence-engine/candidate-quality.test.js
+      - name: Fresh independent holdout isolation regression
+        run: node --test experiments/radical-evidence-engine/run-fresh-independent-holdout.test.js
       - name: Next-wave per-stream outcome regression
         run: node --test experiments/radical-evidence-engine/next-wave-runner.test.js
 
