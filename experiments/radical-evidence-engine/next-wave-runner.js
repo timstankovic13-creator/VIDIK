@@ -121,6 +121,7 @@ function meaningfulCitationTerms(problem, mechanisms = []) {
 
 function selectRelevantCrossrefSeeds(items = [], problem, mechanisms = [], maxSeeds = 2) {
   const terms = meaningfulCitationTerms(problem, mechanisms);
+  if (!terms.length) return [];
   const phraseTerms = mechanisms.map(value => String(value || '').toLowerCase().trim()).filter(value => value.length >= 5);
   const ranked = items.map(item => {
     const title = Array.isArray(item.title) ? item.title.join(' ') : String(item.title || '');
