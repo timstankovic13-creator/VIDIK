@@ -100,6 +100,7 @@ function summarizeHoldout(reports) {
       rateLimitedRequests: sum(rows, arm => arm.rateLimitedRequests),
       candidates: sum(rows, arm => arm.uniqueCandidates),
       incrementalCandidatesVsBaseline: sum(rows, arm => arm.incrementalUniqueCandidates),
+      candidateRecordTypeCounts: rows.reduce((counts, arm) => { for (const [type, count] of Object.entries(arm.candidateRecordTypeCounts || {})) counts[type] = (counts[type] || 0) + count; return counts; }, {}),
       actualHttpFailures: sum(rows, arm => arm.actualHttpFailures),
       actualConflictResponses: sum(rows, arm => arm.actualConflictResponses)
     };
@@ -128,6 +129,8 @@ function summarizeHoldout(reports) {
     armIds: streamIds,
     streamSummary,
     citationChainCasesWithSeeds: independent.filter(report => report.citationChainSeedCount > 0).length,
+    citationChainCasesWithAutomaticSeedSearch: independent.filter(report => report.arms.some(arm => arm.id === 'citation-chain' && arm.seedSearchStatus && arm.seedSearchStatus !== 'disabled')).length,
+    citationChainCasesWithRelevantSeeds: independent.filter(report => report.arms.some(arm => arm.id === 'citation-chain' && arm.seedCount > 0)).length,
     citationChainCasesWithReferences: independent.filter(report => report.citationChainReferenceCount > 0).length,
     citationChainSeedRequests: sum(independent, report => report.citationChainSeedCount),
     citationChainReferencesRetrieved: sum(independent, report => report.citationChainReferenceCount),
@@ -192,6 +195,8 @@ async function main() {
       citationChainStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.status || 'missing',
       citationChainSeedCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedCount || 0,
       citationChainReferenceCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.referenceCount || 0,
+      citationChainSeedSearchStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchStatus || null,
+      citationChainSeedSearchResultCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchResultCount || 0,
       citationChainFailedRequests: tournament.arms.find(arm => arm.id === 'citation-chain')?.failedRequests || 0
     };
     reports.push(report);
