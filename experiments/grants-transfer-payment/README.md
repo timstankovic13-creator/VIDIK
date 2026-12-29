@@ -1,0 +1,38 @@
+# Federal Grants & Contributions → Outcome Evidence Bridge (experimental)
+
+This isolated experiment tests whether Canada's federal transfer-payment disclosures can improve VIDIK's intervention and implementation universe and create better leads for independent outcome research.
+
+## Source and data contract
+
+- Dataset: [Proactive Disclosure - Grants and Contributions](https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013)
+- Search interface: https://search.open.canada.ca/grants/
+- Publisher: Treasury Board of Canada Secretariat
+- Licence: Open Government Licence - Canada
+- Update frequency: quarterly
+- Dataset record reports a 2.5 GB CSV resource; this experiment deliberately does not bulk-download it.
+
+## What it can contribute
+
+Award-level fields include recipient, administering department, program purpose, project/agreement title, agreement value in CAD, agreement dates, coverage, and project description. Those can support intervention discovery, delivery-partner mapping, implementation period, and funding context.
+
+## Non-negotiable evidence boundaries
+
+A transfer-payment record establishes that an award was reported. It does **not** by itself establish that:
+- the project was delivered as planned or completed;
+- the amount was fully spent or is a recurring operating cost;
+- a measured outcome changed;
+- the intervention caused an outcome change; or
+- the intervention is cost-effective.
+
+Every normalized award remains `discovery-lead` / `potential`, with recommendation eligibility false. Evaluation follow-up queries are separate leads and must be independently retrieved and verified.
+
+## Validation stages
+
+1. Offline schema/normalization contract tests.
+2. Verify the live search interface and bounded retrieval format.
+3. Compare grant-derived leads with existing discovery on a blinded holdout.
+4. Deduplicate by reference/agreement number, recipient, project title, and time period.
+5. Measure incremental intervention-family coverage, useful implementation fields, evaluation follow-up yield, false positives, request cost, and provider failure rate.
+6. Integrate only if the holdout shows net value without weakening relevance or evidence gates.
+
+This branch does not modify the production source registry, recommendation eligibility, main, or deployment configuration.
