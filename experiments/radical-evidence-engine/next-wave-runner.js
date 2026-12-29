@@ -10,6 +10,16 @@ function stableName(candidate) {
   return String(candidate.canonicalName || candidate.name || '').trim().toLowerCase();
 }
 
+
+function classifyArmOutcome(attempts = [], candidates = []) {
+  const failed = attempts.filter(item => item.status === 'search-failed').length;
+  if (!attempts.length) return 'planned-not-executed';
+  if (failed === attempts.length) return 'provider-failed';
+  if (failed > 0) return 'completed-with-provider-failures';
+  if (candidates.length) return 'completed-with-candidates';
+  return 'executed-empty';
+}
+
 function classifyResponseBody(body) {
   const text = String(body || '').toLowerCase();
   if (/conflict/.test(text)) return 'conflict';
@@ -151,9 +161,7 @@ async function runNextWaveDiscoveryTournament({
   const baselineCandidates = baselineDiscovery.candidates || [];
   arms.push({
     id: 'baseline',
-    status: baselineAttempts.length && baselineAttempts.every(item => item.status === 'search-failed')
-      ? 'provider-failed' : baselineCandidates.length ? 'completed-with-candidates'
-      : baselineAttempts.length ? 'executed-empty' : 'planned-not-executed',
+    status: classifyArmOutcome(baselineAttempts, baselineCandidates),
     plannedQueries: baselinePlan.map(item => item.query),
     plannedQueryCount: baselinePlan.length,
     executedQueryCount: baselineAttempts.length,
@@ -251,9 +259,7 @@ async function runNextWaveDiscoveryTournament({
     const failedRequests = attempts.filter(item => item.status === 'search-failed').length;
     arms.push({
       id: plan.id,
-      status: failedRequests === attempts.length && attempts.length ? 'provider-failed'
-        : candidates.length ? 'completed-with-candidates'
-        : attempts.length ? 'executed-empty' : 'planned-not-executed',
+      status: classifyArmOutcome(attempts, candidates),
       plannedQueries: plan.queries.map(item => item.query),
       plannedQueryCount: plan.queries.length,
       executedQueryCount: attempts.length,
@@ -295,4 +301,4 @@ async function runNextWaveDiscoveryTournament({
   };
 }
 
-module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch, classifyResponseBody, doiSeedsFromCandidates };
+module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch, classifyResponseBody, doiSeedsFromCandidates, classifyArmOutcome };

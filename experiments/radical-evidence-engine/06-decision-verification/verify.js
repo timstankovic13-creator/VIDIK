@@ -26,8 +26,16 @@ function verifyClaims({ claims = [], evidenceAtoms = [] } = {}) {
       return false;
     });
     const provenanceComplete = matched.length > 0 && matched.every(atom => Boolean(atom.sourceId && atom.passage && (atom.provenance?.locator || atom.provenance?.url)));
-    const verified = claim.independentVerification === true && provenanceComplete && distinctSources.size >= 2 && missing.length === 0;
-    const hasMeasuredEffects = has('outcome') && (has('effectEstimate') || has('effectSize')) && (has('design') || has('studyDesign'));
+    const hasEvidencePassage = matched.some(atom => atom.evidenceTier !== 'discovery-lead');
+    const verified = claim.independentVerification === true && hasEvidencePassage && provenanceComplete && distinctSources.size >= 2 && missing.length === 0;
+    const hasMeasuredEffects = matched.some(atom =>
+      atom.evidenceTier !== 'discovery-lead' &&
+      atom.outcome !== null && atom.outcome !== undefined && atom.outcome !== '' &&
+      (atom.effectEstimate !== null && atom.effectEstimate !== undefined && atom.effectEstimate !== '' ||
+        atom.effectSize !== null && atom.effectSize !== undefined && atom.effectSize !== '') &&
+      (atom.design !== null && atom.design !== undefined && atom.design !== '' ||
+        atom.studyDesign !== null && atom.studyDesign !== undefined && atom.studyDesign !== '')
+    );
     const evidenceStatus = verified ? 'verified' : (hasMeasuredEffects && provenanceComplete ? 'supported' : 'potential');
     const sourceJurisdictions = Array.isArray(claim.sourceJurisdictions) ? claim.sourceJurisdictions : [];
     const targetJurisdiction = claim.targetJurisdiction || null;

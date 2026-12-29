@@ -69,8 +69,10 @@ jobs:
         run: |
           node --test experiments/radical-evidence-engine/next-wave-discovery-streams.test.js
           node --test experiments/radical-evidence-engine/next-wave-runner.test.js
+          node --test experiments/radical-evidence-engine/run-next-wave-independent-holdout.test.js
+          node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
           node --check experiments/radical-evidence-engine/next-wave-runner.js
-      - name: Next-wave independent live holdout
+      - name: Next-wave independent live holdout (checkpoint after every completed case)
         timeout-minutes: 35
         run: |
           node --check experiments/radical-evidence-engine/run-next-wave-independent-holdout.js
@@ -97,8 +99,8 @@ jobs:
           path: artifacts/live-retrieval-tournament.json
           if-no-files-found: warn
           retention-days: 30
-      - name: Independent 12-problem acquisition holdout
-        timeout-minutes: 25
+      - name: Independent 12-problem acquisition holdout (checkpoint after every completed case)
+        timeout-minutes: 45
         run: node experiments/radical-evidence-engine/run-independent-holdout.js
       - name: Preserve independent acquisition holdout
         if: always()
@@ -173,6 +175,23 @@ jobs:
         run: node --test tests/source-registry-regression.test.js
       - name: Provider cooldown and retry classification regressions
         run: node --test tests/source-driven-evidence-discovery.test.js
+
+  targeted-discovery-quality-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Ontario acquisition fallback regression
+        run: node --test tests/source-registry-regression.test.js
+      - name: Independent holdout positive-control and accounting regression
+        run: node --test experiments/radical-evidence-engine/run-next-wave-independent-holdout.test.js
+      - name: Evidence-tier promotion boundary regression
+        run: node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
+      - name: Next-wave per-stream outcome regression
+        run: node --test experiments/radical-evidence-engine/next-wave-runner.test.js
 
   production-postgres-acceptance:
     name: Real PostgreSQL production acceptance

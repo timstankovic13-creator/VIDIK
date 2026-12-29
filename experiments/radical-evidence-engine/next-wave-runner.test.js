@@ -208,3 +208,17 @@ test('classifies provider response bodies without retaining their text', () => {
   assert.equal(classifyResponseBody('502 Bad Gateway'), 'upstream-gateway');
   assert.equal(classifyResponseBody(''), null);
 });
+
+
+test('does not label mixed successful and failed provider attempts as an empty successful search', () => {
+  const { classifyArmOutcome } = require('./next-wave-runner');
+  assert.equal(classifyArmOutcome([
+    { status: 'searched-empty' }, { status: 'search-failed' }
+  ], []), 'completed-with-provider-failures');
+  assert.equal(classifyArmOutcome([
+    { status: 'search-failed' }, { status: 'search-failed' }
+  ], []), 'provider-failed');
+  assert.equal(classifyArmOutcome([
+    { status: 'success' }, { status: 'search-failed' }
+  ], [{ name: 'A relevant intervention' }]), 'completed-with-provider-failures');
+});
