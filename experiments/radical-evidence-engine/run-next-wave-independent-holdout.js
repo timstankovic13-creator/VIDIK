@@ -133,6 +133,7 @@ function summarizeHoldout(reports) {
     citationChainCasesWithRelevantSeeds: independent.filter(report => report.arms.some(arm => arm.id === 'citation-chain' && arm.seedCount > 0)).length,
     citationChainCasesWithReferences: independent.filter(report => report.citationChainReferenceCount > 0).length,
     citationChainSeedRequests: sum(independent, report => report.citationChainSeedCount),
+    citationChainSeedSearchRequests: sum(independent, report => report.citationChainSeedSearchRequestCount),
     citationChainReferencesRetrieved: sum(independent, report => report.citationChainReferenceCount),
     citationChainFailedRequests: sum(independent, report => report.citationChainFailedRequests),
     independentlyVerifiedClaims: 0,
@@ -154,6 +155,8 @@ function armSummary(arm, baselineNames) {
     seedCount: arm.seedCount || 0,
     seedSearchStatus: arm.seedSearchStatus || null,
     seedSearchResultCount: arm.seedSearchResultCount || 0,
+    seedSearch: arm.seedSearch || null,
+    seedSearchFailure: arm.seedSearchFailure || null,
     transportDiagnostics: (arm.transportDiagnostics || []).slice(0, 8).map(item => ({
       origin: item.origin, pathname: item.pathname, status: item.status,
       contentType: item.contentType, retryAfter: item.retryAfter, requestId: item.requestId,
@@ -201,6 +204,7 @@ async function main() {
       citationChainReferenceCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.referenceCount || 0,
       citationChainSeedSearchStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchStatus || null,
       citationChainSeedSearchResultCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchResultCount || 0,
+      citationChainSeedSearchRequestCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearch?.requestCount || 0,
       citationChainFailedRequests: tournament.arms.find(arm => arm.id === 'citation-chain')?.failedRequests || 0
     };
     reports.push(report);
