@@ -4,29 +4,31 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   SOURCE, parseMoney, buildGrantSearchUrl, normalizeGrantRecord,
-  buildEvaluationFollowUpQueries, summarizeFundingRecords
+  groupAgreementVersions, buildEvaluationFollowUpQueries, summarizeFundingRecords
 } = require('./normalize');
 
 const sample = {
-  ref_number: '123-2025-2026-Q2-00001',
-  recipient_legal_name: 'Example Community Organization',
-  recipient_operating_name: 'Example Outreach',
-  recipient_type: 'N',
-  owner_org_title: 'Public Safety Canada',
-  agreement_title_en: 'Community violence prevention and youth outreach',
-  prog_name_en: 'Crime Prevention Action Fund',
-  prog_purpose_en: 'Support community-based prevention and early intervention.',
-  agreement_value: '1250000.00',
-  foreign_currency_type: 'USD',
-  foreign_currency_value: '900000.00',
-  agreement_type: 'Contribution',
-  agreement_start_date: '2025-04-01',
-  agreement_end_date: '2027-03-31',
+  ref_number: '199-2019-2020-Q4- CSGC16725277',
+  agreement_number: '16725277 #CSGC',
+  owner_org: 'casdo-ocena',
+  amendment_number: '0',
+  amendment_date: '0001-01-01T00:00:00',
+  recipient_legal_name: 'Carleton University',
+  recipient_operating_name: 'Carleton',
+  recipient_type: 'S',
+  owner_org_title: 'Accessibility Standards Canada',
+  agreement_title_en: 'Transition Into, Within, and Out of Federal Public Service',
+  prog_name_en: 'Advancing Accessibility Standards Research',
+  prog_purpose_en: 'Support accessibility research.',
+  agreement_value: '478593.0',
+  agreement_type: 'Grant',
+  agreement_start_date: '2020-03-24',
+  agreement_end_date: '2021-03-29',
   recipient_province: 'ON',
   recipient_city: 'Ottawa',
   recipient_country: 'CA',
-  expected_results_en: 'Improved community safety and youth engagement.',
-  description_en: 'Funding to expand outreach and violence prevention activities.'
+  expected_results_en: 'Research projects help build accessibility standards.',
+  description_en: 'The project funds research to identify accessibility barriers.'
 };
 
 test('official source contract points to the published dataset and schema', () => {
@@ -54,30 +56,28 @@ test('parses monetary values conservatively and rejects ambiguous values', () =>
   assert.equal(parseMoney('1,2,3'), null);
 });
 
-test('maps award-level fields into funding and implementation context, never measured impact', () => {
+test('maps official award fields and produces a direct, traceable record URL', () => {
   const result = normalizeGrantRecord(sample);
   assert.equal(result.id, sample.ref_number);
   assert.equal(result.recipient, sample.recipient_legal_name);
-  assert.equal(result.recipientType, 'N');
-  assert.equal(result.administeringOrganization, 'Public Safety Canada');
-  assert.equal(result.amount.value, 1250000);
+  assert.equal(result.recipientType, 'S');
+  assert.equal(result.administeringOrganization, 'Accessibility Standards Canada');
+  assert.equal(result.departmentId, 'casdo-ocena');
+  assert.equal(result.amount.value, 478593);
   assert.equal(result.amount.currency, 'CAD');
-  assert.equal(result.amount.basis, 'reported-agreement-value');
-  assert.equal(result.foreignCurrencyAmount.value, 900000);
-  assert.equal(result.foreignCurrencyAmount.currency, 'USD');
-  assert.deepEqual(result.location, { city: 'Ottawa', province: 'ON', country: 'CA' });
-  assert.equal(result.period.start, '2025-04-01');
-  assert.equal(result.period.projectedEnd, '2027-03-31');
+  assert.equal(result.amount.basis, 'reported-total-agreement-value');
+  assert.equal(result.amendment.version, 'original');
+  assert.equal(result.amendment.isAmendment, false);
+  assert.equal(result.agreementIdentity.key, 'casdo-ocena:16725277 #CSGC');
+  assert.equal(result.aggregationPolicy, 'never-sum-agreement-versions');
+  assert.equal(result.source.recordUrl, 'https://search.open.canada.ca/grants/record/casdo-ocena,199-2019-2020-Q4-%20CSGC16725277,current');
   assert.equal(result.expectedOutcome.status, 'expected-not-measured');
   assert.equal(result.evidenceTier, 'discovery-lead');
   assert.equal(result.evidenceStatus, 'potential');
-  assert.equal(result.claims.establishesFundingAward, true);
-  assert.equal(result.claims.establishesExpectedOutcomeOnly, true);
   assert.equal(result.claims.establishesMeasuredOutcome, false);
   assert.equal(result.claims.establishesOutcomeEffect, false);
   assert.equal(result.claims.establishesCostEffectiveness, false);
   assert.equal(result.claims.eligibleForRecommendationEvidence, false);
-  assert.equal(new URL(result.source.recordUrl).searchParams.get('search_text'), sample.ref_number);
 });
 
 test('does not invent missing amount, recipient, location, dates, or measured outcomes', () => {
@@ -86,7 +86,28 @@ test('does not invent missing amount, recipient, location, dates, or measured ou
   assert.equal(result.recipient, null);
   assert.deepEqual(result.location, { city: null, province: null, country: null });
   assert.deepEqual(result.period, { start: null, projectedEnd: null });
+  assert.equal(result.amendment.version, 'unknown');
   assert.equal(result.claims.establishesMeasuredOutcome, false);
+});
+
+test('selects the highest amendment version without summing agreement values', () => {
+  const original = { ...sample, amendment_number: '0', agreement_value: '478593.0' };
+  const amendment1 = { ...sample, ref_number: 'ref-1', amendment_number: '1', amendment_date: '2021-01-01', agreement_value: '500000.0' };
+  const amendment2 = { ...sample, ref_number: 'ref-2', amendment_number: '2', amendment_date: '2021-06-01', agreement_value: '550000.0' };
+  const groups = groupAgreementVersions([original, amendment1, amendment2]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].status, 'highest-amendment-number-selected');
+  assert.equal(groups[0].currentRecord.amendment.numberNumeric, 2);
+  assert.equal(groups[0].amountAggregation, 'not-performed');
+  assert.equal(groups[0].versions.length, 3);
+});
+
+test('leaves amendment groups unresolved when identity or version numbers are ambiguous', () => {
+  const a = { ...sample, owner_org: '', amendment_number: '1' };
+  const b = { ...sample, ref_number: 'other-ref', owner_org: '', amendment_number: '2' };
+  const groups = groupAgreementVersions([a, b]);
+  assert.equal(groups[0].status, 'ambiguous-versions');
+  assert.equal(groups[0].currentRecord, null);
 });
 
 test('creates bounded evaluation follow-ups from project, programme, and purpose fields', () => {
@@ -98,11 +119,16 @@ test('creates bounded evaluation follow-ups from project, programme, and purpose
   assert.throws(() => buildEvaluationFollowUpQueries(sample, { maxQueries: 6 }), /grant-follow-up-budget-invalid/);
 });
 
-test('summaries count funding coverage but never manufacture verified claims', () => {
-  const result = summarizeFundingRecords([sample, { ...sample, ref_number: 'different', recipient_legal_name: 'Another Recipient' }]);
+test('summaries count agreements and amendment versions without aggregating money', () => {
+  const result = summarizeFundingRecords([
+    sample,
+    { ...sample, ref_number: 'amended-ref', amendment_number: '1', agreement_value: '500000.0' }
+  ]);
   assert.equal(result.diagnostics.totalRecords, 2);
+  assert.equal(result.diagnostics.distinctAgreements, 1);
   assert.equal(result.diagnostics.recordsWithAmounts, 2);
-  assert.equal(result.diagnostics.distinctRecipients, 2);
+  assert.equal(result.diagnostics.amendmentRecords, 1);
+  assert.equal(result.diagnostics.amountAggregation, 'not-performed');
+  assert.equal(result.diagnostics.distinctRecipients, 1);
   assert.equal(result.diagnostics.verifiedClaims, 0);
-  assert.equal(result.diagnostics.fundingAmountsAreNotOutcomes, true);
 });
