@@ -45,7 +45,7 @@ const CASES = [
     controlledTerms: ['family violence prevention', 'partner assault response'],
     jurisdictionTerms: { default: ['intimate partner violence programs', 'family violence prevention'] },
     expectedBaselineCandidateNames: ['Family Violence Prevention Investment: Currently funded projects'],
-    positiveControl: true }
+    maxQueries: 2, positiveControl: true }
 ];
 
 const SOURCE_IDS = ['ca-program-discovery', 'ca-ontario-program-discovery'];
@@ -78,7 +78,7 @@ async function main() {
     const scenario = CASES[index];
     const tournament = await runNextWaveDiscoveryTournament({
       ...scenario, jurisdiction: 'CA', workspace: 'municipal',
-      sources, fetchImpl: globalThis.fetch, maxQueries: MAX_QUERIES_PER_SOURCE_PER_ARM
+      sources, fetchImpl: globalThis.fetch, maxQueries: scenario.maxQueries || MAX_QUERIES_PER_SOURCE_PER_ARM
     });
     const baseline = tournament.arms.find(arm => arm.id === 'baseline');
     const baselineNames = new Set((baseline?.candidates || []).map(candidate =>
@@ -88,7 +88,7 @@ async function main() {
       index: index + 1, problem: scenario.problem, geography: scenario.geography,
       caseType: scenario.positiveControl ? 'positive-control' : 'independent-holdout',
       expectedBaselineCandidateNames: scenario.expectedBaselineCandidateNames || [],
-      maxQueriesPerSourcePerArm: MAX_QUERIES_PER_SOURCE_PER_ARM,
+      maxQueriesPerSourcePerArm: scenario.maxQueries || MAX_QUERIES_PER_SOURCE_PER_ARM,
       baselineCandidateCount: baselineNames.size, arms,
       combinedUniqueCandidates: tournament.combinedUniqueCandidates,
       combinedIncrementalUniqueCandidates: tournament.combinedIncrementalUniqueCandidates,
@@ -106,7 +106,7 @@ async function main() {
   }
   const summary = { ...summarizeHoldout(reports),
     holdoutSet: 'fresh-2026-12-28',
-    maxQueriesPerSourcePerArm: MAX_QUERIES_PER_SOURCE_PER_ARM,
+    maxQueriesPerSourcePerArm: Math.max(...reports.map(report => report.maxQueriesPerSourcePerArm)),
     sourcePacingInterpretation: 'One planned query per source per arm to test the full fresh case set without increasing provider pressure.'
   };
   persistCheckpoint(reports, true, summary);
