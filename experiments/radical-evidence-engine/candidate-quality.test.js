@@ -15,6 +15,8 @@ test('classifies evaluations and administrative records without promoting them t
 
 test('classifies programme and service records while preserving unclassified records', () => {
   assert.equal(classifyCatalogueRecord({ name: 'Ontario Youth Apprenticeship Program' }), 'program-or-service');
+  assert.equal(classifyCatalogueRecord({ name: 'job placement', discoveryText: 'Client data includes wages and employment outcomes.' }), 'program-or-service');
+  assert.equal(classifyCatalogueRecord({ name: 'wage subsidy', discoveryText: 'Client data includes wages and employment outcomes.' }), 'program-or-service');
   assert.equal(classifyCatalogueRecord({ name: 'Open data record' }), 'unclassified');
 });
 
