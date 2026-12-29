@@ -40,11 +40,11 @@ test('retrieval tournament executes six independent query arms within bounded bu
   const result = await runRetrievalTournament({
     problem: 'reduce violent crime', geography: 'Ottawa, Canada',
     mechanisms: ['retaliation risk', 'youth opportunity'],
-    sources: [SOURCE], fetchImpl, queriesPerSource: 2
+    sources: [SOURCE], fetchImpl, queriesPerSource: 1
   });
   assert.deepEqual(result.arms.map(arm => arm.id), ['baseline','intervention-first','mechanism-first','hybrid','semantic-vocabulary','paper-derived-vocabulary']);
-  assert.ok(result.arms.every(arm => arm.requestCount <= 2), 'no arm may exceed the two-query source budget');
-  assert.ok(result.arms.every(arm => arm.plannedQueries.length <= 2), 'every arm must keep its planned query count within budget');
+  assert.ok(result.arms.every(arm => arm.requestCount <= 1), 'no arm may exceed the one-query source budget');
+  assert.ok(result.arms.every(arm => arm.plannedQueries.length <= 1), 'every arm must keep its planned query count within budget');
   assert.ok(result.arms.every(arm => arm.candidates.every(candidate => candidate.name)), 'all candidates must pass the production extractor');
   assert.ok(result.arms.every(arm => arm.failedRequests === 0));
   assert.ok(new Set(requested).size > 2, 'arms must issue genuinely different source queries');
