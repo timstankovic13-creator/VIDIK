@@ -337,6 +337,8 @@ async function runNextWaveDiscoveryTournament({
         id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
         source: candidate.discovery?.source || null,
+        discoveryText: candidate.discoveryText || candidate.description || candidate.name,
+        recordType: classifyCatalogueRecord(candidate),
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
       uniqueCandidates: candidates.length, candidateRecordTypeCounts: summarizeCandidateRecordTypes(candidates), families
