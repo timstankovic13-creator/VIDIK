@@ -15,6 +15,9 @@ test('builds bounded field-specific DataStore queries against the exact official
   assert.equal(url.searchParams.get('include_total'), 'false');
   assert.ok(FIELDS.includes('expected_results_en'));
   assert.ok(FIELDS.includes('agreement_value'));
+  assert.ok(FIELDS.includes('owner_org'));
+  assert.ok(FIELDS.includes('amendment_number'));
+  assert.ok(FIELDS.includes('amendment_date'));
   assert.ok(SEARCH_FIELDS.includes('description_en'));
   assert.throws(() => buildDataStoreSearchUrl({ query: 'x' }), /grant-search-query-too-short/);
   assert.throws(() => buildDataStoreSearchUrl({ query: 'crime', limit: 1001 }), /grant-search-limit-out-of-range/);
