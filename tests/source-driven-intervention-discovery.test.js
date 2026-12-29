@@ -784,6 +784,7 @@ test('source-driven discovery is wired into decision execution and remains evide
     fetchImpl: async () => mockResponse({ result: { results: [
       { id: 'food-program-2', title: 'Municipal food access program', notes: 'Food access intervention.' }
     ] } }),
+    providerRequestSlot: async () => () => {},
     statusQuo: { explicit: true, id: 'status-quo-food' }
   });
   assert.equal(run.candidates.length, 1);
