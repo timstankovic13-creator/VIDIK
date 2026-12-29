@@ -20,7 +20,7 @@ const SOURCE_REGISTRY = Object.freeze([
     sourceId: 'ca-ontario-program-discovery', provider: 'Ontario Data Catalogue', jurisdiction: 'CA',
     domain: 'intervention-universe', tier: 'official_machine_readable', accessMethod: 'ckan-action-api',
     url: 'https://data.ontario.ca/en/api/3/action/package_search?q=',
-    requestIntervalMs: 10000, discoveryTags: ['ontario','municipal','provincial','programs','services','health','safety','transport','housing','environment','employment','education','business']
+    requestIntervalMs: 15000, discoveryTags: ['ontario','municipal','provincial','programs','services','health','safety','transport','housing','environment','employment','education','business']
   },
   {
     sourceId: 'us-open-data-program-discovery', provider: 'Data.gov public Catalog JSON API', jurisdiction: 'US',
