@@ -224,4 +224,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { evaluatePositiveControl, summarizeHoldout };
+module.exports = { evaluatePositiveControl, summarizeHoldout, armSummary };
