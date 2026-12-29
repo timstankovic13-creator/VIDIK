@@ -29,7 +29,20 @@ async function fetchGrantRecords({ query, limit = 25, offset = 0, fetchImpl = gl
   if (typeof fetchImpl !== 'function') throw new Error('grant-fetch-implementation-required');
   const url = buildDataStoreSearchUrl({ query, limit, offset });
   const response = await fetchImpl(url, { headers: { accept: 'application/json' } });
-  if (!response?.ok) throw new Error('grant-datastore-http:' + Number(response?.status || 0));
+  if (!response?.ok) {
+    let detail = '';
+    try {
+      const body = typeof response.text === 'function' ? await response.text() : '';
+      if (body) {
+        try {
+          const parsed = JSON.parse(body);
+          detail = String(parsed.error || parsed.message || parsed.help || '');
+        } catch (_) { detail = body; }
+      }
+    } catch (_) {}
+    const safeDetail = detail.replace(/https?:\\/\\/\\S+/g, '[url]').replace(/[^a-zA-Z0-9 _.-]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 160);
+    throw new Error('grant-datastore-http:' + Number(response?.status || 0) + (safeDetail ? ':' + safeDetail : ''));
+  }
   let payload;
   try { payload = await response.json(); }
   catch (_) { throw new Error('grant-datastore-invalid-json'); }
