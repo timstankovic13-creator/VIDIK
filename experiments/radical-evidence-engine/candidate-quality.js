@@ -10,11 +10,11 @@ function classifyCatalogueRecord(candidate = {}) {
   if (/\b(evaluation|evaluations|impact(s)?|effectiveness|research report|research study|assessment report|outcome report|measured outcomes)\b/.test(text)) {
     return 'evaluation-or-outcome';
   }
+  const administrativeTitle = /\b(financials|expenditure|expenditures|benefit payments|contributions|client data|service providers|funded projects|funding allocation|financial data|roster|register)\b/.test(title);
+  const interventionTitle = /\b(job placement|wage subsidy|program|programme|service|initiative|intervention|scheme|subsidy|apprenticeship|training|response|prevention|treatment|support)\b/.test(title);
+  if (interventionTitle && !administrativeTitle) return 'program-or-service';
   if (/\b(financials|expenditure|expenditures|benefit payments|contributions|client data|service providers|funded projects|funding allocation|financial data|roster|register)\b/.test(text)) {
     return 'funding-or-administration';
-  }
-  if (/\b(program|programme|service|initiative|intervention|scheme|subsidy|apprenticeship|training|response|prevention|treatment|support)\b/.test(title)) {
-    return 'program-or-service';
   }
   return 'unclassified';
 }
