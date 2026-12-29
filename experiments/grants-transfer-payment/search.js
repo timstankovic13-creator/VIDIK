@@ -40,7 +40,7 @@ async function fetchGrantRecords({ query, limit = 25, offset = 0, fetchImpl = gl
         } catch (_) { detail = body; }
       }
     } catch (_) {}
-    const safeDetail = detail.replace(/https?:\\/\\/\\S+/g, '[url]').replace(/[^a-zA-Z0-9 _.-]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 160);
+    const safeDetail = detail.replace(/https?:\/\/\S+/g, '[url]').replace(/[^a-zA-Z0-9 _.-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
     throw new Error('grant-datastore-http:' + Number(response?.status || 0) + (safeDetail ? ':' + safeDetail : ''));
   }
   let payload;
