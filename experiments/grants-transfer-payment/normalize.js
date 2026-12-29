@@ -29,9 +29,9 @@ function parseMoney(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   const raw = clean(value);
   if (!raw) return null;
-  const normalized = raw.replace(/[,$\s]/g, '');
-  if (!/^-?\d+(?:\.\d{1,2})?$/.test(normalized)) return null;
-  const amount = Number(normalized);
+  const normalized = raw.replace(/^\$/, '').replace(/\s/g, '');
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(normalized)) return null;
+  const amount = Number(normalized.replace(/,/g, ''));
   return Number.isFinite(amount) ? amount : null;
 }
 
