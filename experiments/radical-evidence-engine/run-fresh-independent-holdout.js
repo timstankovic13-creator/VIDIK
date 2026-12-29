@@ -59,7 +59,7 @@ function persistCheckpoint(reports, complete = false, summary = null) {
     status: complete ? 'complete' : 'partial',
     generatedAt: new Date().toISOString(),
     sourceIds: SOURCE_IDS,
-    maxQueriesPerSourcePerArm: MAX_QUERIES_PER_SOURCE_PER_ARM,
+    maxQueriesPerSourcePerArm: reports.length ? Math.max(...reports.map(report => report.maxQueriesPerSourcePerArm)) : MAX_QUERIES_PER_SOURCE_PER_ARM,
     progress: { completedCases: reports.length, expectedCases: CASES.length },
     ...(summary ? { summary } : {}),
     reports
@@ -98,6 +98,7 @@ async function main() {
       citationChainReferenceCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.referenceCount || 0,
       citationChainSeedSearchStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchStatus || null,
       citationChainSeedSearchResultCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchResultCount || 0,
+      citationChainSeedSearchRequestCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearch?.requestCount || 0,
       citationChainFailedRequests: tournament.arms.find(arm => arm.id === 'citation-chain')?.failedRequests || 0
     };
     reports.push(report);
