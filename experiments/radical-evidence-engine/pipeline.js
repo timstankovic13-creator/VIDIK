@@ -11,6 +11,7 @@ const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
 const { SOURCE_REGISTRY } = require('../../js/source-registry');
 const { buildSemanticVocabularyPlan, searchPaperVocabulary } = require('./semantic-vocabulary');
+const { classifyCatalogueRecord, summarizeCandidateRecordTypes } = require('./candidate-quality');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
@@ -156,12 +157,14 @@ async function runRetrievalTournament({
       familyCoverageRatio: Number(discovery.interventionUniverse?.coverageRatio || 0),
       families,
       familyCount: families.length,
+      candidateRecordTypeCounts: summarizeCandidateRecordTypes(candidates),
       candidates: candidates.map(candidate => ({
         id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
         source: candidate.discovery?.source || null,
         datasetId: candidate.discovery?.datasetId || null,
         discoveryText: candidate.discoveryText || candidate.description || candidate.name,
+        recordType: classifyCatalogueRecord(candidate),
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
       sourceDiagnostics: discovery.sourceSearches.map(source => ({
@@ -229,6 +232,7 @@ async function runRetrievalTournament({
     graph: { nodes: graphBySource.flatMap(item => item.nodes), edges: graphBySource.flatMap(item => item.edges), failures: graphBySource.flatMap(item => item.failures), sources: graphBySource },
     evidenceAtoms,
     verification,
+    candidateRecordTypeCounts: summarizeCandidateRecordTypes(allCandidates),
     verificationSummary: {
       total: verification.length,
       independentlyVerified: verification.filter(item => item.status === 'verified').length,
