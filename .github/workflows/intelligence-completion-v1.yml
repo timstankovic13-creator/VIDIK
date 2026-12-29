@@ -205,6 +205,8 @@ jobs:
         run: node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
       - name: Candidate record-quality classification regression
         run: node --test experiments/radical-evidence-engine/candidate-quality.test.js
+      - name: Federal grants funding-context and evidence-boundary regression
+        run: node --test experiments/grants-transfer-payment/normalize.test.js
       - name: Fresh independent holdout isolation regression
         run: node --test experiments/radical-evidence-engine/run-fresh-independent-holdout.test.js
       - name: Next-wave per-stream outcome regression
