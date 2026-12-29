@@ -7,7 +7,7 @@ function classifyCatalogueRecord(candidate = {}) {
   if (/\b(table|tables|indicator|indicators|statistics|statistical|percent|percentage|rate|rates|series|by province|by gender|population aged|time series)\b/.test(text)) {
     return 'statistical-indicator';
   }
-  if (/\b(evaluation|evaluations|impact study|effectiveness|research report|research study|assessment report|outcome report|measured outcomes)\b/.test(text)) {
+  if (/\b(evaluation|evaluations|impact(s)?|effectiveness|research report|research study|assessment report|outcome report|measured outcomes)\b/.test(text)) {
     return 'evaluation-or-outcome';
   }
   if (/\b(financials|expenditure|expenditures|benefit payments|contributions|client data|service providers|funded projects|funding allocation|financial data|roster|register)\b/.test(text)) {
