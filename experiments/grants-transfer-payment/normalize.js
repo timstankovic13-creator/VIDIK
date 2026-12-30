@@ -10,7 +10,8 @@ const SOURCE = Object.freeze({
   licence: 'Open Government Licence - Canada',
   datasetUrl: 'https://open.canada.ca/data/en/dataset/432527ab-7aac-45b5-81d6-7597107a7013',
   schemaUrl: 'https://open.canada.ca/data/recombinant-published-schema/grants.json',
-  searchUrl: 'https://search.open.canada.ca/grants/'
+  searchUrl: 'https://search.open.canada.ca/grants/',
+  recordBaseUrl: 'https://search.open.canada.ca/grants/record/'
 });
 
 function clean(value) {
@@ -49,6 +50,7 @@ function buildGrantSearchUrl(query, { page = 1, sort = 'agreement_start_date des
 function normalizeGrantRecord(record = {}) {
   const reference = first(record, ['ref_number', 'reference_number']);
   const agreementNumber = first(record, ['agreement_number']);
+  const departmentId = first(record, ['owner_org']);
   const title = first(record, ['agreement_title_en', 'agreement_title_fr', 'agreement_title']);
   const program = first(record, ['prog_name_en', 'prog_name_fr', 'program_name_en', 'program_name']);
   const purpose = first(record, ['prog_purpose_en', 'prog_purpose_fr', 'program_purpose_en', 'program_purpose']);
@@ -66,15 +68,20 @@ function normalizeGrantRecord(record = {}) {
   const endDate = first(record, ['agreement_end_date']);
   const agreementType = first(record, ['agreement_type']);
   const coverage = first(record, ['coverage']);
+  const amendmentNumber = first(record, ['amendment_number']);
+  const amendmentNumberNumeric = amendmentNumber !== null && /^\d+$/.test(amendmentNumber) ? Number(amendmentNumber) : null;
+  const amendmentDate = first(record, ['amendment_date']);
+  const isAmendment = amendmentNumberNumeric === null ? null : amendmentNumberNumeric > 0;
+  const recordUrl = departmentId && reference
+    ? SOURCE.recordBaseUrl + encodeURIComponent(departmentId) + ',' + encodeURIComponent(reference) + ',current'
+    : (reference ? buildGrantSearchUrl(reference) : (agreementNumber ? buildGrantSearchUrl(agreementNumber) : SOURCE.datasetUrl));
   const text = [title, program, purpose, description, expectedOutcome].filter(Boolean).join(' ');
   return {
     id: reference || agreementNumber || null,
     referenceNumber: reference,
     agreementNumber,
-    source: {
-      ...SOURCE,
-      recordUrl: reference ? buildGrantSearchUrl(reference) : (agreementNumber ? buildGrantSearchUrl(agreementNumber) : SOURCE.datasetUrl)
-    },
+    departmentId,
+    source: { ...SOURCE, recordUrl },
     recordType: 'government-transfer-payment-award',
     role: 'funding-and-implementation-context',
     evidenceTier: 'discovery-lead',
@@ -89,10 +96,30 @@ function normalizeGrantRecord(record = {}) {
     expectedOutcome: expectedOutcome ? { text: expectedOutcome, status: 'expected-not-measured' } : null,
     location: { city, province, country },
     coverage,
-    amount: amountCad === null ? null : { value: amountCad, currency: 'CAD', basis: 'reported-agreement-value' },
-    foreignCurrencyAmount: foreignAmount === null || !foreignCurrency ? null : { value: foreignAmount, currency: foreignCurrency, basis: 'reported-foreign-currency-agreement-value' },
+    amount: amountCad === null ? null : {
+      value: amountCad,
+      currency: 'CAD',
+      basis: 'reported-total-agreement-value'
+    },
+    foreignCurrencyAmount: foreignAmount === null || !foreignCurrency ? null : {
+      value: foreignAmount,
+      currency: foreignCurrency,
+      basis: 'reported-foreign-currency-agreement-value'
+    },
     agreementType,
     period: { start: startDate, projectedEnd: endDate },
+    amendment: {
+      number: amendmentNumber,
+      numberNumeric: amendmentNumberNumeric,
+      date: amendmentDate,
+      isAmendment,
+      version: isAmendment === null ? 'unknown' : (isAmendment ? 'amendment' : 'original')
+    },
+    agreementIdentity: {
+      key: departmentId && agreementNumber ? departmentId + ':' + agreementNumber : null,
+      quality: departmentId && agreementNumber ? 'department-and-agreement-number' : 'incomplete'
+    },
+    aggregationPolicy: 'never-sum-agreement-versions',
     searchableText: clean(text),
     claims: {
       establishesFundingAward: Boolean(reference || agreementNumber || amountCad !== null || title),
@@ -105,6 +132,7 @@ function normalizeGrantRecord(record = {}) {
     },
     limitations: [
       'Agreement value is the reported total agreement value in CAD, not necessarily actual expenditure or cash disbursed.',
+      'Amendment rows can repeat the total agreement value and must not be summed as separate awards.',
       'Projected agreement dates do not establish completion or service delivery.',
       'Expected results are intended outcomes, not measured outcomes.',
       'A funding award does not establish a change in outcomes or causal impact.',
@@ -112,6 +140,33 @@ function normalizeGrantRecord(record = {}) {
       'Absence of a record does not establish absence of funding or activity.'
     ]
   };
+}
+
+function groupAgreementVersions(records = []) {
+  const groups = new Map();
+  for (const raw of records) {
+    const item = raw?.recordType === 'government-transfer-payment-award' ? raw : normalizeGrantRecord(raw);
+    const key = item.agreementNumber
+      ? (item.departmentId ? item.departmentId + ':' + item.agreementNumber : 'unknown-owner:' + item.agreementNumber)
+      : 'record:' + (item.id || String(groups.size));
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return [...groups.entries()].map(([key, versions]) => {
+    if (versions.length === 1) {
+      return { key, versions, currentRecord: versions[0], status: 'single-record', amountAggregation: 'not-performed' };
+    }
+    const ownerKnown = versions.every(item => item.departmentId);
+    const amendmentNumbers = versions.map(item => item.amendment.numberNumeric);
+    const allVersionNumbersKnown = amendmentNumbers.every(value => value !== null);
+    const uniqueNumbers = new Set(amendmentNumbers).size === amendmentNumbers.length;
+    if (ownerKnown && allVersionNumbersKnown && uniqueNumbers) {
+      const max = Math.max(...amendmentNumbers);
+      const currentRecord = versions.find(item => item.amendment.numberNumeric === max);
+      return { key, versions, currentRecord, status: 'highest-amendment-number-selected', amountAggregation: 'not-performed' };
+    }
+    return { key, versions, currentRecord: null, status: 'ambiguous-versions', amountAggregation: 'not-performed' };
+  });
 }
 
 function buildEvaluationFollowUpQueries(record, { maxQueries = 3 } = {}) {
@@ -134,15 +189,20 @@ function buildEvaluationFollowUpQueries(record, { maxQueries = 3 } = {}) {
 
 function summarizeFundingRecords(records = []) {
   const normalized = records.map(normalizeGrantRecord);
-  const withAmounts = normalized.filter(item => item.amount);
+  const groups = groupAgreementVersions(normalized);
   return {
     records: normalized,
+    agreementGroups: groups,
     diagnostics: {
       totalRecords: normalized.length,
-      recordsWithAmounts: withAmounts.length,
+      distinctAgreements: groups.length,
+      recordsWithAmounts: normalized.filter(item => item.amount).length,
+      amendmentRecords: normalized.filter(item => item.amendment.isAmendment === true).length,
+      ambiguousVersionGroups: groups.filter(group => group.status === 'ambiguous-versions').length,
       distinctRecipients: new Set(normalized.map(item => item.recipient).filter(Boolean).map(value => value.toLowerCase())).size,
       distinctPrograms: new Set(normalized.map(item => item.program).filter(Boolean).map(value => value.toLowerCase())).size,
       fundingAmountsAreNotOutcomes: true,
+      amountAggregation: 'not-performed',
       verifiedClaims: 0
     }
   };
@@ -150,5 +210,5 @@ function summarizeFundingRecords(records = []) {
 
 module.exports = {
   SOURCE, parseMoney, buildGrantSearchUrl, normalizeGrantRecord,
-  buildEvaluationFollowUpQueries, summarizeFundingRecords
+  groupAgreementVersions, buildEvaluationFollowUpQueries, summarizeFundingRecords
 };
