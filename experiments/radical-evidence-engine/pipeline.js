@@ -172,8 +172,10 @@ async function runRetrievalTournament({
       })),
       sourceDiagnostics: discovery.sourceSearches.map(source => ({
         sourceId: source.sourceId,
-        requests: source.queriesAttempted,
-        failures: source.failedQueryCount,
+        requests: (source.attempts || []).filter(attempt => attempt.requestDispatched !== false).length,
+        queryAttempts: source.queriesAttempted,
+        failures: (source.attempts || []).filter(attempt => attempt.status === 'search-failed' && attempt.requestDispatched !== false).length,
+        cooldownSuppressions: (source.attempts || []).filter(attempt => attempt.cooldownSuppressed === true || attempt.failureStage === 'provider-cooldown').length,
         status: source.status,
         failureClasses: source.failureClasses || {},
         failureStages: source.failureStages || {},
