@@ -200,6 +200,8 @@ jobs:
           node-version: 24
       - name: Ontario acquisition fallback regression
         run: node --test tests/source-registry-regression.test.js
+      - name: Discovery cooldown accounting regression
+        run: node --test tests/source-driven-intervention-discovery.test.js experiments/radical-evidence-engine/retrieval-tournament.integration.test.js
       - name: Independent holdout positive-control and accounting regression
         run: node --test experiments/radical-evidence-engine/run-next-wave-independent-holdout.test.js
       - name: Evidence-tier promotion boundary regression
