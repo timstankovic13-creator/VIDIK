@@ -40,11 +40,11 @@ test('retrieval tournament executes six independent query arms within bounded bu
   const result = await runRetrievalTournament({
     problem: 'reduce violent crime', geography: 'Ottawa, Canada',
     mechanisms: ['retaliation risk', 'youth opportunity'],
-    sources: [SOURCE], fetchImpl, queriesPerSource: 2
+    sources: [SOURCE], fetchImpl, providerRequestSlot: async () => () => {}, queriesPerSource: 1
   });
   assert.deepEqual(result.arms.map(arm => arm.id), ['baseline','intervention-first','mechanism-first','hybrid','semantic-vocabulary','paper-derived-vocabulary']);
-  assert.ok(result.arms.every(arm => arm.requestCount <= 2), 'no arm may exceed the two-query source budget');
-  assert.ok(result.arms.every(arm => arm.plannedQueries.length <= 2), 'every arm must keep its planned query count within budget');
+  assert.ok(result.arms.every(arm => arm.requestCount <= 1), 'no arm may exceed the one-query source budget');
+  assert.ok(result.arms.every(arm => arm.plannedQueries.length <= 1), 'every arm must keep its planned query count within budget');
   assert.ok(result.arms.every(arm => arm.candidates.every(candidate => candidate.name)), 'all candidates must pass the production extractor');
   assert.ok(result.arms.every(arm => arm.failedRequests === 0));
   assert.ok(new Set(requested).size > 2, 'arms must issue genuinely different source queries');
@@ -55,4 +55,21 @@ test('retrieval tournament executes six independent query arms within bounded bu
   assert.ok(result.verification.every(claim => claim.status === 'needs-independent-verification'));
   assert.equal(result.graph.failures.length, 0);
   assert.ok(result.graph.nodes.length >= 1, 'graph stream must traverse a CKAN package_show record');
+});
+
+
+test('retrieval tournament separates cooldown suppressions from actual failed requests', async () => {
+  const fetchImpl = async () => ({
+    ok: false, status: 429,
+    headers: { get: key => key === 'content-type' ? 'application/json' : null },
+    arrayBuffer: async () => Buffer.from(JSON.stringify({ error: 'rate limited' }))
+  });
+  const result = await runRetrievalTournament({
+    problem: 'reduce violent crime', geography: 'Ottawa, Canada',
+    mechanisms: ['violence interruption'], sources: [SOURCE], fetchImpl, providerRequestSlot: async () => () => {}, queriesPerSource: 1
+  });
+  const baseline = result.arms.find(arm => arm.id === 'baseline');
+  assert.equal(baseline.failedRequests, 1);
+  assert.equal(baseline.cooldownSuppressions, 0);
+  assert.equal(baseline.failedQueryAttempts, 1);
 });

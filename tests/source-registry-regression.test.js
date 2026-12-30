@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { SOURCE_REGISTRY, sourceRegistry, validateRegistry } = require('../js/source-registry');
-const { retrieveCkanSearch } = require('../js/source-driven-intervention-discovery');
+const { retrieveCkanSearch, classifyDiscoveryFailure } = require('../js/source-driven-intervention-discovery');
 
 test('all governed sources validate', () => {
   const results = validateRegistry();
@@ -26,7 +26,7 @@ test('Ontario CKAN discovery uses the documented language-prefixed API route and
   const source = SOURCE_REGISTRY.find(item => item.sourceId === 'ca-ontario-program-discovery');
   assert.ok(source);
   assert.equal(source.url, 'https://data.ontario.ca/en/api/3/action/package_search?q=');
-  assert.equal(source.requestIntervalMs, 10000);
+  assert.equal(source.requestIntervalMs, 15000);
 });
 
 
@@ -159,4 +159,14 @@ test('Ontario CKAN does not retry permanent client errors on an alternate route'
     }, options: { providerRequestSlot: async () => () => {} }
   }), /upstream-http:400/);
   assert.equal(requests, 1);
+});
+
+test('provider cooldown suppression is distinct from a new HTTP rate-limit response', () => {
+  const error = new Error('provider-cooldown-active');
+  error.status = 429;
+  error.retryAfterMs = 60000;
+  const classified = classifyDiscoveryFailure(error);
+  assert.equal(classified.class, 'provider-cooldown');
+  assert.equal(classified.stage, 'provider-cooldown');
+  assert.equal(classified.terminal, true);
 });

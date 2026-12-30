@@ -1,7 +1,7 @@
 name: VIDIK PR CI Orchestrator
 on:
   pull_request:
-    branches: [main]
+    branches: [main, experiment/next-wave-diagnostics-hardening-2026-12-26]
   workflow_dispatch:
 permissions:
   actions: write

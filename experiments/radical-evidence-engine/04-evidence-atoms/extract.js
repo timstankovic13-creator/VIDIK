@@ -6,6 +6,7 @@ module.exports = function extractAtoms({ passages = [], sourceId } = {}) {
     passage: String(passage.text || ''),
     intervention: passage.intervention || null,
     claimType: passage.claimType || 'unspecified',
+    evidenceTier: passage.evidenceTier || 'source-passage',
     comparator: passage.comparator || null,
     outcome: passage.outcome || null,
     outcomeMeasure: passage.outcomeMeasure || null,

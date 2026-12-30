@@ -32,14 +32,13 @@ const CASES = [
     mechanisms: ['credential recognition', 'employment bridging'],
     controlledTerms: ['foreign credential recognition', 'employment integration'],
     jurisdictionTerms: { default: ['bridging programs', 'newcomer employment services'] } },
-  // Positive control: this exact problem produced candidates in the earlier independent
-  // 12-case live holdout. A failure here points to a shared acquisition/extraction issue.
-  { problem: 'improve municipal drinking water quality', geography: 'Ontario, Canada',
-    mechanisms: ['drinking water treatment', 'source water protection'],
-    controlledTerms: ['potable water safety', 'drinking water treatment'],
-    jurisdictionTerms: { default: ['municipal water treatment', 'source water protection'] },
-    // Verified DOI seed for a peer-reviewed review of source-water quality and treatment costs.
-    citedWorkIds: ['10.1016/j.ecolecon.2018.04.014'],
+  // Positive control: this exact problem produced a directly relevant baseline
+  // program lead in the previous 12-case acquisition holdout.
+  { problem: 'reduce intimate partner violence', geography: 'Ontario, Canada',
+    mechanisms: ['early intervention', 'safe housing'],
+    controlledTerms: ['family violence prevention', 'partner assault response'],
+    jurisdictionTerms: { default: ['intimate partner violence programs', 'family violence prevention'] },
+    expectedBaselineCandidateNames: ['Family Violence Prevention Investment: Currently funded projects'],
     positiveControl: true }
 ];
 
@@ -64,15 +63,100 @@ function persistHoldoutCheckpoint(reports, complete = false, summary = null) {
   fs.renameSync(temporary, destination);
 }
 
+function evaluatePositiveControl(report) {
+  if (!report || report.caseType !== 'positive-control') return { passed: false, reason: 'positive-control-report-required' };
+  const baseline = (report.arms || []).find(arm => arm.id === 'baseline');
+  if (!baseline) return { passed: false, reason: 'baseline-arm-missing' };
+  if (baseline.status === 'provider-failed' || baseline.status === 'planned-not-executed') {
+    return { passed: false, reason: 'baseline-provider-unavailable', baselineStatus: baseline.status };
+  }
+  if (!(Number(report.baselineCandidateCount) > 0)) {
+    return { passed: false, reason: 'baseline-produced-no-candidates', baselineStatus: baseline.status };
+  }
+  const normalizeCandidateName = value => String(value || '').normalize('NFKC').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  const expected = (report.expectedBaselineCandidateNames || []).map(normalizeCandidateName);
+  const observed = (baseline.candidateNames || []).map(normalizeCandidateName);
+  if (expected.length && !expected.some(name => observed.includes(name))) {
+    return { passed: false, reason: 'expected-baseline-anchor-not-found', baselineStatus: baseline.status, expectedBaselineCandidateNames: expected, observedBaselineCandidateNames: observed };
+  }
+  return { passed: true, reason: expected.length ? 'expected-baseline-anchor-found' : 'baseline-produced-candidates', baselineStatus: baseline.status };
+}
+
+function summarizeHoldout(reports) {
+  const independent = reports.filter(report => report.caseType === 'independent-holdout');
+  const controls = reports.filter(report => report.caseType === 'positive-control');
+  const controlResults = controls.map(report => ({ problem: report.problem, ...evaluatePositiveControl(report) }));
+  const sum = (items, getter) => items.reduce((total, item) => total + Number(getter(item) || 0), 0);
+  const streamIds = [...new Set(reports.flatMap(report => report.arms.map(arm => arm.id)))];
+  const streamSummary = streamIds.map(id => {
+    const rows = independent.flatMap(report => report.arms.filter(arm => arm.id === id));
+    return {
+      id,
+      casesExecuted: rows.length,
+      plannedQueries: sum(rows, arm => arm.plannedQueryCount),
+      executedQueries: sum(rows, arm => arm.executedQueries),
+      failedRequests: sum(rows, arm => arm.failedRequests),
+      rateLimitedRequests: sum(rows, arm => arm.rateLimitedRequests),
+      candidates: sum(rows, arm => arm.uniqueCandidates),
+      incrementalCandidatesVsBaseline: sum(rows, arm => arm.incrementalUniqueCandidates),
+      candidateRecordTypeCounts: rows.reduce((counts, arm) => { for (const [type, count] of Object.entries(arm.candidateRecordTypeCounts || {})) counts[type] = (counts[type] || 0) + count; return counts; }, {}),
+      actualHttpFailures: sum(rows, arm => arm.actualHttpFailures),
+      actualConflictResponses: sum(rows, arm => arm.actualConflictResponses)
+    };
+  });
+  return {
+    totalCases: reports.length,
+    cases: independent.length,
+    independentCases: independent.length,
+    positiveControlCases: controls.length,
+    positiveControlPassed: controls.length > 0 && controlResults.every(item => item.passed),
+    positiveControlResults: controlResults,
+    sourceIds: SOURCE_IDS,
+    maxQueriesPerSourcePerArm: Math.max(...reports.map(report => report.maxQueriesPerSourcePerArm)),
+    totalPlannedQueries: sum(reports, report => report.arms.reduce((n, arm) => n + arm.plannedQueryCount * (arm.id === 'citation-chain' ? 1 : SOURCE_IDS.length), 0)),
+    totalExecutedQueries: sum(reports, report => report.arms.reduce((n, arm) => n + arm.executedQueries, 0)),
+    totalFailedRequests: sum(reports, report => report.arms.reduce((n, arm) => n + arm.failedRequests, 0)),
+    totalRateLimitedRequests: sum(reports, report => report.arms.reduce((n, arm) => n + arm.rateLimitedRequests, 0)),
+    totalCooldownSuppressedQueries: sum(reports, report => report.arms.reduce((n, arm) => n + arm.cooldownSuppressedQueries, 0)),
+    totalActualHttpFailures: sum(reports, report => report.arms.reduce((n, arm) => n + arm.actualHttpFailures, 0)),
+    totalActualRateLimitedResponses: sum(reports, report => report.arms.reduce((n, arm) => n + arm.actualRateLimitedResponses, 0)),
+    totalActualGatewayResponses: sum(reports, report => report.arms.reduce((n, arm) => n + arm.actualGatewayResponses, 0)),
+    totalActualConflictResponses: sum(reports, report => report.arms.reduce((n, arm) => n + arm.actualConflictResponses, 0)),
+    casesWithIncrementalCandidates: independent.filter(report => report.combinedIncrementalUniqueCandidates > 0).length,
+    incrementalUniqueCandidates: sum(independent, report => report.combinedIncrementalUniqueCandidates),
+    duplicateAppearances: sum(independent, report => report.duplicateAppearances),
+    armIds: streamIds,
+    streamSummary,
+    citationChainCasesWithSeeds: independent.filter(report => report.citationChainSeedCount > 0).length,
+    citationChainCasesWithAutomaticSeedSearch: independent.filter(report => report.arms.some(arm => arm.id === 'citation-chain' && arm.seedSearchStatus && arm.seedSearchStatus !== 'disabled')).length,
+    citationChainCasesWithRelevantSeeds: independent.filter(report => report.arms.some(arm => arm.id === 'citation-chain' && arm.seedCount > 0)).length,
+    citationChainCasesWithReferences: independent.filter(report => report.citationChainReferenceCount > 0).length,
+    citationChainSeedRequests: sum(independent, report => report.citationChainSeedCount),
+    citationChainSeedSearchRequests: sum(independent, report => report.citationChainSeedSearchRequestCount),
+    citationChainReferencesRetrieved: sum(independent, report => report.citationChainReferenceCount),
+    citationChainFailedRequests: sum(independent, report => report.citationChainFailedRequests),
+    independentlyVerifiedClaims: 0,
+    interpretation: 'Independent acquisition yield excludes the positive control. All candidates remain discovery leads, not verified evidence or causal claims.'
+  };
+}
+
 function armSummary(arm, baselineNames) {
   const names = [...new Set((arm.candidates || []).map(candidate =>
     String(candidate.canonicalName || candidate.name || '').trim().toLowerCase()).filter(Boolean))];
   const incremental = names.filter(name => !baselineNames.has(name));
   return {
     id: arm.id, status: arm.status,
+    candidateNames: (arm.candidates || []).map(candidate => String(candidate.canonicalName || candidate.name || '').trim()).filter(Boolean),
     plannedQueries: arm.plannedQueries || [],
     plannedQueryCount: arm.plannedQueryCount, executedQueries: arm.executedQueryCount,
     sourceDiagnostics: arm.sourceDiagnostics || [],
+    candidateRecordTypeCounts: arm.candidateRecordTypeCounts || {},
+    seedCount: arm.seedCount || 0,
+    seedSearchStatus: arm.seedSearchStatus || null,
+    seedSearchResultCount: arm.seedSearchResultCount || 0,
+    seedSearch: arm.seedSearch || null,
+    seedSearchFailure: arm.seedSearchFailure || null,
     transportDiagnostics: (arm.transportDiagnostics || []).slice(0, 8).map(item => ({
       origin: item.origin, pathname: item.pathname, status: item.status,
       contentType: item.contentType, retryAfter: item.retryAfter, requestId: item.requestId,
@@ -109,6 +193,7 @@ async function main() {
     const report = {
       index: index + 1, problem: scenario.problem, geography: scenario.geography,
       caseType: scenario.positiveControl ? 'positive-control' : 'independent-holdout',
+      expectedBaselineCandidateNames: scenario.expectedBaselineCandidateNames || [],
       maxQueriesPerSourcePerArm: scenario.maxQueries || MAX_QUERIES,
       baselineCandidateCount: baselineNames.size, arms,
       combinedUniqueCandidates: tournament.combinedUniqueCandidates,
@@ -117,53 +202,30 @@ async function main() {
       citationChainStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.status || 'missing',
       citationChainSeedCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedCount || 0,
       citationChainReferenceCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.referenceCount || 0,
+      citationChainSeedSearchStatus: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchStatus || null,
+      citationChainSeedSearchResultCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearchResultCount || 0,
+      citationChainSeedSearchRequestCount: tournament.arms.find(arm => arm.id === 'citation-chain')?.seedSearch?.requestCount || 0,
       citationChainFailedRequests: tournament.arms.find(arm => arm.id === 'citation-chain')?.failedRequests || 0
     };
     reports.push(report);
     persistHoldoutCheckpoint(reports, false);
     console.log('NEXT_WAVE_HOLDOUT_CASE ' + JSON.stringify(report));
   }
-  const armIds = [...new Set(reports.flatMap(report => report.arms.map(arm => arm.id)))];
-  const summary = {
-    cases: reports.length,
-    positiveControlCases: reports.filter(report => report.caseType === 'positive-control').length,
-    positiveControlPassed: reports.filter(report => report.caseType === 'positive-control').every(report => report.baselineCandidateCount > 0),
-    positiveControlBaselineCandidates: reports.filter(report => report.caseType === 'positive-control').reduce((n, report) => n + report.baselineCandidateCount, 0),
-    positiveControlIncrementalCandidates: reports.filter(report => report.caseType === 'positive-control').reduce((n, report) => n + report.combinedIncrementalUniqueCandidates, 0),
-    sourceIds: SOURCE_IDS,
-    maxQueriesPerSourcePerArm: Math.max(...reports.map(report => report.maxQueriesPerSourcePerArm)),
-    totalPlannedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.plannedQueryCount * (arm.id === 'citation-chain' ? 1 : SOURCE_IDS.length), 0), 0),
-    totalExecutedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.executedQueries, 0), 0),
-    totalFailedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.failedRequests, 0), 0),
-    totalRateLimitedRequests: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.rateLimitedRequests, 0), 0),
-    totalCooldownSuppressedQueries: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.cooldownSuppressedQueries, 0), 0),
-    totalActualHttpFailures: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualHttpFailures, 0), 0),
-    totalActualRateLimitedResponses: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualRateLimitedResponses, 0), 0),
-    totalActualGatewayResponses: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualGatewayResponses, 0), 0),
-    totalActualConflictResponses: reports.reduce((n, report) => n + report.arms.reduce((m, arm) => m + arm.actualConflictResponses, 0), 0),
-    casesWithIncrementalCandidates: reports.filter(report => report.combinedIncrementalUniqueCandidates > 0).length,
-    incrementalUniqueCandidates: reports.reduce((n, report) => n + report.combinedIncrementalUniqueCandidates, 0),
-    duplicateAppearances: reports.reduce((n, report) => n + report.duplicateAppearances, 0),
-    armIds,
-    citationChainCasesWithSeeds: reports.filter(report => report.citationChainSeedCount > 0).length,
-    citationChainCasesWithReferences: reports.filter(report => report.citationChainReferenceCount > 0).length,
-    citationChainSeedRequests: reports.reduce((n, report) => n + report.citationChainSeedCount, 0),
-    citationChainReferencesRetrieved: reports.reduce((n, report) => n + report.citationChainReferenceCount, 0),
-    citationChainFailedRequests: reports.reduce((n, report) => n + report.citationChainFailedRequests, 0),
-    independentlyVerifiedClaims: 0,
-    interpretation: reports.some(report => report.citationChainStatus === 'completed-with-references')
-      ? 'Discovery yield only. Candidates are not verified evidence or causal claims. Citation-chain executed only for seeded cases; cases without DOI seeds remain untested.'
-      : 'Discovery yield only. Candidates are not verified evidence or causal claims. Citation-chain had no DOI seeds and is reported as untested.'
-  };
+  const summary = summarizeHoldout(reports);
   const output = {
     schemaVersion: 'vidik.next-wave-independent-holdout.v1',
     generatedAt: new Date().toISOString(), summary, reports
   };
   persistHoldoutCheckpoint(reports, true, summary);
   console.log('NEXT_WAVE_HOLDOUT_SUMMARY ' + JSON.stringify(summary));
+  if (!summary.positiveControlPassed) throw new Error('next-wave-positive-control-failed: ' + JSON.stringify(summary.positiveControlResults));
 }
 
-main().catch(error => {
-  console.error('NEXT_WAVE_HOLDOUT_FAILED', error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch(error => {
+    console.error('NEXT_WAVE_HOLDOUT_FAILED', error);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { evaluatePositiveControl, summarizeHoldout, armSummary };

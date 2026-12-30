@@ -316,7 +316,7 @@ test('source failure classification distinguishes terminal API failures from ret
   const cooldown = new Error('upstream-http:429'); cooldown.status = 429; cooldown.retryAfterMs = 60000;
   assert.deepEqual(mod.classifyDiscoveryFailure(cooldown), { class: 'rate-limited', stage: 'retrieval', terminal: true });
   const activeCooldown = new Error('provider-cooldown-active'); activeCooldown.status = 429; activeCooldown.retryAfterMs = 60000;
-  assert.deepEqual(mod.classifyDiscoveryFailure(activeCooldown), { class: 'rate-limited', stage: 'provider-cooldown', terminal: true });
+  assert.deepEqual(mod.classifyDiscoveryFailure(activeCooldown), { class: 'provider-cooldown', stage: 'provider-cooldown', terminal: true, triggeringStatus: 429, triggeringFailureClass: 'rate-limited' });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('fetch failed: ECONNRESET')), { class: 'transport-retryable', stage: 'retrieval', terminal: false });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('source-driven-response-not-json')), { class: 'response-parse', stage: 'retrieval', terminal: true });
   assert.deepEqual(mod.classifyDiscoveryFailure(new Error('upstream-content-too-large')), { class: 'response-size-limit', stage: 'retrieval', terminal: true });
@@ -348,9 +348,9 @@ test('terminal source failures trip a circuit breaker instead of repeating the s
 
 test('provider cooldown diagnostics preserve gateway failures instead of relabelling them as rate limits', () => {
   const gateway = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 502 });
-  assert.deepEqual(gateway, { class: 'upstream-5xx', stage: 'provider-cooldown', terminal: true });
+  assert.deepEqual(gateway, { class: 'provider-cooldown', stage: 'provider-cooldown', terminal: true, triggeringStatus: 502, triggeringFailureClass: 'upstream-5xx' });
   const rateLimit = classifyDiscoveryFailure({ message: 'provider-cooldown-active', status: 429 });
-  assert.deepEqual(rateLimit, { class: 'rate-limited', stage: 'provider-cooldown', terminal: true });
+  assert.deepEqual(rateLimit, { class: 'provider-cooldown', stage: 'provider-cooldown', terminal: true, triggeringStatus: 429, triggeringFailureClass: 'rate-limited' });
 });
 
 test('source-aware routing skips expansion for a source with sustained non-productive failures', async () => {
@@ -784,6 +784,7 @@ test('source-driven discovery is wired into decision execution and remains evide
     fetchImpl: async () => mockResponse({ result: { results: [
       { id: 'food-program-2', title: 'Municipal food access program', notes: 'Food access intervention.' }
     ] } }),
+    providerRequestSlot: async () => () => {},
     statusQuo: { explicit: true, id: 'status-quo-food' }
   });
   assert.equal(run.candidates.length, 1);
@@ -1961,4 +1962,18 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
   assert.equal(requests, 1, 'the source must be acquired once within its one-page request budget');
   assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'), JSON.stringify({ rawCandidateCount: result.rawCandidateCount, sourcesSelected: result.sourcesSelected, sourceSearches: result.sourceSearches }));
   assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
+});
+
+
+test('provider cooldown suppressions are distinct from dispatched HTTP failures', () => {
+  const cooldown = classifyDiscoveryFailure(Object.assign(new Error('provider-cooldown-active'), {
+    status: 429, retryAfterMs: 12000, providerReason: 'provider-rate-limit'
+  }));
+  assert.equal(cooldown.class, 'provider-cooldown');
+  assert.equal(cooldown.stage, 'provider-cooldown');
+  assert.equal(cooldown.triggeringStatus, 429);
+  assert.equal(cooldown.triggeringFailureClass, 'rate-limited');
+  const actual429 = classifyDiscoveryFailure(Object.assign(new Error('upstream-http:429'), { status: 429 }));
+  assert.equal(actual429.class, 'rate-limited');
+  assert.equal(actual429.stage, 'retrieval');
 });

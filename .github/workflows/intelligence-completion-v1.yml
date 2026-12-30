@@ -2,7 +2,7 @@ name: VIDIK Intelligence Completion v1
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, experiment/radical-evidence-engine-2026-12-24, experiment/next-wave-discovery-streams-2026-12-24, experiment/semantic-vocabulary-discovery-2026-12-24]
+    branches: [main, experiment/radical-evidence-engine-2026-12-24, experiment/next-wave-discovery-streams-2026-12-24, experiment/semantic-vocabulary-discovery-2026-12-24, experiment/next-wave-diagnostics-hardening-2026-12-26]
   push:
     branches: [main, intelligence-completion-v1]
 concurrency:
@@ -49,6 +49,7 @@ jobs:
           node --test tests/source-driven-australian-catalogues.test.js
           node --test tests/evidence-acquisition-orchestrator.test.js
       - name: Intervention universe hardening
+        timeout-minutes: 10
         run: node --test tests/intelligence-completion-intervention-universe.test.js tests/intelligence-completion-arbitrary-problem.integration.test.js tests/intelligence-generalization-blind-tournament.test.js tests/outsider-adversarial-hardening-v2.test.js tests/source-driven-intervention-discovery.test.js
       - name: Intervention relevance scenario battery
         run: node --test tests/intervention-relevance-scenarios.test.js
@@ -69,8 +70,10 @@ jobs:
         run: |
           node --test experiments/radical-evidence-engine/next-wave-discovery-streams.test.js
           node --test experiments/radical-evidence-engine/next-wave-runner.test.js
+          node --test experiments/radical-evidence-engine/run-next-wave-independent-holdout.test.js
+          node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
           node --check experiments/radical-evidence-engine/next-wave-runner.js
-      - name: Next-wave independent live holdout
+      - name: Next-wave independent live holdout (checkpoint after every completed case)
         timeout-minutes: 35
         run: |
           node --check experiments/radical-evidence-engine/run-next-wave-independent-holdout.js
@@ -81,6 +84,19 @@ jobs:
         with:
           name: vidik-next-wave-independent-holdout
           path: artifacts/next-wave-independent-holdout.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Fresh independent eight-problem holdout
+        timeout-minutes: 30
+        run: |
+          node --check experiments/radical-evidence-engine/run-fresh-independent-holdout.js
+          node experiments/radical-evidence-engine/run-fresh-independent-holdout.js
+      - name: Preserve fresh independent holdout
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-fresh-independent-holdout
+          path: artifacts/fresh-independent-holdout.json
           if-no-files-found: warn
           retention-days: 30
       - name: Combined-stream union and deduplication regression
@@ -97,8 +113,8 @@ jobs:
           path: artifacts/live-retrieval-tournament.json
           if-no-files-found: warn
           retention-days: 30
-      - name: Independent 12-problem acquisition holdout
-        timeout-minutes: 25
+      - name: Independent 12-problem acquisition holdout (checkpoint after every completed case)
+        timeout-minutes: 45
         run: node experiments/radical-evidence-engine/run-independent-holdout.js
       - name: Preserve independent acquisition holdout
         if: always()
@@ -173,6 +189,37 @@ jobs:
         run: node --test tests/source-registry-regression.test.js
       - name: Provider cooldown and retry classification regressions
         run: node --test tests/source-driven-evidence-discovery.test.js
+
+  targeted-discovery-quality-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Ontario acquisition fallback regression
+        run: node --test tests/source-registry-regression.test.js
+      - name: Discovery cooldown accounting regression
+        run: node --test tests/source-driven-intervention-discovery.test.js experiments/radical-evidence-engine/retrieval-tournament.integration.test.js
+      - name: Independent holdout positive-control and accounting regression
+        run: node --test experiments/radical-evidence-engine/run-next-wave-independent-holdout.test.js
+      - name: Evidence-tier promotion boundary regression
+        run: node --test experiments/radical-evidence-engine/06-decision-verification/evidence-tier.test.js
+      - name: Candidate record-quality classification regression
+        run: node --test experiments/radical-evidence-engine/candidate-quality.test.js
+      - name: Federal grants funding-context and evidence-boundary regression
+        run: node --test experiments/grants-transfer-payment/normalize.test.js
+      - name: Federal grants DataStore query contract regression
+        run: node --test experiments/grants-transfer-payment/search.test.js
+      - name: Live federal grants DataStore smoke probe (experimental, non-blocking)
+        timeout-minutes: 1
+        continue-on-error: true
+        run: node experiments/grants-transfer-payment/probe-live.js
+      - name: Fresh independent holdout isolation regression
+        run: node --test experiments/radical-evidence-engine/run-fresh-independent-holdout.test.js
+      - name: Next-wave per-stream outcome regression
+        run: node --test experiments/radical-evidence-engine/next-wave-runner.test.js
 
   production-postgres-acceptance:
     name: Real PostgreSQL production acceptance

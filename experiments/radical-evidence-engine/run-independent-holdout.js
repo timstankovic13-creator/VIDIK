@@ -22,6 +22,27 @@ const CASES = [
   { problem: 'reduce repeat offending after release', geography: 'Ontario, Canada', mechanisms: ['housing stability', 'employment support'] }
 ];
 
+
+function persistCheckpoint(reports, complete = false, summary = null) {
+  const directory = path.join(process.cwd(), 'artifacts');
+  fs.mkdirSync(directory, { recursive: true });
+  const output = {
+    schemaVersion: 'vidik.independent-acquisition-holdout.v1',
+    status: complete ? 'complete' : 'partial',
+    generatedAt: new Date().toISOString(),
+    sourceIds: ['ca-program-discovery', 'ca-ontario-program-discovery'],
+    queryBudgetPerSourcePerArm: 2,
+    armsPerCase: 6,
+    progress: { completedCases: reports.length, expectedCases: CASES.length },
+    ...(summary ? { summary } : {}),
+    reports
+  };
+  const destination = path.join(directory, 'independent-acquisition-holdout.json');
+  const temporary = destination + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(output, null, 2));
+  fs.renameSync(temporary, destination);
+}
+
 async function main() {
   const sourceIds = ['ca-program-discovery', 'ca-ontario-program-discovery'];
   const sources = sourceIds.map(id => SOURCE_REGISTRY.find(source => source.sourceId === id)).filter(Boolean);
@@ -50,6 +71,7 @@ async function main() {
       evidenceAtoms: report.evidenceAtoms,
       verificationSummary: report.verificationSummary
     });
+    persistCheckpoint(reports, false);
     console.log('INDEPENDENT_HOLDOUT_CASE ' + JSON.stringify({
       index: index + 1,
       problem: report.problem,
@@ -85,6 +107,8 @@ async function main() {
     duplicateCandidateAppearances: reports.reduce((n, item) => n + item.comparison.combined.duplicateCandidateCount, 0),
     independentlyVerifiedClaims: reports.reduce((n, item) => n + Number(item.verificationSummary.independentlyVerified || 0), 0),
     evidenceAtomsAwaitingVerification: reports.reduce((n, item) => n + Number(item.verificationSummary.awaitingIndependentVerification || 0), 0),
+    discoveryLeadsAwaitingEvidence: reports.reduce((n, item) => n + Number(item.verificationSummary.discoveryLeads || 0), 0),
+    measuredEvidenceAtoms: reports.reduce((n, item) => n + Number(item.verificationSummary.measuredEvidenceAtoms || 0), 0),
     sourceFailures: Object.fromEntries(sourceIds.map(sourceId => [sourceId,
       reports.reduce((n, item) => n + item.arms.reduce((m, arm) =>
         m + arm.sourceDiagnostics.filter(source => source.sourceId === sourceId).reduce((k, source) => k + Number(source.failures || 0), 0), 0), 0)
@@ -101,8 +125,7 @@ async function main() {
     summary,
     reports
   };
-  fs.mkdirSync(path.join(process.cwd(), 'artifacts'), { recursive: true });
-  fs.writeFileSync(path.join(process.cwd(), 'artifacts', 'independent-acquisition-holdout.json'), JSON.stringify(output, null, 2));
+  persistCheckpoint(reports, true, summary);
   console.log('INDEPENDENT_HOLDOUT_SUMMARY ' + JSON.stringify(summary));
 }
 

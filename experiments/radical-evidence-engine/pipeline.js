@@ -11,6 +11,7 @@ const { expandCkanPackageGraph } = require('./03-evidence-graph/ckan');
 const { discoverSourceDrivenInterventions } = require('../../js/source-driven-intervention-discovery');
 const { SOURCE_REGISTRY } = require('../../js/source-registry');
 const { buildSemanticVocabularyPlan, searchPaperVocabulary } = require('./semantic-vocabulary');
+const { classifyCatalogueRecord, summarizeCandidateRecordTypes } = require('./candidate-quality');
 
 async function runEvidencePipeline({
   problem, geography, jurisdiction, workspace = 'municipal', mechanisms = [],
@@ -44,6 +45,8 @@ async function runEvidencePipeline({
     passages: candidates.map(candidate => ({
       text: candidate.discoveryText || candidate.description || candidate.name,
       intervention: candidate.name,
+      claimType: 'intervention-discovery-lead',
+      evidenceTier: 'discovery-lead',
       outcome: null,
       effectEstimate: null,
       locator: candidate.discovery?.provenance?.[0]?.url || source.url
@@ -84,6 +87,8 @@ async function runEvidencePipeline({
       actionableLeadCount: candidates.filter(candidate => candidate.discovery?.leadOnly === true).length,
       familyCount: familyArms.length,
       evidenceAtomCount: atoms.length,
+      discoveryLeadCount: atoms.filter(atom => atom.evidenceTier === 'discovery-lead').length,
+      measuredEvidenceAtomCount: atoms.filter(atom => atom.evidenceTier !== 'discovery-lead' && atom.outcome && (atom.effectEstimate !== null && atom.effectEstimate !== undefined || atom.effectSize !== null && atom.effectSize !== undefined) && (atom.design || atom.studyDesign)).length,
       verifiedClaims: verification.filter(claim => claim.status === 'verified').length,
       recommendationEligible: discovery.recommendationEligible === true
     }
@@ -96,7 +101,7 @@ async function runEvidencePipeline({
 // Automatic family/literature expansions are disabled so one arm cannot borrow another's work.
 async function runRetrievalTournament({
   problem, geography, jurisdiction = 'CA', workspace = 'municipal',
-  mechanisms = [], sources, fetchImpl, queriesPerSource = 2
+  mechanisms = [], sources, fetchImpl, queriesPerSource = 2, providerRequestSlot
 } = {}) {
   if (!Array.isArray(sources) || !sources.length || typeof fetchImpl !== 'function') {
     throw new Error('tournament-sources-and-fetch-required');
@@ -129,6 +134,7 @@ async function runRetrievalTournament({
     const armSources = sources.map(source => ({ ...source, queryLimit: queriesPerSource }));
     const discovery = await discoverSourceDrivenInterventions({
       problem, jurisdiction, workspace, sources: armSources, fetchImpl,
+      ...(providerRequestSlot ? { providerRequestSlot } : {}),
       queryPlanOverride: arm.plan, disableAutomaticExpansions: true, exhaustQueryPlan: true
     });
     const candidates = discovery.candidates || [];
@@ -138,9 +144,12 @@ async function runRetrievalTournament({
       id: arm.id,
       plannedQueries: arm.plan.map(item => item.query),
       plannedQueryMetadata: arm.plan.map(item => ({ query: item.query, queryLayer: item.queryLayer, relationship: item.relationship || null, rationale: item.rationale || null, origin: item.origin || null, supportingPaper: item.supportingPaper || null })),
-      requestCount: attempts.length,
-      failedRequests: attempts.filter(item => item.status === 'search-failed').length,
-      rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited').length,
+      requestCount: attempts.filter(item => item.requestDispatched !== false).length,
+      queryAttemptCount: attempts.length,
+      failedRequests: attempts.filter(item => item.status === 'search-failed' && item.requestDispatched !== false).length,
+      failedQueryAttempts: attempts.filter(item => item.status === 'search-failed').length,
+      cooldownSuppressions: attempts.filter(item => item.cooldownSuppressed === true || item.failureStage === 'provider-cooldown').length,
+      rateLimitedRequests: attempts.filter(item => item.failureClass === 'rate-limited' && item.requestDispatched !== false).length,
       recordsConsidered: attempts.reduce((sum, item) => sum + Number(item.recordsConsidered || 0), 0),
       extractedCandidates: attempts.reduce((sum, item) => sum + Number(item.extractedCandidates || item.candidatesReturned || 0), 0),
       rejectedByRelevance: attempts.reduce((sum, item) => sum + Number(item.rejectedByRelevance || 0), 0),
@@ -152,18 +161,22 @@ async function runRetrievalTournament({
       familyCoverageRatio: Number(discovery.interventionUniverse?.coverageRatio || 0),
       families,
       familyCount: families.length,
+      candidateRecordTypeCounts: summarizeCandidateRecordTypes(candidates),
       candidates: candidates.map(candidate => ({
         id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
         source: candidate.discovery?.source || null,
         datasetId: candidate.discovery?.datasetId || null,
         discoveryText: candidate.discoveryText || candidate.description || candidate.name,
+        recordType: classifyCatalogueRecord(candidate),
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
       sourceDiagnostics: discovery.sourceSearches.map(source => ({
         sourceId: source.sourceId,
-        requests: source.queriesAttempted,
-        failures: source.failedQueryCount,
+        requests: (source.attempts || []).filter(attempt => attempt.requestDispatched !== false).length,
+        queryAttempts: source.queriesAttempted,
+        failures: (source.attempts || []).filter(attempt => attempt.status === 'search-failed' && attempt.requestDispatched !== false).length,
+        cooldownSuppressions: (source.attempts || []).filter(attempt => attempt.cooldownSuppressed === true || attempt.failureStage === 'provider-cooldown').length,
         status: source.status,
         failureClasses: source.failureClasses || {},
         failureStages: source.failureStages || {},
@@ -198,7 +211,7 @@ async function runRetrievalTournament({
     sourceId: sources.map(source => source.sourceId).join('+'),
     passages: allCandidates.map(candidate => ({
       text: candidate.discoveryText, intervention: candidate.name,
-      claimType: 'program-description', outcome: null,
+      claimType: 'program-description', evidenceTier: 'discovery-lead', outcome: null,
       effectEstimate: null, locator: candidate.url
     }))
   });
@@ -225,7 +238,18 @@ async function runRetrievalTournament({
     graph: { nodes: graphBySource.flatMap(item => item.nodes), edges: graphBySource.flatMap(item => item.edges), failures: graphBySource.flatMap(item => item.failures), sources: graphBySource },
     evidenceAtoms,
     verification,
-    verificationSummary: { total: verification.length, independentlyVerified: verification.filter(item => item.status === 'verified').length, awaitingIndependentVerification: verification.filter(item => item.status === 'needs-independent-verification').length },
+    candidateRecordTypeCounts: summarizeCandidateRecordTypes(allCandidates),
+    verificationSummary: {
+      total: verification.length,
+      independentlyVerified: verification.filter(item => item.status === 'verified').length,
+      awaitingIndependentVerification: verification.filter(item => item.status === 'needs-independent-verification').length,
+      discoveryLeads: evidenceAtoms.filter(atom => atom.evidenceTier === 'discovery-lead').length,
+      measuredEvidenceAtoms: evidenceAtoms.filter(atom =>
+        atom.evidenceTier !== 'discovery-lead' && atom.outcome &&
+        (atom.effectEstimate !== null && atom.effectEstimate !== undefined || atom.effectSize !== null && atom.effectSize !== undefined) &&
+        (atom.design || atom.studyDesign)
+      ).length
+    },
     rankingBasis: 'descriptive only: unique relevant catalogue leads, expected-family coverage, relevance-gate acceptance and failures; not a gold-standard causal-evidence score',
     ranking: [...results].sort((a, b) =>
       b.familyCoverageRatio - a.familyCoverageRatio ||

@@ -5,9 +5,21 @@ const { discoverSourceDrivenInterventions, buildDiscoveryQueryPlan } = require('
 const { retrieveEvidenceWithRetry } = require('../../js/source-driven-evidence-discovery');
 const { parsePayload } = require('../../js/data-acquisition');
 const { SOURCE_REGISTRY } = require('../../js/source-registry');
+const { buildEvidenceSearchUrl } = require('../../js/source-driven-evidence-discovery');
+const { classifyCatalogueRecord, summarizeCandidateRecordTypes } = require('./candidate-quality');
 
 function stableName(candidate) {
   return String(candidate.canonicalName || candidate.name || '').trim().toLowerCase();
+}
+
+
+function classifyArmOutcome(attempts = [], candidates = []) {
+  const failed = attempts.filter(item => item.status === 'search-failed').length;
+  if (!attempts.length) return 'planned-not-executed';
+  if (failed === attempts.length) return 'provider-failed';
+  if (failed > 0) return 'completed-with-provider-failures';
+  if (candidates.length) return 'completed-with-candidates';
+  return 'executed-empty';
 }
 
 function classifyResponseBody(body) {
@@ -101,6 +113,48 @@ function summarizeAttempts(sourceSearches = []) {
   }));
 }
 
+function meaningfulCitationTerms(problem, mechanisms = []) {
+  const stop = new Set(['about','after','among','from','improve','increase','reduce','prevent','with','into','near','access','program','programs','service','services','community','municipal']);
+  return [...new Set([problem, ...mechanisms].join(' ').toLowerCase()
+    .split(/[^a-z0-9]+/).filter(term => term.length >= 4 && !stop.has(term)))];
+}
+
+function selectRelevantCrossrefSeeds(items = [], problem, mechanisms = [], maxSeeds = 2) {
+  const terms = meaningfulCitationTerms(problem, mechanisms);
+  if (!terms.length) return [];
+  const phraseTerms = mechanisms.map(value => String(value || '').toLowerCase().trim()).filter(value => value.length >= 5);
+  const ranked = items.map(item => {
+    const title = Array.isArray(item.title) ? item.title.join(' ') : String(item.title || '');
+    const abstract = String(item.abstract || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ');
+    const text = (title + ' ' + abstract).toLowerCase();
+    const tokens = new Set(text.split(/[^a-z0-9]+/).filter(Boolean));
+    const matchedTerms = terms.filter(term => tokens.has(term) ||
+      (term.length >= 5 && [...tokens].some(token => token.startsWith(term.slice(0, 6)) || term.startsWith(token.slice(0, 6)))));
+    const matchedMechanisms = phraseTerms.filter(term => text.includes(term));
+    const doi = String(item.DOI || item.doi || '').trim();
+    return { doi, title, year: item.published?.['date-parts']?.[0]?.[0] || null,
+      url: item.URL || (doi ? 'https://doi.org/' + doi : null),
+      matchedTermCount: matchedTerms.length, matchedTerms, matchedMechanisms,
+      providerScore: Number.isFinite(Number(item.score)) ? Number(item.score) : null };
+  }).filter(item => item.doi && (item.matchedTermCount >= Math.min(2, terms.length) || item.matchedMechanisms.length > 0));
+  ranked.sort((a, b) => b.matchedTermCount - a.matchedTermCount ||
+    (b.providerScore || 0) - (a.providerScore || 0) || a.doi.localeCompare(b.doi));
+  return ranked.slice(0, Math.max(0, maxSeeds));
+}
+
+async function searchCrossrefCitationSeeds({ problem, mechanisms = [], source, fetchImpl, now, maxSeeds = 2 } = {}) {
+  if (!source || typeof fetchImpl !== 'function') throw new Error('citation-seed-search-input-required');
+  const query = [problem, ...mechanisms.slice(0, 2)].filter(Boolean).join(' ');
+  const snapshot = await retrieveEvidenceWithRetry({
+    ...source, url: buildEvidenceSearchUrl(source, query)
+  }, { fetchImpl, now, retryAttempts: 1, retryBaseDelayMs: 300, requestTimeoutMs: 10000 });
+  const payload = parsePayload(snapshot.bytes, snapshot.retrieval?.contentType);
+  const items = payload.format === 'json' && Array.isArray(payload.value?.message?.items)
+    ? payload.value.message.items : [];
+  return { query, requestCount: 1, resultCount: items.length,
+    seeds: selectRelevantCrossrefSeeds(items, problem, mechanisms, maxSeeds) };
+}
+
 function doiSeedsFromCandidates(candidates = []) {
   const values = [];
   for (const candidate of candidates) {
@@ -124,6 +178,7 @@ async function runNextWaveDiscoveryTournament({
   problem, geography, jurisdiction = 'CA', workspace = 'municipal',
   mechanisms = [], controlledTerms = [], jurisdictionTerms = {},
   citedWorkIds = [], sources, fetchImpl, maxQueries = 2, now = new Date(),
+  enableAutomaticCitationSeedSearch = true,
   discoverImpl = discoverSourceDrivenInterventions
 } = {}) {
   if (!Array.isArray(sources) || !sources.length || typeof fetchImpl !== 'function') {
@@ -151,9 +206,7 @@ async function runNextWaveDiscoveryTournament({
   const baselineCandidates = baselineDiscovery.candidates || [];
   arms.push({
     id: 'baseline',
-    status: baselineAttempts.length && baselineAttempts.every(item => item.status === 'search-failed')
-      ? 'provider-failed' : baselineCandidates.length ? 'completed-with-candidates'
-      : baselineAttempts.length ? 'executed-empty' : 'planned-not-executed',
+    status: classifyArmOutcome(baselineAttempts, baselineCandidates),
     plannedQueries: baselinePlan.map(item => item.query),
     plannedQueryCount: baselinePlan.length,
     executedQueryCount: baselineAttempts.length,
@@ -165,9 +218,12 @@ async function runNextWaveDiscoveryTournament({
       id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
       family: candidate.interventionFamily || [],
       source: candidate.discovery?.source || null,
+      discoveryText: candidate.discoveryText || candidate.description || candidate.name,
+      recordType: classifyCatalogueRecord(candidate),
       url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
     })),
     uniqueCandidates: baselineCandidates.length,
+    candidateRecordTypeCounts: summarizeCandidateRecordTypes(baselineCandidates),
     families: [...new Set(baselineCandidates.flatMap(candidate => candidate.interventionFamily || []))].sort()
   });
   for (const plan of plans) {
@@ -175,12 +231,27 @@ async function runNextWaveDiscoveryTournament({
     // Forward citing-work lists are not generally public through Crossref Cited-by;
     // do not pretend a citation count is a list of citing papers.
     if (plan.id === 'citation-chain') {
-      const seeds = [...new Set([...citedWorkIds.map(value => String(value || '').trim()).filter(Boolean), ...doiSeedsFromCandidates(baselineCandidates)])]
+      let seeds = [...new Set([...citedWorkIds.map(value => String(value || '').trim()).filter(Boolean), ...doiSeedsFromCandidates(baselineCandidates)])]
         .slice(0, maxQueries);
+      let seedSearch = null;
+      let seedSearchFailure = null;
+      if (!seeds.length && enableAutomaticCitationSeedSearch) {
+        try {
+          const crossrefSource = SOURCE_REGISTRY.find(source => source.sourceId === 'crossref-works');
+          seedSearch = await searchCrossrefCitationSeeds({
+            problem, mechanisms, source: crossrefSource, fetchImpl: diagnosticFetch, now, maxSeeds: maxQueries
+          });
+          seeds = seedSearch.seeds.map(item => item.doi);
+        } catch (error) {
+          seedSearchFailure = String(error?.message || error).slice(0, 240);
+        }
+      }
       if (!seeds.length) {
         arms.push({ id: plan.id, status: 'no-seed-works', plannedQueries: [], plannedQueryCount: 0,
-          executedQueryCount: 0, seedCount: 0, references: [], referenceCount: 0, candidates: [], uniqueCandidates: 0, families: [],
-          forwardCitationStatus: 'not-available-through-public-crossref-api', failedRequests: 0 });
+          executedQueryCount: seedSearch?.requestCount || 0, seedCount: 0, references: [], referenceCount: 0, candidates: [], uniqueCandidates: 0, families: [],
+          seedSearchStatus: seedSearch ? 'completed-no-relevant-seeds' : seedSearchFailure ? 'provider-failed' : 'disabled',
+          seedSearchResultCount: seedSearch?.resultCount || 0, seedSearchFailure,
+          forwardCitationStatus: 'not-available-through-public-crossref-api', failedRequests: seedSearchFailure ? 1 : 0 });
         continue;
       }
       const references = [];
@@ -220,6 +291,10 @@ async function runNextWaveDiscoveryTournament({
         plannedQueries: seeds.map(doi => 'crossref-work-record:' + doi),
         plannedQueryCount: seeds.length, executedQueryCount: seeds.length,
         seedCount: seeds.length, referenceCount: uniqueReferences.length,
+        seedSearchStatus: seedSearch ? 'completed-with-seeds' : 'explicit-or-baseline-doi-seeds',
+        seedSearchResultCount: seedSearch?.resultCount || 0,
+        seedSearch: seedSearch ? { query: seedSearch.query, requestCount: seedSearch.requestCount,
+          seeds: seedSearch.seeds.map(item => ({ doi: item.doi, title: item.title, year: item.year, matchedTerms: item.matchedTerms })) } : null,
         references: uniqueReferences, failedRequests: failures.length, failures,
         transportDiagnostics: transportDiagnostics.slice(citationTransportStart),
         candidates: [], uniqueCandidates: 0, families: [],
@@ -251,9 +326,7 @@ async function runNextWaveDiscoveryTournament({
     const failedRequests = attempts.filter(item => item.status === 'search-failed').length;
     arms.push({
       id: plan.id,
-      status: failedRequests === attempts.length && attempts.length ? 'provider-failed'
-        : candidates.length ? 'completed-with-candidates'
-        : attempts.length ? 'executed-empty' : 'planned-not-executed',
+      status: classifyArmOutcome(attempts, candidates),
       plannedQueries: plan.queries.map(item => item.query),
       plannedQueryCount: plan.queries.length,
       executedQueryCount: attempts.length,
@@ -265,9 +338,11 @@ async function runNextWaveDiscoveryTournament({
         id: candidate.id, name: candidate.name, canonicalName: candidate.canonicalName || candidate.name,
         family: candidate.interventionFamily || [],
         source: candidate.discovery?.source || null,
+        discoveryText: candidate.discoveryText || candidate.description || candidate.name,
+        recordType: classifyCatalogueRecord(candidate),
         url: candidate.discovery?.externalId || candidate.discovery?.provenance?.[0]?.url || null
       })),
-      uniqueCandidates: candidates.length, families
+      uniqueCandidates: candidates.length, candidateRecordTypeCounts: summarizeCandidateRecordTypes(candidates), families
     });
   }
   const baseline = new Set();
@@ -295,4 +370,4 @@ async function runNextWaveDiscoveryTournament({
   };
 }
 
-module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch, classifyResponseBody, doiSeedsFromCandidates };
+module.exports = { runNextWaveDiscoveryTournament, createDiagnosticFetch, classifyResponseBody, doiSeedsFromCandidates, classifyArmOutcome, meaningfulCitationTerms, selectRelevantCrossrefSeeds, searchCrossrefCitationSeeds };

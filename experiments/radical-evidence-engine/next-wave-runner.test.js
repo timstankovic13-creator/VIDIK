@@ -96,7 +96,7 @@ test('derives bounded citation seeds from DOI-bearing baseline candidates when e
 test('distinguishes absent vocabulary and absent citation seeds from executed-empty searches', async () => {
   const result = await runNextWaveDiscoveryTournament({
     problem: 'reduce a novel issue', geography: 'Ottawa, Canada',
-    sources: [source], fetchImpl,
+    sources: [source], fetchImpl, enableAutomaticCitationSeedSearch: false,
     discoverImpl: async () => ({ candidates: [], sourceSearches: [] })
   });
   assert.equal(result.arms.find(x => x.id === 'controlled-vocabulary').status, 'no-plan-inputs');
@@ -208,3 +208,55 @@ test('classifies provider response bodies without retaining their text', () => {
   assert.equal(classifyResponseBody('502 Bad Gateway'), 'upstream-gateway');
   assert.equal(classifyResponseBody(''), null);
 });
+
+
+test('does not label mixed successful and failed provider attempts as an empty successful search', () => {
+  const { classifyArmOutcome } = require('./next-wave-runner');
+  assert.equal(classifyArmOutcome([
+    { status: 'searched-empty' }, { status: 'search-failed' }
+  ], []), 'completed-with-provider-failures');
+  assert.equal(classifyArmOutcome([
+    { status: 'search-failed' }, { status: 'search-failed' }
+  ], []), 'provider-failed');
+  assert.equal(classifyArmOutcome([
+    { status: 'success' }, { status: 'search-failed' }
+  ], [{ name: 'A relevant intervention' }]), 'completed-with-provider-failures');
+});
+
+test('discovers relevant DOI seeds from Crossref when no explicit or catalogue DOI seeds exist', async () => {
+  const calls = [];
+  const result = await runNextWaveDiscoveryTournament({
+    problem: 'reduce violent crime', geography: 'Ottawa, Canada',
+    mechanisms: ['community violence intervention'], sources: [source],
+    fetchImpl: async url => {
+      calls.push(String(url));
+      if (String(url).includes('query.bibliographic')) return jsonResponse({ message: { items: [
+        { DOI: '10.1111/relevant', title: ['Community violence intervention and crime reduction'], abstract: 'Evaluation of a community violence intervention.' },
+        { DOI: '10.1111/unrelated', title: ['Marine algae taxonomy'], abstract: 'A study of ocean ecology.' }
+      ] } });
+      return jsonResponse({ message: { DOI: '10.1111/relevant', reference: [
+        { DOI: '10.2222/cited', 'article-title': 'Community violence prevention evaluation' }
+      ] } });
+    },
+    discoverImpl: async () => ({ candidates: [], sourceSearches: [] })
+  });
+  const citation = result.arms.find(arm => arm.id === 'citation-chain');
+  assert.equal(citation.status, 'completed-with-references');
+  assert.equal(citation.seedSearchStatus, 'completed-with-seeds');
+  assert.equal(citation.seedCount, 1);
+  assert.equal(citation.seedSearchResultCount, 2);
+  assert.equal(citation.seedSearch.seeds[0].doi, '10.1111/relevant');
+  assert.equal(citation.referenceCount, 1);
+  assert.equal(calls.length, 2, 'one relevance-filtered Crossref search plus one DOI reference lookup');
+  assert.ok(calls[0].includes('query.bibliographic'));
+});
+
+test('filters Crossref seed candidates using problem and mechanism terminology', () => {
+  const { selectRelevantCrossrefSeeds } = require('./next-wave-runner');
+  const seeds = selectRelevantCrossrefSeeds([
+    { DOI: '10.1111/a', title: ['Community violence intervention reduces crime'] },
+    { DOI: '10.1111/b', title: ['Marine ecology and algae taxonomy'] }
+  ], 'reduce violent crime', ['community violence intervention']);
+  assert.deepEqual(seeds.map(item => item.doi), ['10.1111/a']);
+});
+
