@@ -56,3 +56,20 @@ test('retrieval tournament executes six independent query arms within bounded bu
   assert.equal(result.graph.failures.length, 0);
   assert.ok(result.graph.nodes.length >= 1, 'graph stream must traverse a CKAN package_show record');
 });
+
+
+test('retrieval tournament separates cooldown suppressions from actual failed requests', async () => {
+  const fetchImpl = async () => ({
+    ok: false, status: 429,
+    headers: { get: key => key === 'content-type' ? 'application/json' : null },
+    arrayBuffer: async () => Buffer.from(JSON.stringify({ error: 'rate limited' }))
+  });
+  const result = await runRetrievalTournament({
+    problem: 'reduce violent crime', geography: 'Ottawa, Canada',
+    mechanisms: ['violence interruption'], sources: [SOURCE], fetchImpl, queriesPerSource: 1
+  });
+  const baseline = result.arms.find(arm => arm.id === 'baseline');
+  assert.equal(baseline.failedRequests, 1);
+  assert.equal(baseline.cooldownSuppressions, 0);
+  assert.equal(baseline.failedQueryAttempts, 1);
+});
