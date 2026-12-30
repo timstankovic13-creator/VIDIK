@@ -40,7 +40,7 @@ test('retrieval tournament executes six independent query arms within bounded bu
   const result = await runRetrievalTournament({
     problem: 'reduce violent crime', geography: 'Ottawa, Canada',
     mechanisms: ['retaliation risk', 'youth opportunity'],
-    sources: [SOURCE], fetchImpl, queriesPerSource: 1
+    sources: [SOURCE], fetchImpl, providerRequestSlot: async () => () => {}, queriesPerSource: 1
   });
   assert.deepEqual(result.arms.map(arm => arm.id), ['baseline','intervention-first','mechanism-first','hybrid','semantic-vocabulary','paper-derived-vocabulary']);
   assert.ok(result.arms.every(arm => arm.requestCount <= 1), 'no arm may exceed the one-query source budget');
@@ -66,7 +66,7 @@ test('retrieval tournament separates cooldown suppressions from actual failed re
   });
   const result = await runRetrievalTournament({
     problem: 'reduce violent crime', geography: 'Ottawa, Canada',
-    mechanisms: ['violence interruption'], sources: [SOURCE], fetchImpl, queriesPerSource: 1
+    mechanisms: ['violence interruption'], sources: [SOURCE], fetchImpl, providerRequestSlot: async () => () => {}, queriesPerSource: 1
   });
   const baseline = result.arms.find(arm => arm.id === 'baseline');
   assert.equal(baseline.failedRequests, 1);
