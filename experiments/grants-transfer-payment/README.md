@@ -10,7 +10,7 @@ This isolated experiment tests whether Canada's federal transfer-payment disclos
 - Licence: Open Government Licence - Canada
 - Update frequency: quarterly
 - The published CSV resource is approximately 2.5 GB, so this experiment does not bulk-download it.
-- The experimental adapter queries the CKAN DataStore resource by UUID with a hard maximum of 1,000 rows per request. All-column full-text queries are rejected on this large table, so acquisition uses allowlisted, field-specific queries (for example, agreement title, programme purpose, description, expected results, recipient, or department). The live smoke probe verifies this route before any integration is considered.
+- The experimental adapter queries the CKAN DataStore resource by UUID with a hard maximum of 1,000 rows per request. All-column full-text queries are rejected on this large table, so acquisition uses allowlisted, field-specific queries.
 
 ## What it can contribute
 
@@ -27,12 +27,19 @@ A transfer-payment record establishes that an award was reported. It does **not*
 
 Every normalized award remains `discovery-lead` / `potential`, with recommendation eligibility false. Evaluation follow-up queries are separate leads and must be independently retrieved and verified.
 
+## Amendment and accounting safety
+
+- The source publishes original awards and amendment versions as separate rows. The reported `agreement_value` is the total agreement value in CAD, not an incremental amendment delta.
+- Each row retains `owner_org`, `agreement_number`, `ref_number`, `amendment_number`, and `amendment_date`; provenance links use the source's direct record URL where the department ID and reference number are present.
+- Versions are grouped by department plus agreement number. The highest unique amendment number can be selected as the current version; if the identity or version order is incomplete, the group remains ambiguous.
+- Agreement values are never summed across versions. This adapter reports version counts and deliberately does not compute a total funding amount.
+
 ## Validation stages
 
-1. Offline schema/normalization and bounded DataStore contract tests.
-2. Verify the live DataStore resource and a small bounded field-specific query; treat provider restrictions separately from zero-result searches.
+1. Offline schema/normalization, amendment grouping, and bounded DataStore contract tests.
+2. Verify the live DataStore resource and a small bounded field-specific query.
 3. Compare grant-derived leads with existing discovery on a blinded holdout.
-4. Deduplicate by reference/agreement number, recipient, project title, and time period.
+4. Deduplicate by department, agreement number, reference number, recipient, project title, and time period.
 5. Link award records to separately retrieved evaluations and measured outcomes; do not join on recipient name alone.
 6. Measure incremental intervention-family coverage, useful implementation fields, evaluation follow-up yield, false positives, request cost, and provider failure rate.
 7. Integrate only if the holdout shows net value without weakening relevance or evidence gates.
