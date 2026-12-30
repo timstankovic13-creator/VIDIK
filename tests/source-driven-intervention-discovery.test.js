@@ -1963,3 +1963,17 @@ test('official DEWR apprenticeship support page yields bounded programme leads o
   assert.ok(result.candidates.some(item => item.name === 'Apprentice completion support'), JSON.stringify({ rawCandidateCount: result.rawCandidateCount, sourcesSelected: result.sourcesSelected, sourceSearches: result.sourceSearches }));
   assert.equal(result.recommendationEligible, false, 'programme leads must remain non-recommendation evidence');
 });
+
+
+test('provider cooldown suppressions are distinct from dispatched HTTP failures', () => {
+  const cooldown = classifyDiscoveryFailure(Object.assign(new Error('provider-cooldown-active'), {
+    status: 429, retryAfterMs: 12000, providerReason: 'provider-rate-limit'
+  }));
+  assert.equal(cooldown.class, 'provider-cooldown');
+  assert.equal(cooldown.stage, 'provider-cooldown');
+  assert.equal(cooldown.triggeringStatus, 429);
+  assert.equal(cooldown.triggeringFailureClass, 'rate-limited');
+  const actual429 = classifyDiscoveryFailure(Object.assign(new Error('upstream-http:429'), { status: 429 }));
+  assert.equal(actual429.class, 'rate-limited');
+  assert.equal(actual429.stage, 'retrieval');
+});
