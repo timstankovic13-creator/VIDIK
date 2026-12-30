@@ -101,7 +101,7 @@ async function runEvidencePipeline({
 // Automatic family/literature expansions are disabled so one arm cannot borrow another's work.
 async function runRetrievalTournament({
   problem, geography, jurisdiction = 'CA', workspace = 'municipal',
-  mechanisms = [], sources, fetchImpl, queriesPerSource = 2
+  mechanisms = [], sources, fetchImpl, queriesPerSource = 2, providerRequestSlot
 } = {}) {
   if (!Array.isArray(sources) || !sources.length || typeof fetchImpl !== 'function') {
     throw new Error('tournament-sources-and-fetch-required');
@@ -134,6 +134,7 @@ async function runRetrievalTournament({
     const armSources = sources.map(source => ({ ...source, queryLimit: queriesPerSource }));
     const discovery = await discoverSourceDrivenInterventions({
       problem, jurisdiction, workspace, sources: armSources, fetchImpl,
+      ...(providerRequestSlot ? { providerRequestSlot } : {}),
       queryPlanOverride: arm.plan, disableAutomaticExpansions: true, exhaustQueryPlan: true
     });
     const candidates = discovery.candidates || [];
