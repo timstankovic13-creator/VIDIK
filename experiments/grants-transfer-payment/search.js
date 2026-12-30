@@ -3,7 +3,7 @@
 const { SOURCE, normalizeGrantRecord } = require('./normalize');
 const RESOURCE_ID = '1d15a62f-5656-49ad-8c88-f40ce689d831';
 const FIELDS = Object.freeze([
-  'ref_number','agreement_number','recipient_legal_name','recipient_operating_name',
+  'ref_number','agreement_number','owner_org','amendment_number','amendment_date','recipient_legal_name','recipient_operating_name',
   'recipient_type','owner_org_title','agreement_title_en','prog_name_en','prog_purpose_en',
   'agreement_value','foreign_currency_type','foreign_currency_value','agreement_type',
   'agreement_start_date','agreement_end_date','recipient_province','recipient_city',
