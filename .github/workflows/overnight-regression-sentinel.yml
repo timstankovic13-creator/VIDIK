@@ -60,8 +60,7 @@ jobs:
             echo
             echo "## Workflow runs created in the last 24 hours"
             cutoff="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
-            gh api "/repos/${REPO}/actions/runs?per_page=100" \
-              --jq --arg cutoff "$cutoff" '.workflow_runs[] | select(.created_at >= $cutoff) | "| " + .created_at + " | " + .name + " | " + .event + " | " + .status + " | " + (.conclusion // "—") + " | " + .head_branch + " |"'
+            gh api "/repos/${REPO}/actions/runs?per_page=100" | jq -r --arg cutoff "$cutoff" '.workflow_runs[] | select(.created_at >= $cutoff) | "| " + .created_at + " | " + .name + " | " + .event + " | " + .status + " | " + (.conclusion // "—") + " | " + .head_branch + " |"'
           } > overnight-report/summary.md
           {
             echo
