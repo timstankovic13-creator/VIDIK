@@ -114,10 +114,7 @@ node --test experiments/cdc-stacks-oai-pilot/probe-oai-pmh.test.mjs
 Run the live probe only after the endpoint has been independently confirmed from current CDC Stacks documentation and the request policy has been checked:
 
 ```sh
-CDC_STACKS_OAI_ENDPOINT='https://<confirmed-oai-endpoint>' \\
-CDC_STACKS_OAI_FROM='2026-12-31' \\
-CDC_STACKS_OAI_UNTIL='2027-01-01' \\
-node experiments/cdc-stacks-oai-pilot/probe-oai-pmh.mjs
+CDC_STACKS_OAI_ENDPOINT='https://<confirmed-oai-endpoint>' CDC_STACKS_OAI_FROM='2026-12-31' CDC_STACKS_OAI_UNTIL='2027-01-01' node experiments/cdc-stacks-oai-pilot/probe-oai-pmh.mjs
 ```
 
 The endpoint is intentionally not hard-coded. The probe reports protocol-envelope and transport diagnostics; its lightweight XML checks are not a substitute for a standards-compliant XML parser or full OAI-PMH schema validation. A successful response is only a Gate 0 signal, not evidence-quality certification.
