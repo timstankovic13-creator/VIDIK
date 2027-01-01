@@ -55,3 +55,28 @@ test('requires an explicit HTTP(S) endpoint', async () => {
   await assert.rejects(() => probeOaiPmh({}), /explicit OAI-PMH endpoint/);
   await assert.rejects(() => probeOaiPmh({ endpoint: 'file:///tmp/oai' }), /HTTP\(S\)/);
 });
+
+test('enforces the response byte ceiling', async () => {
+  const result = await probeOaiPmh({
+    endpoint: 'https://example.test/oai',
+    maxBytes: 40,
+    fetchImpl: async () => response(xml('<Identify><repositoryName>Example</repositoryName></Identify>')),
+  });
+  assert.match(result.results[0].error, /exceeded byte limit/);
+});
+
+test('aborts a stalled request at the configured timeout', async () => {
+  const result = await probeOaiPmh({
+    endpoint: 'https://example.test/oai',
+    timeoutMs: 10,
+    fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => {
+        const error = new Error('aborted');
+        error.name = 'AbortError';
+        reject(error);
+      }, { once: true });
+    }),
+  });
+  assert.equal(result.completed, 1);
+  assert.match(result.results[0].error, /timed out/);
+});
