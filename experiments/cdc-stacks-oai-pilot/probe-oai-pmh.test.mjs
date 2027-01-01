@@ -16,7 +16,6 @@ test('performs the three bounded metadata-only OAI-PMH probes in order', async (
     },
   });
   assert.deepEqual(calls, ['Identify', 'ListMetadataFormats', 'ListRecords']);
-  assert.equal(new URL(calls.length ? 'https://example.test/oai?' : 'https://example.test').searchParams.size, 0);
   assert.equal(result.passed, 3);
   assert.equal(result.results[2].ok, true);
 });
