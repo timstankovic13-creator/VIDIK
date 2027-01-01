@@ -40,7 +40,7 @@ async function readBounded(response, maxBytes) {
 export async function probeOaiPmh({ endpoint, from, until, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES } = {}) {
   if (!endpoint) throw new Error('Pass an explicit OAI-PMH endpoint; no endpoint is assumed');
   const validDate = value => { const parsed = new Date(value + 'T00:00:00Z'); return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value; };
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from || '') || !/^\\d{4}-\\d{2}-\\d{2}$/.test(until || '') || !validDate(from) || !validDate(until) || from > until) {
+  if (typeof from !== 'string' || typeof until !== 'string' || from.length !== 10 || until.length !== 10 || !validDate(from) || !validDate(until) || from > until) {
     throw new Error('Pass an explicit, ordered OAI-PMH date window using YYYY-MM-DD for from and until');
   }
   const base = new URL(endpoint);
