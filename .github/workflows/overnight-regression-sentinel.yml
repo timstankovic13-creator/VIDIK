@@ -1,0 +1,81 @@
+name: VIDIK Overnight Regression Sentinel
+
+on:
+  # GitHub cron is UTC: 07:00, 09:00 and 11:00 UTC map to 02:00, 04:00 and 06:00 Ottawa time during EST.
+  # Daylight-saving time shifts these to 03:00, 05:00 and 07:00 local; review if year-round local-time precision is required.
+  schedule:
+    - cron: '0 7,9,11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: vidik-overnight-regression-sentinel
+  cancel-in-progress: false
+
+jobs:
+  regression-and-run-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out mainline
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Run deterministic discovery and evidence regressions
+        id: regression
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          node --test \
+            tests/discovery-transfer-intelligence.test.js \
+            tests/evidence-promotion-gate.test.js \
+            tests/evidence-provider-scope.test.js \
+            tests/source-registry.test.js \
+            tests/source-catalogue-consistency.test.js
+
+      - name: Capture recent workflow outcomes
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p overnight-report
+          {
+            echo "# VIDIK overnight regression snapshot"
+            echo
+            echo "- Timestamp (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "- Commit checked: ${GITHUB_SHA}"
+            echo "- Regression step outcome: ${{ steps.regression.outcome }}"
+            echo
+            echo "## Workflow runs created in the last 24 hours"
+            cutoff="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+            gh api "/repos/${REPO}/actions/runs?per_page=100" \
+              --jq --arg cutoff "$cutoff" '.workflow_runs[] | select(.created_at >= $cutoff) | "| " + .created_at + " | " + .name + " | " + .event + " | " + .status + " | " + (.conclusion // "—") + " | " + .head_branch + " |"'
+          } > overnight-report/summary.md
+          {
+            echo
+            echo "| Created (UTC) | Workflow | Event | Status | Conclusion | Branch |"
+            echo "|---|---|---|---|---|---|"
+            cat overnight-report/summary.md
+          } > overnight-report/summary.tmp
+          mv overnight-report/summary.tmp overnight-report/summary.md
+
+      - name: Preserve overnight report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vidik-overnight-snapshot-${{ github.run_id }}
+          path: overnight-report/summary.md
+          if-no-files-found: warn
+          retention-days: 14
