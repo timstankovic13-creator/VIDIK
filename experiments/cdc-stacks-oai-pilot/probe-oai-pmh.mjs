@@ -37,14 +37,17 @@ async function readBounded(response, maxBytes) {
   return new TextDecoder().decode(Buffer.concat(chunks.map(c => Buffer.from(c))));
 }
 
-export async function probeOaiPmh({ endpoint, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES } = {}) {
+export async function probeOaiPmh({ endpoint, from, until, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES } = {}) {
   if (!endpoint) throw new Error('Pass an explicit OAI-PMH endpoint; no endpoint is assumed');
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from || '') || !/^\\d{4}-\\d{2}-\\d{2}$/.test(until || '') || from > until) {
+    throw new Error('Pass an explicit, ordered OAI-PMH date window using YYYY-MM-DD for from and until');
+  }
   const base = new URL(endpoint);
   if (!['https:', 'http:'].includes(base.protocol)) throw new Error('Endpoint must use HTTP(S)');
   const probes = [
     ['Identify', { verb: 'Identify' }],
     ['ListMetadataFormats', { verb: 'ListMetadataFormats' }],
-    ['ListRecords', { verb: 'ListRecords', metadataPrefix: 'oai_dc' }],
+    ['ListRecords', { verb: 'ListRecords', metadataPrefix: 'oai_dc', from, until }],
   ];
   const results = [];
   for (const [name, params] of probes) {
@@ -73,7 +76,7 @@ export async function probeOaiPmh({ endpoint, fetchImpl = fetch, timeoutMs = DEF
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
-  probeOaiPmh({ endpoint: process.env.CDC_STACKS_OAI_ENDPOINT }).then(result => {
+  probeOaiPmh({ endpoint: process.env.CDC_STACKS_OAI_ENDPOINT, from: process.env.CDC_STACKS_OAI_FROM, until: process.env.CDC_STACKS_OAI_UNTIL }).then(result => {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     if (result.passed !== 3) process.exitCode = 1;
   }).catch(error => {
