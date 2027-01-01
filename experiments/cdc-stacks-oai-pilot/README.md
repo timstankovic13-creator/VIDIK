@@ -99,3 +99,22 @@ It may be considered an evidence improvement only after extracted atoms survive 
 - No assumption that all CDC Stacks records share one licence.
 - No treating citations, catalogue rows or programme descriptions as measured outcomes.
 - No changes to main, deployment, or existing holdout definitions.
+
+
+## Executable Gate 0 probe
+
+A conservative, read-only probe is provided in `probe-oai-pmh.mjs`. It sends only three sequential requests: `Identify`, `ListMetadataFormats`, and a small `ListRecords` request using `oai_dc`. It does not follow redirects, retry failures, harvest a date range, or ingest full text. Each response is capped at 1 MiB and each request has an 8-second timeout.
+
+Run the mocked safety/regression tests without network access:
+
+```sh
+node --test experiments/cdc-stacks-oai-pilot/probe-oai-pmh.test.mjs
+```
+
+Run the live probe only after the endpoint has been independently confirmed from current CDC Stacks documentation and the request policy has been checked:
+
+```sh
+CDC_STACKS_OAI_ENDPOINT='https://<confirmed-oai-endpoint>' node experiments/cdc-stacks-oai-pilot/probe-oai-pmh.mjs
+```
+
+The endpoint is intentionally not hard-coded. The probe reports protocol-envelope and transport diagnostics; its lightweight XML checks are not a substitute for a standards-compliant XML parser or full OAI-PMH schema validation. A successful response is only a Gate 0 signal, not evidence-quality certification.
