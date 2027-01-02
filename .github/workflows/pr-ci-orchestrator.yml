@@ -1,7 +1,7 @@
 name: VIDIK PR CI Orchestrator
 on:
   pull_request:
-    branches: [main]
+    branches: [main, experiment/next-wave-diagnostics-hardening-2026-12-26]
   workflow_dispatch:
 permissions:
   actions: write
@@ -49,6 +49,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: CDC Stacks bounded OAI-PMH probe safety regression
+        timeout-minutes: 2
+        run: node --test experiments/cdc-stacks-oai-pilot/probe-oai-pmh.test.mjs
       - name: Combined acquisition-stream union regression
         timeout-minutes: 2
         run: node --test experiments/radical-evidence-engine/combined-stream-evaluation.test.js
