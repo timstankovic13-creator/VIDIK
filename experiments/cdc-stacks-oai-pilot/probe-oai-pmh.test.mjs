@@ -54,7 +54,7 @@ test('rejects malformed OAI-PMH envelopes and OAI protocol errors', async () => 
 
 test('requires an explicit HTTP(S) endpoint', async () => {
   await assert.rejects(() => probeOaiPmh({}), /explicit OAI-PMH endpoint/);
-  await assert.rejects(() => probeOaiPmh({ endpoint: 'file:///tmp/oai' }), /HTTP\(S\)/);
+  await assert.rejects(() => probeOaiPmh({ endpoint: 'file:///tmp/oai', from: '2026-12-31', until: '2027-01-01' }), /HTTP\(S\)/);
 });
 
 test('enforces the response byte ceiling', async () => {
